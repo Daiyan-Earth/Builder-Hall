@@ -865,7 +865,7 @@ export function mountThemeStudioUI(ctx) {
         <div class="ts-sec-label">Ready-Made Compositions</div>
         <div class="ts-comp-grid">
           ${TSH.DECOR_COMPOSITIONS.map((comp) => `
-            <button type="button" class="ts-comp-btn" data-decor-comp="${esc(comp.id)}" title="${esc(comp.description)}">${esc(comp.name)}</button>
+            <button type="button" class="ts-comp-btn" data-comp-id="${esc(comp.id)}" title="${esc(comp.description)}">${esc(comp.name)}</button>
           `).join('')}
         </div>
         <p class="ts-hint">Compositions create editable, unlocked layers behind slide content.</p>
@@ -975,7 +975,7 @@ export function mountThemeStudioUI(ctx) {
         ${reduced ? '<p class="ts-hint">Your device prefers reduced motion, so live animations automatically stay paused.</p>' : ''}
         <div class="ts-motion-grid" style="margin-top:8px">
           ${TSH.MOTION_PRESETS.filter((p) => p !== 'none').map((preset) => `
-            <button type="button" class="ts-comp-btn${m.preset === preset ? ' is-active' : ''}" data-mot-preset="${preset}">${esc(TSH.MOTION_PRESET_LABELS[preset])}</button>
+            <button type="button" class="ts-comp-btn${m.preset === preset ? ' is-active' : ''}" data-motion-preset="${preset}">${esc(TSH.MOTION_PRESET_LABELS[preset])}</button>
           `).join('')}
         </div>
       </div>
@@ -1317,9 +1317,9 @@ export function mountThemeStudioUI(ctx) {
     bindRange('ts-grid-opacity', '%', (v) => mutateDraft((d) => { d.layoutGrid.opacity = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.layoutGrid.opacity = v; }));
 
     // DECORATIONS
-    inspectorBody.querySelectorAll('[data-decor-comp]').forEach((btn) => {
+    inspectorBody.querySelectorAll('[data-comp-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const presetId = btn.dataset.decorComp;
+        const presetId = btn.dataset.compId;
         mutateDraft((d) => {
           d.decorations = TSH.instantiateComposition(presetId, d);
           state.selectedDecorId = d.decorations[0]?.id || null;
@@ -1461,9 +1461,9 @@ export function mountThemeStudioUI(ctx) {
         if (e.target.checked && d.motion.preset === 'none') d.motion.preset = 'aurora-flow';
       });
     });
-    inspectorBody.querySelectorAll('[data-mot-preset]').forEach((btn) => {
+    inspectorBody.querySelectorAll('[data-motion-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        mutateDraft((d) => { d.motion.preset = btn.dataset.motPreset; d.motion.enabled = true; });
+        mutateDraft((d) => { d.motion.preset = btn.dataset.motionPreset; d.motion.enabled = true; });
         state.animatedMode = true;
         state.playing = true;
         syncPreviewChrome();
