@@ -52,6 +52,7 @@ export function mountStudioRuntime(deps) {
     highlightCodeLine,
     declarativeHelpers,
     visualBuilderHelpers,
+    themeHelpers,
   } = deps;
 
       /* ----------------------------------------------------------------------
@@ -3143,18 +3144,7 @@ function renderQuizPollComponent(el, container, context = {}) {
 
         const baseTheme = createStarterDeck().theme;
         const rawTheme = (raw.theme && typeof raw.theme === 'object') ? raw.theme : {};
-        const theme = { ...baseTheme, ...rawTheme };
-        ['cream', 'black', 'orange', 'border'].forEach(k => {
-          if (typeof theme[k] !== 'string' || !HEX6.test(theme[k])) theme[k] = baseTheme[k];
-        });
-        theme.radius = clamp(num(theme.radius, baseTheme.radius), 0, 64);
-        theme.shadow = clamp(num(theme.shadow, baseTheme.shadow), 0, 32);
-        if (!['dots', 'lines', 'cross', 'diag', 'iso', 'checker', 'ruled', 'halo', 'solid', 'custom'].includes(theme.pattern)) {
-          theme.pattern = baseTheme.pattern;
-        }
-        if (theme.customPattern || theme.pattern === 'custom') {
-          theme.customPattern = normalizeCustomPattern(theme.customPattern);
-        }
+        const theme = themeHelpers.resolveThemeConfig(rawTheme, baseTheme);
 
         const slideIds = new Set();
         const elIds = new Set();
@@ -3752,19 +3742,14 @@ function renderQuizPollComponent(el, container, context = {}) {
         const x = rgba(a), y = rgba(b);
         return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
       };
-      function computeVizSeriesPalette(accent, fg, bg) {
-        const dark = lum(bg) < 0.25;
-        const s1 = ensureVizContrast(accent, bg, 3.2, dark ? '#FF7A33' : '#FF5500');
-        const rawS2 = dark ? mix(fg, '#38BDF8', 0.42) : fg;
-        const s2 = ensureVizContrast(rawS2, bg, 3.8, dark ? '#E2E8F0' : '#121212');
-        const rawBlue = dark ? '#60A5FA' : '#2563EB';
-        const rawAlt = dark ? '#F472B6' : '#DB2777';
-        const s3 = ensureVizContrast(colorDist(s1, rawBlue) < 75 ? rawAlt : rawBlue, bg, 3.2, rawAlt);
-        const rawGreen = dark ? '#34D399' : '#16A34A';
-        const s4 = ensureVizContrast(colorDist(s1, rawGreen) < 75 ? (dark ? '#FB923C' : '#EA580C') : rawGreen, bg, 3.2, rawGreen);
-        const s5 = ensureVizContrast(dark ? '#FBBF24' : '#B45309', bg, 3.2, '#FBBF24');
-        const s6 = ensureVizContrast(dark ? '#C084FC' : '#7C3AED', bg, 3.2, '#C084FC');
-        return [s1, s2, s3, s4, s5, s6];
+      function computeVizSeriesPalette(accent, fg, bg, customPalette) {
+        return themeHelpers.computeSemanticVizPalette(themeHelpers.resolveThemeConfig({
+          cream: bg,
+          black: fg,
+          orange: accent,
+          border: (deck.theme && deck.theme.border) || '#EAE3D5',
+          ...(Array.isArray(customPalette) && customPalette.length >= 6 ? { vizPalette: customPalette } : {}),
+        }));
       }
       function normalizeVizColorMode(rawColor, colorMode) {
         const m = String(colorMode || '').toLowerCase();
@@ -3786,41 +3771,60 @@ function renderQuizPollComponent(el, container, context = {}) {
           const s = String(rawColor || '').trim();
           return /^#[0-9a-f]{3,8}$/i.test(s) ? s : `var(--viz-series-${slot})`;
         }
-        const pal = computeVizSeriesPalette(t.orange || '#FF5500', t.black || '#121212', t.cream || '#FBF7F0');
+        const cfg = themeHelpers.resolveThemeConfig(t);
+        const pal = themeHelpers.computeSemanticVizPalette(cfg);
         if (mode === 'auto') return pal[slot - 1];
-        if (mode === 'accent') return toHex6(t.orange, pal[0]);
-        if (mode === 'ink') return toHex6(t.black, '#121212');
-        if (mode === 'muted') return toHex6(muted(t.black || '#121212', t.cream || '#FBF7F0'), '#5A554D');
+        if (mode === 'accent') return toHex6(cfg.orange, pal[0]);
+        if (mode === 'ink') return toHex6(cfg.black, '#121212');
+        if (mode === 'muted') return toHex6(cfg.tokens.muted, '#5A554D');
         const sm = mode.match(/^series-([1-6])$/);
         if (sm) return pal[Number(sm[1]) - 1];
         return toHex6(rawColor, pal[slot - 1]);
       }
       const solid = c => !!c && rgba(c)[3] > 200;
       const readable = (fg, bg) => ratio(fg, bg) >= 4.5 ? fg : [deck.theme.black, deck.theme.cream].find(c => ratio(c, bg) >= 4.5) || (ratio('#000', bg) > ratio('#fff', bg) ? '#000000' : '#FFFFFF');
-      const token = v => { const k = String(v || '').toUpperCase(); if (k === '#5A554D') return muted(deck.theme.black, deck.theme.cream); return BASE[k] ? deck.theme[BASE[k]] : v; };
+      const token = (v, role) => {
+        if (role === 'fixed') return v;
+        if (role === 'transparent') return 'transparent';
+        if (role && role !== '') return themeHelpers.resolveSemanticColorHex(role, deck.theme, v);
+        const k = String(v || '').toUpperCase();
+        if (k === '#5A554D') return muted(deck.theme.black, deck.theme.cream);
+        return BASE[k] ? deck.theme[BASE[k]] : v;
+      };
 
       function applyThemeToDOM() {
+        const cfg = themeHelpers.resolveThemeConfig(deck.theme);
+        deck.theme = { ...deck.theme, ...cfg, ...(deck.theme?.fx ? { fx: deck.theme.fx } : {}) };
         const t = deck.theme;
         const root = document.documentElement;
-        root.style.setProperty('--bg-cream', t.cream);
-        root.style.setProperty('--ink-black', t.black);
-        root.style.setProperty('--accent-orange', t.orange);
-        root.style.setProperty('--surface-border', t.border);
-        root.style.setProperty('--surface-soft', `color-mix(in srgb, ${t.border} 55%, ${t.cream})`);
-        root.style.setProperty('--card-radius', `${t.radius}px`);
-        root.style.setProperty('--card-shadow', `${t.shadow}px`);
+        const vars = themeHelpers.themeToCssVars(cfg);
+        Object.entries(vars).forEach(([k, val]) => {
+          root.style.setProperty(k, val);
+        });
+        root.dataset.themeDark = vars['--theme-is-dark'] || '0';
+        root.dataset.themeId = cfg.id || '';
 
         applyArtboardPattern(artboard, t);
 
-        // Sync inputs
-        document.getElementById('pick-cream').value = t.cream;
-        document.getElementById('pick-black').value = t.black;
-        document.getElementById('pick-orange').value = t.orange;
-        document.getElementById('pick-border').value = t.border;
-        document.getElementById('theme-radius').value = t.radius;
-        document.getElementById('theme-radius-val').textContent = `${t.radius}px`;
-        document.getElementById('theme-shadow').value = t.shadow;
-        document.getElementById('theme-shadow-val').textContent = `${t.shadow}px`;
+        // Sync core and semantic token inputs
+        const setInput = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
+        setInput('pick-cream', t.cream);
+        setInput('pick-black', t.black);
+        setInput('pick-orange', t.orange);
+        setInput('pick-border', t.border);
+        const rEl = document.getElementById('theme-radius');
+        const rVal = document.getElementById('theme-radius-val');
+        if (rEl) rEl.value = t.radius;
+        if (rVal) rVal.textContent = `${t.radius}px`;
+        const sEl = document.getElementById('theme-shadow');
+        const sVal = document.getElementById('theme-shadow-val');
+        if (sEl) sEl.value = t.shadow;
+        if (sVal) sVal.textContent = `${t.shadow}px`;
+
+        document.querySelectorAll('[data-theme-token]').forEach(inp => {
+          const key = inp.dataset.themeToken;
+          if (key && cfg.tokens && cfg.tokens[key]) inp.value = cfg.tokens[key];
+        });
 
         document.querySelectorAll('.bg-pat-btn').forEach(b => {
           const active = b.dataset.bgPattern === t.pattern;
@@ -3835,39 +3839,6 @@ function renderQuizPollComponent(el, container, context = {}) {
         }
         if (typeof syncCustomPatternControls === 'function') syncCustomPatternControls();
 
-        const accentInkCand = mix(t.orange, t.black, 0.62);
-        const accentInk = ratio(accentInkCand, t.cream) >= 5.0
-          ? accentInkCand
-          : ratio(t.orange, t.cream) >= 5.0
-            ? t.orange
-            : readable(t.orange, t.cream);
-        const onAccent = ratio(t.orange, '#000000') >= ratio(t.orange, '#FFFFFF') ? '#000000' : '#FFFFFF';
-        const onAccentInk = ratio(accentInk, '#000000') >= ratio(accentInk, '#FFFFFF') ? '#000000' : '#FFFFFF';
-        const accentOnObsidian = ratio(t.orange, t.black) >= 4.5
-          ? t.orange
-          : ratio(mix(t.orange, t.cream, 0.45), t.black) >= 4.5
-            ? mix(t.orange, t.cream, 0.45)
-            : t.cream;
-        const codeAccent = ratio(t.orange, '#121212') >= 4.5
-          ? t.orange
-          : ratio(mix(t.orange, '#FFFFFF', 0.55), '#121212') >= 4.5
-            ? mix(t.orange, '#FFFFFF', 0.55)
-            : '#FBF7F0';
-        const isDarkTheme = lum(t.cream) < 0.2;
-        const vizPalette = computeVizSeriesPalette(t.orange, t.black, t.cream);
-        vizPalette.forEach((col, idx) => root.style.setProperty(`--viz-series-${idx + 1}`, col));
-        root.dataset.themeDark = isDarkTheme ? '1' : '0';
-        root.style.setProperty('--ink-muted', muted(t.black, t.cream));
-        root.style.setProperty('--accent-orange-ink', accentInk);
-        root.style.setProperty('--on-accent', onAccent);
-        root.style.setProperty('--on-accent-ink', onAccentInk);
-        root.style.setProperty('--accent-on-obsidian', accentOnObsidian);
-        root.style.setProperty('--code-accent', codeAccent);
-        root.style.setProperty('--danger-ink', isDarkTheme ? '#FCA5A5' : '#B91C1C');
-        root.style.setProperty('--success-ink', isDarkTheme ? '#6EE7B7' : '#15803D');
-        root.style.setProperty('--present-button-bg', t.orange);
-        root.style.setProperty('--present-button-fg', onAccent);
-        root.style.setProperty('--present-button-border', t.black);
         artboard.dataset.fx = themeFx(t);
         markThemeCards();
       }
@@ -4695,8 +4666,8 @@ function renderQuizPollComponent(el, container, context = {}) {
         if (el.type === 'shape') {
           const shapeKind = d.shapeKind || 'rect';
           const hollow = !!d.hollow || !el.style.bg;
-          const fill = hollow ? 'none' : (token(el.style.bg) || 'var(--accent-orange)');
-          const stroke = token(el.style.border) || 'var(--ink-black)';
+          const fill = hollow ? 'none' : (token(el.style.bg, el.style.bgRole) || 'var(--accent-orange)');
+          const stroke = token(el.style.border, el.style.borderRole) || 'var(--ink-black)';
           const sw = Math.max(0, el.style.borderWidth ?? 2.5);
           const lineStyle = d.lineStyle || 'solid';
           const dash = lineStyle === 'dashed' ? `${Math.max(4, sw * 3.2)},${Math.max(3, sw * 2.2)}`
@@ -4948,7 +4919,11 @@ function renderQuizPollComponent(el, container, context = {}) {
         const fitNode = node.querySelector('.el-fit');
         if (fitNode) applyFit(fitNode, el);
         const st = { ...(el.style || {}) }, s = st;
-        ['bg', 'color', 'border'].forEach(k => { if (st[k]) st[k] = token(st[k]); });
+        const roleKeyMap = { bg: 'bgRole', color: 'colorRole', border: 'borderRole' };
+        ['bg', 'color', 'border'].forEach(k => {
+          const r = st[roleKeyMap[k]];
+          if (st[k] || (r && r !== 'fixed')) st[k] = token(st[k], r);
+        });
         node.style.left = `${el.x}px`;
         node.style.top = `${el.y}px`;
         node.style.width = `${el.w}px`;
@@ -5036,7 +5011,7 @@ function renderQuizPollComponent(el, container, context = {}) {
             }
           }
         }
-        const bg = [isShape ? effectiveShapeBg : st.bg, token(under?.style.bg), token(slide?.bg), deck.theme.cream].find(solid);
+        const bg = [isShape ? effectiveShapeBg : st.bg, token(under?.style.bg, under?.style.bgRole), token(slide?.bg, slide?.bgRole), deck.theme.cream].find(solid);
         const rawFg = st.color || deck.theme.black;
         const isAccentText = String(st.color || '').toUpperCase() === String(deck.theme.orange || '').toUpperCase();
         const fgCandidate = isAccentText && !solid(isShape ? effectiveShapeBg : st.bg)
@@ -5049,7 +5024,8 @@ function renderQuizPollComponent(el, container, context = {}) {
         set('--bg-cream', bg); set('--ink-black', fg); set('--ink-muted', muted(fg, bg));
         set('--surface-border', mix(fg, bg, .2)); set('--surface-soft', mix(fg, bg, .08));
         if (ratio(deck.theme.orange, bg) < 3) set('--accent-orange', fg);
-        const cardVizPalette = computeVizSeriesPalette(deck.theme.orange, fg, bg);
+        const matchesThemeBg = String(bg || '').toUpperCase() === String(deck.theme.cream || '').toUpperCase();
+        const cardVizPalette = computeVizSeriesPalette(deck.theme.orange, fg, bg, matchesThemeBg ? deck.theme.vizPalette : undefined);
         cardVizPalette.forEach((col, idx) => set(`--viz-series-${idx + 1}`, col));
       }
 
@@ -5322,7 +5298,7 @@ function renderQuizPollComponent(el, container, context = {}) {
           const card = document.createElement('div');
           card.draggable = true;
           card.className = `group relative shrink-0 w-40 h-14 rounded-lg border-[1.5px] p-1.5 flex flex-col justify-between cursor-pointer transition-all ${
-            active ? 'border-orange bg-obsidian text-cream shadow-[2.5px_2.5px_0_#FF5500]' : 'border-obsidian bg-cream hover:bg-soft'
+            active ? 'border-orange bg-obsidian text-cream shadow-[2.5px_2.5px_0_var(--accent-orange)]' : 'border-obsidian bg-cream hover:bg-soft'
           }`;
           card.innerHTML = `
             <div class="flex items-center justify-between font-mono-code text-[9px]">
@@ -9095,10 +9071,12 @@ function inspectQuizPollComponent(el, api) {
         });
       });
 
-      bindContinuousStyle(ctxTxtColor, 'Text Color', (el, v) => { el.style.color = v; });
+      bindContinuousStyle(ctxTxtColor, 'Text Color', (el, v) => { el.style.color = v; el.style.colorRole = 'fixed'; });
       bindContinuousStyle(ctxBgColor, 'Background', (el, v) => {
         el.style.bg = v;
+        el.style.bgRole = 'fixed';
         delete el.style.bgBackup;
+        delete el.style.bgRoleBackup;
         if (el.type === 'shape' && el.data) el.data.hollow = false;
       });
       ctxBgColor.addEventListener('change', () => renderContextBar());
@@ -9108,16 +9086,21 @@ function inspectQuizPollComponent(el, api) {
         const transparent = !el.style.bg || (isShape && el.data.hollow);
         if (!transparent) {
           el.style.bgBackup = el.style.bg;
+          if (el.style.bgRole) el.style.bgRoleBackup = el.style.bgRole;
           el.style.bg = '';
+          el.style.bgRole = 'transparent';
           if (isShape) el.data.hollow = true;
         } else {
           el.style.bg = el.style.bg || el.style.bgBackup || (isShape ? deck.theme.orange : ctxBgColor.value);
+          el.style.bgRole = el.style.bgRoleBackup || 'fixed';
           delete el.style.bgBackup;
+          delete el.style.bgRoleBackup;
           if (isShape) el.data.hollow = false;
         }
       }));
       bindContinuousStyle(ctxBrdColor, 'Border Color', (el, v) => {
         el.style.border = v;
+        el.style.borderRole = 'fixed';
         if (!el.style.borderWidth) {
           el.style.borderWidth = 1.5;
           ctxBrdW.value = 1.5;
@@ -9140,7 +9123,12 @@ function inspectQuizPollComponent(el, api) {
           if (el.type === 'shape') el.style.cornerRadiusTouched = true;
         }, el => el.type !== 'circle' && el.type !== 'arrow' && el.type !== 'triangle' && el.type !== 'divider');
       });
-      bindContinuousStyle(ctxArrowColor, 'Arrowhead Color', (el, v) => { if (el.type === 'arrow') el.style.color = v; });
+      bindContinuousStyle(ctxArrowColor, 'Arrowhead Color', (el, v) => {
+        if (el.type === 'arrow') {
+          el.style.color = v;
+          el.style.colorRole = 'fixed';
+        }
+      });
       bindContinuousStyle(ctxArrowHeadSize, 'Arrowhead Size', (el, v) => { if (el.type === 'arrow') { el.data ||= {}; el.data.headSize = clamp(Number(v), 8, 64); } });
       ctxArrowHeadSize.addEventListener('input', () => { if (ctxArrowHeadSizeNum) ctxArrowHeadSizeNum.value = ctxArrowHeadSize.value; });
       ctxArrowHeadSizeNum.addEventListener('change', () => {
@@ -9329,6 +9317,7 @@ function inspectQuizPollComponent(el, api) {
         if (!slide) return;
         if (!slideBgSnap) slideBgSnap = deepClone(deck);
         slide.bg = ctxSlideBg.value;
+        slide.bgRole = 'fixed';
         artboard.style.backgroundColor = slide.bg;
       });
       ctxSlideBg.addEventListener('change', () => {
@@ -9341,6 +9330,7 @@ function inspectQuizPollComponent(el, api) {
         if (!slide || !slide.bg) return;
         const snap = deepClone(deck);
         slide.bg = '';
+        delete slide.bgRole;
         recordHistory('Reset Slide BG', snap);
         renderAll();
       });
@@ -9402,12 +9392,54 @@ function inspectQuizPollComponent(el, api) {
         });
       }
 
-      bindThemeControl(document.getElementById('pick-cream'), 'Theme Canvas', v => { deck.theme.cream = v; });
-      bindThemeControl(document.getElementById('pick-black'), 'Theme Ink', v => { deck.theme.black = v; });
-      bindThemeControl(document.getElementById('pick-orange'), 'Theme Accent', v => { deck.theme.orange = v; });
-      bindThemeControl(document.getElementById('pick-border'), 'Theme Border', v => { deck.theme.border = v; });
+      const updateCoreThemeColor = (legacyKey, tokenKey, v) => {
+        deck.theme[legacyKey] = v;
+        if (deck.theme.tokens && typeof deck.theme.tokens === 'object') {
+          deck.theme.tokens[tokenKey] = v;
+        }
+        delete deck.theme.vizPalette;
+        delete deck.theme.id;
+      };
+      bindThemeControl(document.getElementById('pick-cream'), 'Theme Canvas', v => updateCoreThemeColor('cream', 'surface', v));
+      bindThemeControl(document.getElementById('pick-black'), 'Theme Ink', v => updateCoreThemeColor('black', 'ink', v));
+      bindThemeControl(document.getElementById('pick-orange'), 'Theme Accent', v => updateCoreThemeColor('orange', 'accent', v));
+      bindThemeControl(document.getElementById('pick-border'), 'Theme Border', v => updateCoreThemeColor('border', 'border', v));
       bindThemeControl(document.getElementById('theme-radius'), 'Card Radius', v => { deck.theme.radius = Number(v); });
       bindThemeControl(document.getElementById('theme-shadow'), 'Shadow Depth', v => { deck.theme.shadow = Number(v); });
+
+      document.querySelectorAll('[data-theme-token]').forEach(inp => {
+        const key = inp.dataset.themeToken;
+        if (!key || !themeHelpers.SEMANTIC_TOKEN_KEYS.includes(key)) return;
+        bindThemeControl(inp, `Theme Token: ${key}`, v => {
+          deck.theme.tokens = { ...(deck.theme.tokens || {}), [key]: v };
+          if (key === 'surface') deck.theme.cream = v;
+          if (key === 'ink') deck.theme.black = v;
+          if (key === 'accent') deck.theme.orange = v;
+          if (key === 'border') deck.theme.border = v;
+        });
+      });
+
+      document.getElementById('btn-theme-derive-tokens')?.addEventListener('click', () => {
+        const snap = deepClone(deck);
+        const t = deck.theme;
+        deck.theme = themeHelpers.resolveThemeConfig({
+          id: t.id,
+          name: t.name,
+          cream: t.cream,
+          black: t.black,
+          orange: t.orange,
+          border: t.border,
+          radius: t.radius,
+          shadow: t.shadow,
+          pattern: t.pattern,
+          ...(t.pattern === 'custom' && t.customPattern ? { customPattern: t.customPattern } : {}),
+          ...(t.fx ? { fx: t.fx } : {}),
+        });
+        applyThemeToDOM();
+        renderAll();
+        recordHistory('Auto-balance theme tokens', snap);
+        showToast('THEME TOKENS BALANCED');
+      });
 
       document.querySelectorAll('.bg-pat-btn').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -9575,49 +9607,30 @@ function inspectQuizPollComponent(el, api) {
         if (e.key === 'Enter') { e.preventDefault(); saveCurrentCustomPattern(); }
       });
 
-      const THEME_PRESETS = [
-        { name: 'Swiss Brutalist', cream: '#FBF7F0', black: '#121212', orange: '#FF5500', border: '#EAE3D5', radius: 12, shadow: 4, pattern: 'dots' },
-        { name: 'Academic Clean',  cream: '#FFFFFF', black: '#1E293B', orange: '#2563EB', border: '#E2E8F0', radius: 10, shadow: 0, pattern: 'solid' },
-        { name: 'Editorial Warm',  cream: '#FAF6EF', black: '#292524', orange: '#B45309', border: '#E7DFD3', radius: 8,  shadow: 2, pattern: 'solid' },
-        { name: 'Midnight Pitch',  cream: '#0F172A', black: '#F8FAFC', orange: '#38BDF8', border: '#1E293B', radius: 14, shadow: 0, pattern: 'lines' },
-        { name: 'Sage Studio',     cream: '#F3F7F4', black: '#14261C', orange: '#15803D', border: '#D7E4DB', radius: 14, shadow: 3, pattern: 'dots' }
-      ];
+      const THEME_PRESETS = themeHelpers.BUILTIN_THEME_PRESETS.slice();
 
       function applyThemePreset(preset) {
         const snap = deepClone(deck);
-        const prev = { ...deck.theme };
-        const mapColor = (val) => {
-          if (typeof val !== 'string' || !val.startsWith('#')) return val;
-          const up = val.toUpperCase();
-          if (up === (prev.cream || '').toUpperCase()) return preset.cream;
-          if (up === (prev.black || '').toUpperCase()) return preset.black;
-          if (up === (prev.orange || '').toUpperCase()) return preset.orange;
-          if (up === (prev.border || '').toUpperCase()) return preset.border;
-          return val;
-        };
+        const prev = themeHelpers.resolveThemeConfig(deck.theme);
+        const nextCfg = themeHelpers.resolveThemeConfig(preset);
         deck.slides.forEach(sl => {
-          if (sl.bg) sl.bg = mapColor(sl.bg);
+          if (sl.bg) sl.bg = themeHelpers.mapElementColorWithRole(sl.bg, sl.bgRole, prev, nextCfg);
           (sl.elements || []).forEach(el => {
             if (!el.style) return;
-            if (el.style.bg) el.style.bg = mapColor(el.style.bg);
-            if (el.style.color) el.style.color = mapColor(el.style.color);
-            if (el.style.border) el.style.border = mapColor(el.style.border);
+            if (el.style.bg) el.style.bg = themeHelpers.mapElementColorWithRole(el.style.bg, el.style.bgRole, prev, nextCfg);
+            if (el.style.color) el.style.color = themeHelpers.mapElementColorWithRole(el.style.color, el.style.colorRole, prev, nextCfg);
+            if (el.style.border) el.style.border = themeHelpers.mapElementColorWithRole(el.style.border, el.style.borderRole, prev, nextCfg);
           });
         });
+        const nextEntry = themeHelpers.serializeCustomThemeEntry(nextCfg.name || preset.name || 'Theme', nextCfg);
         deck.theme = {
-          cream: preset.cream,
-          black: preset.black,
-          orange: preset.orange,
-          border: preset.border,
-          radius: preset.radius,
-          shadow: preset.shadow,
-          pattern: preset.pattern,
-          ...(preset.pattern === 'custom' && preset.customPattern ? { customPattern: normalizeCustomPattern(preset.customPattern) } : {})
+          ...nextEntry,
+          ...(nextCfg.fx || preset.fx ? { fx: nextCfg.fx || preset.fx } : {}),
         };
         applyThemeToDOM();
         renderAll();
-        recordHistory(`Theme: ${preset.name}`, snap);
-        showToast(`THEME: ${preset.name.toUpperCase()}`);
+        recordHistory(`Theme: ${nextEntry.name}`, snap);
+        showToast(`THEME: ${nextEntry.name.toUpperCase()}`);
       }
 
       const presetsHost = document.getElementById('theme-presets-list');
@@ -9629,9 +9642,9 @@ function inspectQuizPollComponent(el, api) {
           btn.innerHTML = `
             <span class="font-bold text-[11px] truncate">${escHtml(p.name)}</span>
             <span class="flex items-center gap-1 shrink-0">
-              <span class="w-3.5 h-3.5 rounded-sm border border-obsidian" style="background:${p.cream}"></span>
-              <span class="w-3.5 h-3.5 rounded-sm border border-obsidian" style="background:${p.black}"></span>
-              <span class="w-3.5 h-3.5 rounded-sm border border-obsidian" style="background:${p.orange}"></span>
+              <span class="w-3.5 h-3.5 rounded-sm border border-obsidian" style="background:${escHtml(p.cream)}"></span>
+              <span class="w-3.5 h-3.5 rounded-sm border border-obsidian" style="background:${escHtml(p.black)}"></span>
+              <span class="w-3.5 h-3.5 rounded-sm border border-obsidian" style="background:${escHtml(p.orange)}"></span>
             </span>
           `;
           btn.addEventListener('click', () => applyThemePreset(p));
@@ -9663,7 +9676,8 @@ function inspectQuizPollComponent(el, api) {
           listHost.innerHTML = '<div class="text-[10px] text-muted leading-snug">Customize colors below, name it, and click SAVE to build reusable themes.</div>';
           return;
         }
-        themes.forEach((th, idx) => {
+        themes.forEach((rawTh, idx) => {
+          const th = themeHelpers.serializeCustomThemeEntry(rawTh.name, rawTh);
           const row = document.createElement('div');
           row.className = 'flex items-center gap-1';
           const applyBtn = document.createElement('button');
@@ -9674,9 +9688,10 @@ function inspectQuizPollComponent(el, api) {
             <span class="flex items-center gap-1 shrink-0">
               <span class="w-3 h-3 rounded-sm border border-obsidian" style="background:${escHtml(th.cream)}"></span>
               <span class="w-3 h-3 rounded-sm border border-obsidian" style="background:${escHtml(th.black)}"></span>
+              <span class="w-3 h-3 rounded-sm border border-obsidian" style="background:${escHtml(th.tokens.muted)}"></span>
               <span class="w-3 h-3 rounded-sm border border-obsidian" style="background:${escHtml(th.orange)}"></span>
             </span>`;
-          applyBtn.addEventListener('click', () => applyThemePreset(th));
+          applyBtn.addEventListener('click', () => applyThemePreset(rawTh));
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
           delBtn.className = 'px-2 py-1.5 rounded-lg border border-obsidian bg-cream hover:bg-soft text-[#D92626] font-bold text-[11px] cursor-pointer';
@@ -9700,17 +9715,8 @@ function inspectQuizPollComponent(el, api) {
         const list = loadCustomThemes();
         const rawName = (customThemeNameInput?.value || '').trim();
         const name = rawName || `Custom ${list.length + 1}`;
-        const entry = {
-          name,
-          cream: deck.theme.cream,
-          black: deck.theme.black,
-          orange: deck.theme.orange,
-          border: deck.theme.border,
-          radius: Number(deck.theme.radius ?? 12),
-          shadow: Number(deck.theme.shadow ?? 4),
-          pattern: deck.theme.pattern || 'dots',
-          ...(deck.theme.pattern === 'custom' && deck.theme.customPattern ? { customPattern: normalizeCustomPattern(deck.theme.customPattern) } : {})
-        };
+        const entry = themeHelpers.serializeCustomThemeEntry(name, deck.theme);
+        if (deck.theme.fx) entry.fx = deck.theme.fx;
         const existingIdx = list.findIndex(t => t.name.toLowerCase() === name.toLowerCase());
         if (existingIdx >= 0) list[existingIdx] = entry;
         else list.push(entry);
@@ -11296,6 +11302,7 @@ function inspectQuizPollComponent(el, api) {
         const t = document.createElement('div'); t.className = 'thumb'; t.inert = true;
         t.style.background = slide.bg || 'var(--bg-cream)';
         t.dataset.fx = themeFx(deck.theme);
+        t.dataset.themeId = deck.theme.id || '';
         const prevOverride = renderSlideOverride; renderSlideOverride = slide;   // connectors resolve on their own slide
         try { [...slide.elements].sort((a, b) => (a.z || 0) - (b.z || 0)).forEach(src => {
           const el = deepClone(src); el.id = 'thumb-' + el.id;
@@ -11325,9 +11332,9 @@ function inspectQuizPollComponent(el, api) {
         grid3: [B(56, 46, 640, 40), R(56, 180, 370, 420), R(455, 180, 370, 420), R(854, 180, 370, 420)]
       };
       const preview = boxes => `<svg class="tpl-pv" viewBox="0 0 1280 720">${boxes.map(([x, y, w, h, k, s]) =>
-        k === 'card' ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#e9e2d5" stroke="#121212" stroke-width="6"/>`
-        : k === 'bar' ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#FF5500"/>`
-        : `<text x="${x}" y="${y + s}" font-size="${s}" font-weight="700" fill="#121212">${escHtml(k)}</text>`).join('')}</svg>`;
+        k === 'card' ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="var(--theme-surface-soft, var(--surface-soft))" stroke="var(--theme-ink, var(--ink-black))" stroke-width="6"/>`
+        : k === 'bar' ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="var(--theme-accent, var(--accent-orange))"/>`
+        : `<text x="${x}" y="${y + s}" font-size="${s}" font-weight="700" fill="var(--theme-ink, var(--ink-black))">${escHtml(k)}</text>`).join('')}</svg>`;
       const tplButtons = [...document.querySelectorAll('.add-slide-tpl')];
       tplButtons.forEach(b => { b.querySelector('svg.tpl-pv')?.remove(); b.insertAdjacentHTML('afterbegin', preview(OLD[b.dataset.tpl] || [])); });
       const tplHost = tplButtons[0]?.parentElement;
@@ -11391,7 +11398,7 @@ function inspectQuizPollComponent(el, api) {
       __lc.on(window, 'blur', () => { spaceDown = false; cursor(); });
       const hand = document.createElement('button'); hand.textContent = 'Hand'; hand.title = 'Drag anywhere to move the canvas';
       hand.setAttribute('aria-pressed', false);
-      hand.onclick = () => { handOn = !handOn; hand.setAttribute('aria-pressed', handOn); hand.style.background = handOn ? '#FF5500' : ''; cursor(); };
+      hand.onclick = () => { handOn = !handOn; hand.setAttribute('aria-pressed', handOn); hand.style.background = handOn ? 'var(--accent-fill-bg, var(--accent-orange))' : ''; hand.style.color = handOn ? 'var(--accent-fill-fg, var(--on-accent))' : ''; cursor(); };
       zc.prepend(hand);
       zc.children[2].onclick = () => { panX = panY = 0; setZoom(1); };
 
@@ -11534,7 +11541,6 @@ function inspectQuizPollComponent(el, api) {
         themeFx = fxFor;
         const host = document.getElementById('theme-presets-list');
         const P = (name, use, cream, black, orange, border, radius = 8, shadow = 0, pattern = 'solid') => ({ name, use, cream, black, orange, border, radius, shadow, pattern });
-        const classicUse = ['Bold workshop style', 'Lectures and research', 'Stories and essays', 'Evening talks and demos', 'Wellbeing and nature'];
         const groups = [
           ['For presenting', [
             { ...P('Projector', 'For bright rooms', '#FFFFFF', '#000000', '#0040C1', '#D9D9D9', 0, 0), fx: 'p-projector' },
@@ -11544,7 +11550,7 @@ function inspectQuizPollComponent(el, api) {
             { ...P('Investor Pitch', 'Product and funding pitches', '#2A1463', '#FFFFFF', '#FF9F6B', '#43298A', 20, 0), fx: 'p-pitch' },
             { ...P('Colour-blind Safe', 'Blue and orange accents', '#FFEDB8', '#10243E', '#005A9C', '#F5DC8E', 8, 0), fx: 'p-safe' },
             { ...P('Print Handout', 'Saves ink when printed', '#FEFEFE', '#0A0A0A', '#444444', '#E5E5E5', 0, 0), fx: 'p-print' }]],
-          ['Classic', THEME_PRESETS.map((t, i) => ({ ...t, use: classicUse[i] || '' }))],
+          ['Classic', THEME_PRESETS.map(t => ({ ...t, use: t.use || '' }))],
           ['Decorative', list.map(([name, cream, black, orange, border, radius, shadow, fx, , , motion]) => ({ ...P(name, motion ? 'Moving background' : 'Still background', cream, black, orange, border, radius, shadow), fx }))]
         ];
         const cards = [];
@@ -11553,17 +11559,25 @@ function inspectQuizPollComponent(el, api) {
           host?.appendChild(Object.assign(document.createElement('h3'), { textContent: title, style: 'font-weight:700;font-size:13px;padding-top:6px' }));
           themes.forEach(t => {
             const b = document.createElement('button'); b.type = 'button'; b.title = t.name;
-            b.style.cssText = 'display:block;width:100%;min-height:64px;border:1px solid var(--ink-black);border-radius:8px;overflow:hidden;cursor:pointer;text-align:left';
+            if (t.id) b.dataset.themePresetId = t.id;
+            const cardBorder = t.border || 'var(--ink-black)';
+            b.style.cssText = `display:block;width:100%;min-height:64px;border:1.5px solid ${cardBorder};border-radius:10px;overflow:hidden;cursor:pointer;text-align:left`;
             /* plain theme colours only: no patterns on the cards, so names stay clear */
-            b.innerHTML = `<span style="display:flex;min-height:62px;flex-direction:column;justify-content:center;gap:2px;padding:8px 12px;line-height:1.3;background-color:${t.cream};color:${t.black}">
-              <span style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;font-weight:700">${t.name}<span style="width:12px;height:12px;flex:none;border-radius:50%;background:${t.orange}"></span></span>
-              <span style="font-size:12px">${t.use}</span></span>`;
+            const dotBorder = (t.id === 'lime-grove') ? `border:1px solid ${escHtml(t.black)}` : '';
+            b.innerHTML = `<span style="display:flex;min-height:62px;flex-direction:column;justify-content:center;gap:2px;padding:8px 12px;line-height:1.3;background-color:${escHtml(t.cream)};color:${escHtml(t.black)}">
+              <span style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;font-weight:700">${escHtml(t.name)}<span style="width:12px;height:12px;flex:none;border-radius:50%;background:${escHtml(t.orange)};${dotBorder}"></span></span>
+              <span style="font-size:12px">${escHtml(t.use || '')}</span></span>`;
             b.onclick = () => applyThemePreset(t);
             cards.push([b, t]); host?.appendChild(b);
           });
         });
         markThemeCards = () => {
-          cards.forEach(([b, t]) => { const on = t.cream === deck.theme.cream && t.orange === deck.theme.orange; b.style.outline = on ? '3px solid var(--accent-orange)' : ''; b.setAttribute('aria-pressed', on); });
+          cards.forEach(([b, t]) => {
+            const on = (t.id && deck.theme.id) ? (t.id === deck.theme.id) : (t.cream === deck.theme.cream && t.orange === deck.theme.orange);
+            b.classList.toggle('is-active', on);
+            b.style.outline = on ? '3px solid var(--theme-focus-ring, var(--accent-orange))' : '';
+            b.setAttribute('aria-pressed', on);
+          });
         };
       }
 
@@ -12258,20 +12272,12 @@ function inspectQuizPollComponent(el, api) {
         }
 
         function renderDeclarativeVisualBlock(element, container, ctx) {
-          const ROLE_CSS = {
-            surface: 'var(--bg-cream)',
-            'surface-soft': 'var(--surface-soft)',
-            ink: 'var(--ink-black)',
-            muted: 'var(--ink-muted)',
-            accent: 'var(--accent-orange)',
-            'on-accent': 'var(--on-accent, #FFFFFF)',
-            border: 'var(--surface-border)',
-            transparent: 'transparent',
-          };
-          const roleCss = (role, fb) => {
+          const ROLE_CSS = visualBuilderHelpers.THEME_ROLE_CSS;
+          const roleCss = (role, fb, fallbackVar = 'transparent') => {
             if (role && Object.prototype.hasOwnProperty.call(ROLE_CSS, role)) return ROLE_CSS[role];
+            if (!fb) return fallbackVar;
             const clean = fb === 'transparent' ? 'transparent' : sanitizeSafeColor(fb);
-            return clean || 'transparent';
+            return clean || fallbackVar;
           };
           const interp = (text, vars) => {
             const s = String(text ?? '');
@@ -12341,9 +12347,9 @@ function inspectQuizPollComponent(el, api) {
               fontSize: `${Math.max(8, Math.min(120, Number(p.fontSize) || 16))}px`,
               fontWeight: p.bold ? '800' : '500',
               textAlign: (p.align === 'left' || p.align === 'right') ? p.align : 'center',
-              color: roleCss(p.colorRole, p.color || '#121212'),
-              background: roleCss(p.bgRole, p.bg === 'transparent' ? 'transparent' : (p.bg || '#F3EDE2')),
-              border: `${Math.max(0, Math.min(24, Number(p.borderWidth) || 0))}px solid ${roleCss(p.borderRole, p.border || 'transparent')}`,
+              color: roleCss(p.colorRole, p.color, 'var(--theme-ink, var(--ink-black))'),
+              background: roleCss(p.bgRole, p.bg, 'var(--theme-surface-soft, var(--surface-soft))'),
+              border: `${Math.max(0, Math.min(24, Number(p.borderWidth) || 0))}px solid ${roleCss(p.borderRole, p.border, 'transparent')}`,
               borderRadius: isCircle ? '9999px' : isPill ? '999px' : `${Math.max(0, Number(p.radius) || 0)}px`,
               clipPath: isDiamond ? 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)' : '',
               cursor: p.type === 'button' ? 'pointer' : 'default',
@@ -12381,7 +12387,7 @@ function inspectQuizPollComponent(el, api) {
               const num = document.createElement('span'); num.textContent = String(val); num.style.fontVariantNumeric = 'tabular-nums';
               top.append(lbl, num);
               const input = document.createElement('input'); input.type = 'range'; input.min = String(mn); input.max = String(mx); input.value = String(val);
-              input.style.cssText = 'width:100%;margin:0;accent-color:' + roleCss(p.colorRole, p.color || '#FF5500');
+              input.style.cssText = 'width:100%;margin:0;accent-color:' + roleCss(p.colorRole, p.color, 'var(--theme-accent, var(--accent-orange))');
               input.addEventListener('input', () => {
                 const n = Number(input.value); rt.values[p.id] = n; num.textContent = String(n);
                 if (p.bind) { rt.variables[p.bind] = n; refreshAll(); }
@@ -12391,8 +12397,8 @@ function inspectQuizPollComponent(el, api) {
               const mn = Number(p.min ?? 0), mx = Math.max(mn + 0.0001, Number(p.max ?? 100));
               const val = Number((p.bind && p.bind in rt.variables) ? rt.variables[p.bind] : (p.value ?? mn));
               const pct = Math.max(0, Math.min(100, ((val - mn) / (mx - mn)) * 100));
-              const trackBg = roleCss(p.bgRole, p.bg === 'transparent' ? 'transparent' : (p.bg || '#F3EDE2'));
-              const trackBorder = `${Math.max(0, Number(p.borderWidth) || 0)}px solid ${roleCss(p.borderRole, p.border || 'transparent')}`;
+              const trackBg = roleCss(p.bgRole, p.bg, 'var(--theme-surface-soft, var(--surface-soft))');
+              const trackBorder = `${Math.max(0, Number(p.borderWidth) || 0)}px solid ${roleCss(p.borderRole, p.border, 'transparent')}`;
               const trackRadius = `${Math.max(4, Number(p.radius) || 999)}px`;
               node.style.background = 'transparent';
               node.style.border = '0';
@@ -12409,11 +12415,11 @@ function inspectQuizPollComponent(el, api) {
               const track = document.createElement('div');
               track.style.cssText = `position:relative;width:100%;flex:1;min-height:12px;max-height:20px;background:${trackBg};border:${trackBorder};border-radius:${trackRadius};overflow:hidden;box-sizing:border-box`;
               const bar = document.createElement('div');
-              bar.style.cssText = `position:absolute;left:0;top:0;bottom:0;width:${pct.toFixed(1)}%;background:${roleCss(p.colorRole, p.color || '#FF5500')};border-radius:${trackRadius};transition:width .18s ease`;
+              bar.style.cssText = `position:absolute;left:0;top:0;bottom:0;width:${pct.toFixed(1)}%;background:${roleCss(p.colorRole, p.color, 'var(--theme-accent, var(--accent-orange))')};border-radius:${trackRadius};transition:width .18s ease`;
               track.appendChild(bar); wrap.append(txt, track); node.appendChild(wrap);
             } else if (p.type === 'toggle') {
               const on = Boolean(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] : p.value));
-              const acc = roleCss(p.colorRole, p.color || '#FF5500');
+              const acc = roleCss(p.colorRole, p.color, 'var(--theme-accent, var(--accent-orange))');
               const btn = document.createElement('button'); btn.type = 'button';
               btn.style.cssText = 'width:100%;height:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px;border:0;background:transparent;color:var(--ink-black);font:inherit;cursor:pointer';
               const lbl = document.createElement('span'); lbl.textContent = interp(rawTextFor(p), rt.variables) || 'Toggle';
@@ -13028,27 +13034,24 @@ function inspectQuizPollComponent(el, api) {
           const VBH = visualBuilderHelpers;
 
           const THEME_ROLE_OPTIONS = [
+            ['background', 'Theme: Backdrop'],
             ['surface', 'Theme: Surface'],
             ['surface-soft', 'Theme: Soft surface'],
+            ['surface-elevated', 'Theme: Elevated surface'],
             ['ink', 'Theme: Ink'],
             ['muted', 'Theme: Muted ink'],
             ['accent', 'Theme: Accent'],
             ['on-accent', 'Theme: On accent'],
             ['border', 'Theme: Border'],
+            ['border-strong', 'Theme: Strong border'],
+            ['success', 'Theme: Success'],
+            ['warning', 'Theme: Warning'],
+            ['danger', 'Theme: Danger'],
             ['transparent', 'Transparent'],
             ['', 'Custom color'],
           ];
 
-          const ROLE_CSS_MAP = {
-            surface: 'var(--bg-cream)',
-            'surface-soft': 'var(--surface-soft)',
-            ink: 'var(--ink-black)',
-            muted: 'var(--ink-muted)',
-            accent: 'var(--accent-orange)',
-            'on-accent': 'var(--on-accent, #FFFFFF)',
-            border: 'var(--surface-border)',
-            transparent: 'transparent',
-          };
+          const ROLE_CSS_MAP = VBH.THEME_ROLE_CSS;
 
           const resolveRoleCss = (role, fallback) => (role && ROLE_CSS_MAP[role]) ? ROLE_CSS_MAP[role] : (fallback || 'transparent');
           const interpText = (text, vars) => {

@@ -60,6 +60,22 @@ import {
   clonePartsWithRemap,
   convertSlideElementsToVisualModel,
 } from './visualBuilder.ts';
+import {
+  SEMANTIC_TOKEN_KEYS,
+  LIME_GROVE_THEME,
+  SWISS_BRUTALIST_THEME,
+  BUILTIN_THEME_PRESETS,
+  resolveThemeConfig,
+  computeSemanticVizPalette,
+  themeToCssVars,
+  resolveSemanticColorHex,
+  mapElementColorWithRole,
+  inferSemanticRoleFromTheme,
+  serializeCustomThemeEntry,
+  pickAccessibleForeground,
+  contrastRatio,
+  mixHex,
+} from './theme.ts';
 import { mountStudioRuntime } from './runtime.js';
 import { createLifecycle } from './lifecycle.ts';
 
@@ -145,6 +161,22 @@ export function mountStudio(root: HTMLElement): () => void {
       computeMarqueeHits,
       clonePartsWithRemap,
       convertSlideElementsToVisualModel,
+    },
+    themeHelpers: {
+      SEMANTIC_TOKEN_KEYS,
+      LIME_GROVE_THEME,
+      SWISS_BRUTALIST_THEME,
+      BUILTIN_THEME_PRESETS,
+      resolveThemeConfig,
+      computeSemanticVizPalette,
+      themeToCssVars,
+      resolveSemanticColorHex,
+      mapElementColorWithRole,
+      inferSemanticRoleFromTheme,
+      serializeCustomThemeEntry,
+      pickAccessibleForeground,
+      contrastRatio,
+      mixHex,
     },
   });
 

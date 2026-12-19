@@ -98,13 +98,19 @@ export const ALLOWED_ORIENTATIONS = new Set<NonNullable<VisualPart['orientation'
 ]);
 export const ALLOWED_THEME_ROLES = new Set<ThemeRole>([
   '',
+  'background',
   'surface',
   'surface-soft',
+  'surface-elevated',
   'ink',
   'muted',
   'accent',
   'on-accent',
   'border',
+  'border-strong',
+  'success',
+  'warning',
+  'danger',
   'transparent',
 ]);
 

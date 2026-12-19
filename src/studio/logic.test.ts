@@ -256,7 +256,7 @@ describe('visualBuilder helpers', () => {
   });
 
   it('resolves semantic theme roles to CSS vars and hex values', () => {
-    assert.equal(resolveThemeRoleCss('accent', '#000'), 'var(--accent-orange)');
+    assert.equal(resolveThemeRoleCss('accent', '#000'), 'var(--theme-accent, var(--accent-orange))');
     assert.equal(resolveThemeRoleCss('', '#123456'), '#123456');
     assert.equal(resolveThemeRoleHex('surface', { cream: '#2A1463' }), '#2A1463');
   });

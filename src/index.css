@@ -942,6 +942,27 @@
       --code-accent: #FF7A33;
       --danger-ink: #B91C1C;
       --success-ink: #15803D;
+      --warning-ink: #92400E;
+      --accent-fill-bg: #B84105;
+      --accent-fill-fg: #FFFFFF;
+      --accent-fill-hover: #9C3604;
+      /* 16-token semantic theme defaults (Swiss Brutalist baseline) */
+      --theme-bg: #F1ECE1;
+      --theme-surface: #FBF7F0;
+      --theme-surface-soft: #F3EDE2;
+      --theme-surface-elevated: #FDFBF7;
+      --theme-ink: #121212;
+      --theme-muted: #5A554D;
+      --theme-accent: #FF5500;
+      --theme-accent-hover: #DB4900;
+      --theme-on-accent: #FFFFFF;
+      --theme-border: #EAE3D5;
+      --theme-border-strong: #9A9185;
+      --theme-success: #166534;
+      --theme-warning: #92400E;
+      --theme-danger: #B42318;
+      --theme-selection: #FF5500;
+      --theme-focus-ring: #FF5500;
     }
     @supports (color: color-mix(in srgb, red, blue)) { :root { --accent-orange-ink: color-mix(in srgb, var(--accent-orange) 70%, var(--ink-black)); } }
     .text-orange:not(.bg-obsidian):not(.bg-obsidian *):not(#artboard *):not(.thumb *) { color: var(--accent-orange-ink); }
@@ -949,13 +970,13 @@
     :is(#app-header, #left-studio, #ctx-toolbar, #right-inspector, #link-modal, #confirm-modal, #laser-hud, #file-dropdown, #more-menu) :is(.brutal-btn-orange, button.bg-orange),
     #ctx-el-badge, #btn-save-custom-theme, #btn-add-deck-var, #btn-full-view,
     html #tx-panel #ctx-typo-group > button.active {
-      background-color: var(--accent-orange-ink);
-      color: var(--on-accent-ink, var(--on-accent));
+      background-color: var(--accent-fill-bg, var(--accent-orange-ink));
+      color: var(--accent-fill-fg, var(--on-accent-ink, var(--on-accent)));
     }
     /* Higher-specificity rule keeps the Present action theme-driven after accessibility overrides. */
     html #app-header #btn-full-view.brutal-btn-orange {
-      background-color: var(--present-button-bg, var(--accent-orange));
-      color: var(--present-button-fg, var(--on-accent));
+      background-color: var(--present-button-bg, var(--accent-fill-bg, var(--accent-orange)));
+      color: var(--present-button-fg, var(--accent-fill-fg, var(--on-accent)));
       border-color: var(--present-button-border, var(--ink-black));
     }
 
@@ -977,18 +998,18 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
 #zoom-ctl{position:absolute;right:12px;bottom:108px;z-index:30;display:flex;gap:4px}
 #zoom-ctl button,#studio-menu button,.insp-tabs button{background:var(--bg-cream);color:var(--ink-black);border:1px solid var(--ink-black);border-radius:6px;padding:4px 10px;font-size:13px;cursor:pointer}
 #studio-menu{position:fixed;z-index:200;display:flex;flex-direction:column;min-width:190px;padding:4px;background:var(--bg-cream);border:1.5px solid var(--ink-black);border-radius:8px;box-shadow:4px 4px 0 #0003}
-#studio-menu button{border:0;text-align:left}#studio-menu button:hover,.insp-tabs button[aria-selected=true]{background:#FF5500;color:#fff}
+#studio-menu button{border:0;text-align:left}#studio-menu button:hover,.insp-tabs button[aria-selected=true]{background:var(--accent-fill-bg,var(--accent-orange-ink));color:var(--accent-fill-fg,var(--on-accent-ink,#fff))}
 #studio-menu button:disabled{opacity:.4}
 .insp-tabs{display:flex;gap:4px}.insp-tabs button{flex:1 1 auto;min-width:0;padding:6px 4px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #filmstrip-bar{height:96px}
 .film{position:relative;flex:none;width:132px;height:76px;border:2px solid var(--ink-black);border-radius:6px;overflow:hidden;cursor:pointer}
-.film.on{border-color:#FF5500;box-shadow:0 0 0 2px #FF5500}
+.film.on{border-color:var(--theme-selection,var(--accent-orange));box-shadow:0 0 0 2px var(--theme-selection,var(--accent-orange))}
 .thumb{width:1280px;height:720px;position:relative;transform:scale(.1);transform-origin:0 0;pointer-events:none}
 .thumb>div{position:absolute;overflow:hidden}
-.film .num{position:absolute;left:3px;bottom:3px;background:#121212;color:#fff;font-size:12px;padding:0 5px;border-radius:4px}
-.film button{position:absolute;right:2px;top:2px;background:#fff;color:#121212;border-radius:4px;opacity:0}
+.film .num{position:absolute;left:3px;bottom:3px;background:var(--theme-ink,#121212);color:var(--theme-surface,#fff);font-size:12px;padding:0 5px;border-radius:4px}
+.film button{position:absolute;right:2px;top:2px;background:var(--theme-surface-elevated,#fff);color:var(--theme-ink,#121212);border-radius:4px;opacity:0}
 .film:hover button,.film.on button,.film button:focus{opacity:1}
-.tpl-pv{display:block;width:100%;aspect-ratio:16/9;margin-bottom:6px;background:#FBF7F0;border:1px solid #0003}
+.tpl-pv{display:block;width:100%;aspect-ratio:16/9;margin-bottom:6px;background:var(--theme-surface,var(--bg-cream));border:1px solid var(--theme-border,#0003)}
 #left-studio>div:first-child{overflow-y:auto;overflow-x:hidden;min-height:0;scrollbar-width:thin}
 #slide-overview-modal,#slide-diagnostics-modal{position:fixed;inset:0;z-index:10050;background:rgba(18,18,18,.62);display:none;align-items:center;justify-content:center;padding:20px}
 #slide-overview-modal.open,#slide-diagnostics-modal.open{display:flex}
@@ -1036,7 +1057,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
 #tx-panel #ctx-fs-input{flex:1;width:auto}#tx-panel #ctx-fs-dec,#tx-panel #ctx-fs-inc{width:48px}
 #tx-panel button,#tx-panel select,#tx-panel input[type=number]{min-height:36px;font-size:14px!important}
 #tx-panel #ctx-typo-group>button{border:1px solid var(--ink-black);border-radius:6px;background:var(--bg-cream);color:var(--ink-black);cursor:pointer}
-#tx-panel #ctx-typo-group>button.active{background:#FF5500;color:#fff}
+#tx-panel #ctx-typo-group>button.active{background:var(--accent-fill-bg,var(--accent-orange-ink));color:var(--accent-fill-fg,var(--on-accent-ink,#fff))}
 #tx-panel>label{display:flex;justify-content:space-between;align-items:center;font-size:14px}
 #tx-panel h3{font-size:13px;font-weight:700;margin:4px 0}
 /* ===== v14 side rail that never squashes its icons ===== */
@@ -1050,15 +1071,15 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
 /* Folded from the former runtime patch layers v23, v24 and v32 (same order as before). */
 /* ===== v23 help, shortcuts dialog, search, focus ring ===== */
 [data-rail-panel=help] details{border:1px solid var(--ink-black);border-radius:8px;padding:6px 8px;font-size:13px;line-height:1.5}[data-rail-panel=help] summary{cursor:pointer;font-weight:700}[data-rail-panel=help] li{margin-top:6px}[data-rail-panel=help] code{font-weight:700;overflow-wrap:anywhere}
-.find{width:100%;border:1px solid var(--ink-black);border-radius:6px;padding:5px 8px;font-size:13px;background:var(--bg-cream);color:var(--ink-black)}:focus-visible{outline:3px solid #1a73e8!important;outline-offset:2px}
-#keys-dlg{margin:auto;max-height:85vh;padding:18px;border:2px solid #111;border-radius:12px;background:#fff;color:#111;font-size:14px}#keys-dlg th{text-align:left;padding:3px 16px 3px 0}#keys-dlg::backdrop{background:#0008}
+.find{width:100%;border:1px solid var(--ink-black);border-radius:6px;padding:5px 8px;font-size:13px;background:var(--bg-cream);color:var(--ink-black)}:focus-visible{outline:3px solid var(--theme-focus-ring,var(--accent-orange))!important;outline-offset:2px}
+#keys-dlg{margin:auto;max-height:85vh;padding:18px;border:2px solid var(--theme-ink,#111);border-radius:12px;background:var(--theme-surface-elevated,#fff);color:var(--theme-ink,#111);font-size:14px}#keys-dlg th{text-align:left;padding:3px 16px 3px 0}#keys-dlg::backdrop{background:#0008}
 /* ===== v24 present-only start gate (only matches the #gate element that present-only copies create) ===== */
 #gate{position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:24px;text-align:center;background:#16181d;color:#fff}#gate button{font-size:20px;font-weight:700;padding:14px 40px;border-radius:10px;background:#fff;color:#111;cursor:pointer}body.full-view #gate{display:none}
 /* ===== v32 accent, muted and faded text on inverted panels & cross-theme palette harmony ===== */
 .accent-\[\#FF5500\] { accent-color: var(--accent-orange) !important; }
 .film.on { border-color: var(--accent-orange) !important; box-shadow: 0 0 0 2px var(--accent-orange) !important; }
-#studio-menu button:hover, .insp-tabs button[aria-selected=true] { background: var(--accent-orange-ink) !important; color: var(--on-accent-ink, #fff) !important; }
-#tx-panel #ctx-typo-group > button.active { background: var(--accent-orange-ink) !important; color: var(--on-accent-ink, #fff) !important; }
+#studio-menu button:hover, .insp-tabs button[aria-selected=true] { background: var(--accent-fill-bg, var(--accent-orange-ink)) !important; color: var(--accent-fill-fg, var(--on-accent-ink, #fff)) !important; }
+#tx-panel #ctx-typo-group > button.active { background: var(--accent-fill-bg, var(--accent-orange-ink)) !important; color: var(--accent-fill-fg, var(--on-accent-ink, #fff)) !important; }
 :is(#artboard,.thumb) .brutal-btn-orange,
 :is(#artboard,.thumb) .bg-orange,
 :is(#artboard,.thumb) .bg-orange.text-cream,
@@ -1097,5 +1118,257 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
 :is(#artboard,.thumb) .border-\[\#121212\] { border-color: var(--ink-black) !important; }
 :is(#artboard,.thumb) .shadow-\[2px_2px_0_\#121212\] { box-shadow: 2px 2px 0 var(--ink-black) !important; }
 /* Ensure custom theme button active ring follows active accent */
-#theme-presets-list button.is-active, #theme-presets-list button[aria-pressed="true"] { border-color: var(--accent-orange) !important; box-shadow: 0 0 0 2px var(--accent-orange) !important; }
+#theme-presets-list button.is-active, #theme-presets-list button[aria-pressed="true"] { border-color: var(--theme-focus-ring, var(--accent-orange)) !important; box-shadow: 0 0 0 2px var(--theme-selection, var(--accent-orange)) !important; }
+
+/* ==========================================================================
+   LIME GROVE — Editorial Botanical Design Language
+   Active strictly when data-theme-id="lime-grove" is set on <html>.
+   Uses soft ivory (#F6FAF2) surfaces, pale lime mist (#EDF6DE) backdrop,
+   muted sage (#D4E2D2) dividers, forest green (#1E5B31) primary ink,
+   deep sage (#316E52) secondary ink, and electric lime (#C7ED21) accent.
+   ========================================================================== */
+html[data-theme-id="lime-grove"] body {
+  background-color: var(--theme-bg);
+  color: var(--theme-ink);
+}
+
+/* Editorial workspace backdrop & refined stage frame */
+html[data-theme-id="lime-grove"] #artboard-wrapper {
+  background-color: var(--theme-bg);
+  background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--theme-ink) 8%, transparent) 1px, transparent 0);
+  background-size: 22px 22px;
+}
+html[data-theme-id="lime-grove"] #artboard {
+  box-shadow: 0 20px 44px -18px rgba(30, 91, 49, 0.16), 0 0 0 1px var(--theme-border);
+  border-radius: 6px;
+}
+
+/* Crisp ivory chrome with muted sage hairlines (replaces heavy brutalist ink bars) */
+html[data-theme-id="lime-grove"] #app-header {
+  background-color: var(--theme-surface);
+  border-bottom: 1px solid var(--theme-border);
+  box-shadow: 0 1px 0 rgba(30, 91, 49, 0.04);
+}
+html[data-theme-id="lime-grove"] #ctx-toolbar {
+  background-color: var(--theme-surface-elevated);
+  border-bottom: 1px solid var(--theme-border);
+}
+html[data-theme-id="lime-grove"] #left-studio {
+  background-color: var(--theme-surface);
+  border-right: 1px solid var(--theme-border);
+}
+html[data-theme-id="lime-grove"] #left-studio > div:first-child {
+  background-color: var(--theme-surface-soft);
+  border-right: 1px solid var(--theme-border);
+}
+html[data-theme-id="lime-grove"] #rail-drawer {
+  background-color: var(--theme-surface);
+  border-right-color: var(--theme-border);
+}
+html[data-theme-id="lime-grove"] #right-inspector {
+  background-color: var(--theme-surface);
+  border-left: 1px solid var(--theme-border);
+  box-shadow: -8px 0 24px -18px rgba(30, 91, 49, 0.18);
+}
+html[data-theme-id="lime-grove"] #right-inspector > div:first-child {
+  background-color: var(--theme-surface-soft);
+  border-bottom: 1px solid var(--theme-border);
+}
+html[data-theme-id="lime-grove"] #filmstrip-bar {
+  background-color: var(--theme-surface);
+  border-top: 1px solid var(--theme-border);
+}
+
+/* Elevated surfaces: modals, dropdowns, context menus, popovers, dialogs */
+html[data-theme-id="lime-grove"] :is(#file-dropdown, #studio-menu, #ctx-more-panel, #timer-popover, .kds-modal-card, #confirm-modal .brutal-card, #link-modal .brutal-card, #keys-dlg) {
+  background-color: var(--theme-surface-elevated);
+  color: var(--theme-ink);
+  border: 1px solid var(--theme-border-strong);
+  border-radius: 14px;
+  box-shadow: 0 18px 42px -14px rgba(30, 91, 49, 0.22), 0 2px 6px rgba(30, 91, 49, 0.06);
+}
+html[data-theme-id="lime-grove"] :is(.kds-modal-head, #confirm-modal .border-b, #file-dropdown hr) {
+  border-color: var(--theme-border);
+}
+
+/* Editorial buttons — restrained border, subtle hover tint, smooth accent primary */
+html[data-theme-id="lime-grove"] :is(#app-header, #left-studio, #ctx-toolbar, #right-inspector, #filmstrip-bar, #confirm-modal, #link-modal, #zoom-ctl, #slide-overview-modal, #slide-diagnostics-modal) .brutal-btn {
+  border: 1px solid var(--theme-border-strong);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(30, 91, 49, 0.06);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+html[data-theme-id="lime-grove"] :is(#app-header, #left-studio, #ctx-toolbar, #right-inspector, #filmstrip-bar, #confirm-modal, #link-modal, #zoom-ctl, #slide-overview-modal, #slide-diagnostics-modal) .brutal-btn:hover {
+  border-color: var(--theme-ink);
+  background-color: var(--theme-surface-soft);
+}
+html[data-theme-id="lime-grove"] :is(#app-header, #left-studio, #ctx-toolbar, #right-inspector, #confirm-modal, #link-modal, #file-dropdown) :is(.brutal-btn-orange, button.bg-orange),
+html[data-theme-id="lime-grove"] #btn-full-view.brutal-btn-orange,
+html[data-theme-id="lime-grove"] #btn-save-custom-theme,
+html[data-theme-id="lime-grove"] #btn-add-deck-var {
+  background-color: var(--accent-fill-bg);
+  color: var(--accent-fill-fg);
+  border: 1px solid color-mix(in srgb, var(--theme-ink) 35%, var(--accent-fill-bg));
+  border-radius: 10px;
+  box-shadow: 0 2px 6px rgba(30, 91, 49, 0.12);
+}
+html[data-theme-id="lime-grove"] :is(#app-header, #left-studio, #ctx-toolbar, #right-inspector, #confirm-modal, #link-modal) :is(.brutal-btn-orange, button.bg-orange):hover,
+html[data-theme-id="lime-grove"] #btn-full-view.brutal-btn-orange:hover,
+html[data-theme-id="lime-grove"] #btn-save-custom-theme:hover,
+html[data-theme-id="lime-grove"] #btn-add-deck-var:hover {
+  background-color: var(--accent-fill-hover);
+}
+
+/* Side rail tabs with calm forest ink & electric lime active marker */
+html[data-theme-id="lime-grove"] #left-studio .rail-tab {
+  border-radius: 10px;
+  border: 1px solid transparent;
+  color: var(--theme-muted);
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+html[data-theme-id="lime-grove"] #left-studio .rail-tab:hover {
+  background-color: var(--theme-surface);
+  color: var(--theme-ink);
+  border-color: var(--theme-border);
+}
+html[data-theme-id="lime-grove"] #left-studio .rail-tab.bg-obsidian {
+  background-color: var(--theme-ink);
+  color: var(--theme-surface);
+  border-color: var(--theme-ink);
+  box-shadow: inset 3px 0 0 var(--theme-accent);
+}
+
+/* Inputs, selects, search bars, collapsible details */
+html[data-theme-id="lime-grove"] :is(#app-header, #left-studio, #ctx-toolbar, #right-inspector, #confirm-modal, #link-modal) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea):not(#artboard *) {
+  border-color: var(--theme-border-strong);
+  border-radius: 8px;
+  background-color: var(--theme-surface-elevated);
+  color: var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] :is(#app-header, #left-studio, #ctx-toolbar, #right-inspector) :is(input:not([type="color"]), select, textarea):focus {
+  border-color: var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] [data-rail-panel="help"] details,
+html[data-theme-id="lime-grove"] #theme-semantic-details {
+  border: 1px solid var(--theme-border);
+  border-radius: 10px;
+  background-color: var(--theme-surface-soft);
+}
+html[data-theme-id="lime-grove"] .kds-overview-card {
+  border: 1px solid var(--theme-border-strong);
+  border-radius: 12px;
+  background-color: var(--theme-surface-soft);
+}
+html[data-theme-id="lime-grove"] .kds-overview-card.active {
+  border-color: var(--theme-ink);
+  box-shadow: 0 0 0 2px var(--theme-selection);
+}
+html[data-theme-id="lime-grove"] .kds-diagnostic-row,
+html[data-theme-id="lime-grove"] .kds-media-card {
+  border-color: var(--theme-border);
+  border-radius: 10px;
+  background-color: var(--theme-surface-elevated);
+}
+html[data-theme-id="lime-grove"] .kds-severity.warning {
+  background-color: color-mix(in srgb, var(--theme-warning) 14%, var(--theme-surface));
+  color: var(--theme-warning);
+}
+html[data-theme-id="lime-grove"] .kds-severity.info {
+  background-color: color-mix(in srgb, var(--theme-muted) 14%, var(--theme-surface));
+  color: var(--theme-ink);
+}
+
+/* Filmstrip cards & presentation zoom bar */
+html[data-theme-id="lime-grove"] #filmstrip-list > div {
+  border-radius: 10px;
+  border-width: 1.5px;
+  border-color: var(--theme-border-strong);
+  background-color: var(--theme-surface-elevated);
+}
+html[data-theme-id="lime-grove"] #filmstrip-list > div.border-orange {
+  background-color: var(--theme-ink);
+  color: var(--theme-surface);
+  border-color: var(--theme-ink);
+  box-shadow: 0 0 0 2px var(--theme-accent), 0 8px 18px -10px rgba(30, 91, 49, 0.35);
+}
+html[data-theme-id="lime-grove"] #zoom-ctl button,
+html[data-theme-id="lime-grove"] .insp-tabs button,
+html[data-theme-id="lime-grove"] .tx-btn {
+  border: 1px solid var(--theme-border-strong);
+  border-radius: 8px;
+  background-color: var(--theme-surface-elevated);
+  color: var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] .insp-tabs button[aria-selected="true"],
+html[data-theme-id="lime-grove"] #studio-menu button:hover,
+html[data-theme-id="lime-grove"] #tx-panel #ctx-typo-group > button.active {
+  background-color: var(--accent-fill-bg) !important;
+  color: var(--accent-fill-fg) !important;
+  border-color: var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] #tx-panel #ctx-typo-group > button {
+  border-color: var(--theme-border-strong);
+  border-radius: 8px;
+  background-color: var(--theme-surface-elevated);
+}
+
+/* Selection overlay, handles, guides, toast & speaker drawer */
+html[data-theme-id="lime-grove"] #selection-overlay {
+  border-color: var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] .sel-handle,
+html[data-theme-id="lime-grove"] .sel-rot-handle,
+html[data-theme-id="lime-grove"] .sel-end-handle {
+  background-color: var(--theme-surface-elevated);
+  border-color: var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] #sel-pill,
+html[data-theme-id="lime-grove"] #hud-measure,
+html[data-theme-id="lime-grove"] #ctx-el-badge {
+  background-color: var(--accent-fill-bg);
+  color: var(--accent-fill-fg);
+  border: 1px solid var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] .snap-guide-v,
+html[data-theme-id="lime-grove"] .snap-guide-h {
+  background-color: var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] #studio-toast {
+  background-color: var(--theme-ink);
+  color: var(--theme-surface);
+  border: 1px solid var(--theme-accent);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px -10px rgba(30, 91, 49, 0.35);
+}
+html[data-theme-id="lime-grove"] #speaker-drawer {
+  background-color: var(--theme-ink);
+  color: var(--theme-surface);
+  border-top: 2px solid var(--theme-accent);
+}
+html[data-theme-id="lime-grove"] #speaker-textarea {
+  background-color: var(--theme-surface);
+  color: var(--theme-ink);
+  border-color: var(--theme-accent);
+}
+
+/* Visual Builder modal aligned with Lime Grove surfaces */
+html[data-theme-id="lime-grove"] #kds-visual-builder-modal .kds-vb-shell {
+  background-color: var(--theme-surface);
+  border: 1px solid var(--theme-border-strong);
+  border-radius: 16px;
+  box-shadow: 0 24px 64px -20px rgba(30, 91, 49, 0.3);
+}
+html[data-theme-id="lime-grove"] #kds-visual-builder-modal .kds-vb-stage-wrap {
+  background-color: var(--theme-bg);
+}
+
+/* Subtle custom scrollbars for editor rails */
+html[data-theme-id="lime-grove"] :is(#left-studio, #right-inspector, #filmstrip-bar, .kds-modal-body) {
+  scrollbar-color: var(--theme-border-strong) transparent;
+}
+html[data-theme-id="lime-grove"] #theme-presets-list button[data-theme-preset-id="lime-grove"].is-active {
+  border-color: var(--theme-ink) !important;
+  box-shadow: 0 0 0 2px var(--theme-accent) !important;
+}
+
 

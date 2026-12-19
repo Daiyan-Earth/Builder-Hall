@@ -72,6 +72,22 @@ import {
   clonePartsWithRemap,
   convertSlideElementsToVisualModel,
 } from './src/studio/visualBuilder.ts';
+import {
+  SEMANTIC_TOKEN_KEYS,
+  LIME_GROVE_THEME,
+  SWISS_BRUTALIST_THEME,
+  BUILTIN_THEME_PRESETS,
+  resolveThemeConfig,
+  computeSemanticVizPalette,
+  themeToCssVars,
+  resolveSemanticColorHex,
+  mapElementColorWithRole,
+  inferSemanticRoleFromTheme,
+  serializeCustomThemeEntry,
+  pickAccessibleForeground,
+  contrastRatio,
+  mixHex,
+} from './src/studio/theme.ts';
 import htmlToImage from './src/studio/vendor/htmlToImage.js';
 import { createLifecycle } from './src/studio/lifecycle.ts';
 import { mountStudioRuntime } from './src/studio/runtime.js';
@@ -303,6 +319,22 @@ if (!window.__kdsStudioMounted) {
       clonePartsWithRemap,
       convertSlideElementsToVisualModel,
     },
+    themeHelpers: {
+      SEMANTIC_TOKEN_KEYS,
+      LIME_GROVE_THEME,
+      SWISS_BRUTALIST_THEME,
+      BUILTIN_THEME_PRESETS,
+      resolveThemeConfig,
+      computeSemanticVizPalette,
+      themeToCssVars,
+      resolveSemanticColorHex,
+      mapElementColorWithRole,
+      inferSemanticRoleFromTheme,
+      serializeCustomThemeEntry,
+      pickAccessibleForeground,
+      contrastRatio,
+      mixHex,
+    },
   });
   window.addEventListener('pagehide', () => {
     try { dispose(); } finally { lifecycle.dispose(); }
@@ -414,6 +446,8 @@ async function syncExportTemplate() {
     'allow-presentation',
     'validateDeclarativeVisualModel',
     'kinetic-declarative-component-library',
+    'LIME_GROVE_THEME',
+    '--theme-surface-elevated',
     `script-src 'sha256-${scriptHash}'`,
   ];
   const forbiddenChecks = [

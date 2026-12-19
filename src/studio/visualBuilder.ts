@@ -3,13 +3,19 @@
  */
 
 export type ThemeRole =
+  | 'background'
   | 'surface'
   | 'surface-soft'
+  | 'surface-elevated'
   | 'ink'
   | 'muted'
   | 'accent'
   | 'on-accent'
   | 'border'
+  | 'border-strong'
+  | 'success'
+  | 'warning'
+  | 'danger'
   | 'transparent'
   | '';
 
@@ -103,6 +109,24 @@ export interface ThemePalette {
   border: string;
   muted?: string;
   onAccent?: string;
+  tokens?: Partial<{
+    background: string;
+    surface: string;
+    surfaceSoft: string;
+    surfaceElevated: string;
+    ink: string;
+    muted: string;
+    accent: string;
+    accentHover: string;
+    onAccent: string;
+    border: string;
+    borderStrong: string;
+    success: string;
+    warning: string;
+    danger: string;
+    selection: string;
+    focusRing: string;
+  }>;
 }
 
 export interface SnapRect {
@@ -125,13 +149,19 @@ export interface StarterTemplateMeta {
 }
 
 export const THEME_ROLE_CSS: Record<Exclude<ThemeRole, ''>, string> = {
-  surface: 'var(--bg-cream)',
-  'surface-soft': 'var(--surface-soft)',
-  ink: 'var(--ink-black)',
-  muted: 'var(--ink-muted)',
-  accent: 'var(--accent-orange)',
-  'on-accent': 'var(--on-accent, #FFFFFF)',
-  border: 'var(--surface-border)',
+  background: 'var(--theme-bg, var(--surface-soft))',
+  surface: 'var(--theme-surface, var(--bg-cream))',
+  'surface-soft': 'var(--theme-surface-soft, var(--surface-soft))',
+  'surface-elevated': 'var(--theme-surface-elevated, var(--bg-cream))',
+  ink: 'var(--theme-ink, var(--ink-black))',
+  muted: 'var(--theme-muted, var(--ink-muted))',
+  accent: 'var(--theme-accent, var(--accent-orange))',
+  'on-accent': 'var(--theme-on-accent, var(--on-accent, #FFFFFF))',
+  border: 'var(--theme-border, var(--surface-border))',
+  'border-strong': 'var(--theme-border-strong, var(--ink-black))',
+  success: 'var(--theme-success, var(--success-ink, #15803D))',
+  warning: 'var(--theme-warning, var(--warning-ink, #92400E))',
+  danger: 'var(--theme-danger, var(--danger-ink, #B91C1C))',
   transparent: 'transparent',
 };
 
@@ -209,21 +239,34 @@ export function resolveThemeRoleHex(
   fallbackHex = '#121212',
 ): string {
   const t = theme || {};
+  const tok = t.tokens || {};
   switch (role) {
+    case 'background':
+      return tok.background || t.border || '#F3EDE2';
     case 'surface':
-      return t.cream || '#FBF7F0';
+      return tok.surface || t.cream || '#FBF7F0';
     case 'surface-soft':
-      return t.border || '#F3EDE2';
+      return tok.surfaceSoft || t.border || '#F3EDE2';
+    case 'surface-elevated':
+      return tok.surfaceElevated || t.cream || '#FFFFFF';
     case 'ink':
-      return t.black || '#121212';
+      return tok.ink || t.black || '#121212';
     case 'muted':
-      return t.muted || '#5A554D';
+      return tok.muted || t.muted || '#5A554D';
     case 'accent':
-      return t.orange || '#FF5500';
+      return tok.accent || t.orange || '#FF5500';
     case 'on-accent':
-      return t.onAccent || '#FFFFFF';
+      return tok.onAccent || t.onAccent || '#FFFFFF';
     case 'border':
-      return t.border || '#EAE3D5';
+      return tok.border || t.border || '#EAE3D5';
+    case 'border-strong':
+      return tok.borderStrong || t.black || '#121212';
+    case 'success':
+      return tok.success || '#166534';
+    case 'warning':
+      return tok.warning || '#92400E';
+    case 'danger':
+      return tok.danger || '#B42318';
     case 'transparent':
       return 'transparent';
     default:

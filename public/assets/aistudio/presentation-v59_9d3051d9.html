@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fKO/0yGDm/K71DULI/zq/QtXpeo0VMnClf2U2ERSUiM='; style-src 'unsafe-inline'; font-src data:; img-src data: blob: https: http:; media-src data: blob: https: http:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com; base-uri 'none'; form-action 'none'; object-src 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1MT7o+n2Tk0rHPzyDdCCzeDcP7XyOGK7o5i10kF9J3Y='; style-src 'unsafe-inline'; font-src data:; img-src data: blob: https: http:; media-src data: blob: https: http:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com; base-uri 'none'; form-action 'none'; object-src 'none';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kinetic Deck Studio — Interactive Presentation Builder</title>
 
@@ -2000,6 +2000,27 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       --code-accent: #FF7A33;
       --danger-ink: #B91C1C;
       --success-ink: #15803D;
+      --warning-ink: #92400E;
+      --accent-fill-bg: #B84105;
+      --accent-fill-fg: #FFFFFF;
+      --accent-fill-hover: #9C3604;
+      /* 16-token semantic theme defaults (Swiss Brutalist baseline) */
+      --theme-bg: #F1ECE1;
+      --theme-surface: #FBF7F0;
+      --theme-surface-soft: #F3EDE2;
+      --theme-surface-elevated: #FDFBF7;
+      --theme-ink: #121212;
+      --theme-muted: #5A554D;
+      --theme-accent: #FF5500;
+      --theme-accent-hover: #DB4900;
+      --theme-on-accent: #FFFFFF;
+      --theme-border: #EAE3D5;
+      --theme-border-strong: #9A9185;
+      --theme-success: #166534;
+      --theme-warning: #92400E;
+      --theme-danger: #B42318;
+      --theme-selection: #FF5500;
+      --theme-focus-ring: #FF5500;
     }
     @supports (color: color-mix(in srgb, red, blue)) { :root { --accent-orange-ink: color-mix(in srgb, var(--accent-orange) 70%, var(--ink-black)); } }
     .text-orange:not(.bg-obsidian):not(.bg-obsidian *):not(#artboard *):not(.thumb *) { color: var(--accent-orange-ink); }
@@ -2007,13 +2028,13 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
     :is(#app-header, #left-studio, #ctx-toolbar, #right-inspector, #link-modal, #confirm-modal, #laser-hud, #file-dropdown, #more-menu) :is(.brutal-btn-orange, button.bg-orange),
     #ctx-el-badge, #btn-save-custom-theme, #btn-add-deck-var, #btn-full-view,
     html #tx-panel #ctx-typo-group > button.active {
-      background-color: var(--accent-orange-ink);
-      color: var(--on-accent-ink, var(--on-accent));
+      background-color: var(--accent-fill-bg, var(--accent-orange-ink));
+      color: var(--accent-fill-fg, var(--on-accent-ink, var(--on-accent)));
     }
     /* Higher-specificity rule keeps the Present action theme-driven after accessibility overrides. */
     html #app-header #btn-full-view.brutal-btn-orange {
-      background-color: var(--present-button-bg, var(--accent-orange));
-      color: var(--present-button-fg, var(--on-accent));
+      background-color: var(--present-button-bg, var(--accent-fill-bg, var(--accent-orange)));
+      color: var(--present-button-fg, var(--accent-fill-fg, var(--on-accent)));
       border-color: var(--present-button-border, var(--ink-black));
     }
 
@@ -2035,18 +2056,18 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
 #zoom-ctl{position:absolute;right:12px;bottom:108px;z-index:30;display:flex;gap:4px}
 #zoom-ctl button,#studio-menu button,.insp-tabs button{background:var(--bg-cream);color:var(--ink-black);border:1px solid var(--ink-black);border-radius:6px;padding:4px 10px;font-size:13px;cursor:pointer}
 #studio-menu{position:fixed;z-index:200;display:flex;flex-direction:column;min-width:190px;padding:4px;background:var(--bg-cream);border:1.5px solid var(--ink-black);border-radius:8px;box-shadow:4px 4px 0 #0003}
-#studio-menu button{border:0;text-align:left}#studio-menu button:hover,.insp-tabs button[aria-selected=true]{background:#FF5500;color:#fff}
+#studio-menu button{border:0;text-align:left}#studio-menu button:hover,.insp-tabs button[aria-selected=true]{background:var(--accent-fill-bg,var(--accent-orange-ink));color:var(--accent-fill-fg,var(--on-accent-ink,#fff))}
 #studio-menu button:disabled{opacity:.4}
 .insp-tabs{display:flex;gap:4px}.insp-tabs button{flex:1 1 auto;min-width:0;padding:6px 4px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #filmstrip-bar{height:96px}
 .film{position:relative;flex:none;width:132px;height:76px;border:2px solid var(--ink-black);border-radius:6px;overflow:hidden;cursor:pointer}
-.film.on{border-color:#FF5500;box-shadow:0 0 0 2px #FF5500}
+.film.on{border-color:var(--theme-selection,var(--accent-orange));box-shadow:0 0 0 2px var(--theme-selection,var(--accent-orange))}
 .thumb{width:1280px;height:720px;position:relative;transform:scale(.1);transform-origin:0 0;pointer-events:none}
 .thumb>div{position:absolute;overflow:hidden}
-.film .num{position:absolute;left:3px;bottom:3px;background:#121212;color:#fff;font-size:12px;padding:0 5px;border-radius:4px}
-.film button{position:absolute;right:2px;top:2px;background:#fff;color:#121212;border-radius:4px;opacity:0}
+.film .num{position:absolute;left:3px;bottom:3px;background:var(--theme-ink,#121212);color:var(--theme-surface,#fff);font-size:12px;padding:0 5px;border-radius:4px}
+.film button{position:absolute;right:2px;top:2px;background:var(--theme-surface-elevated,#fff);color:var(--theme-ink,#121212);border-radius:4px;opacity:0}
 .film:hover button,.film.on button,.film button:focus{opacity:1}
-.tpl-pv{display:block;width:100%;aspect-ratio:16/9;margin-bottom:6px;background:#FBF7F0;border:1px solid #0003}
+.tpl-pv{display:block;width:100%;aspect-ratio:16/9;margin-bottom:6px;background:var(--theme-surface,var(--bg-cream));border:1px solid var(--theme-border,#0003)}
 #left-studio>div:first-child{overflow-y:auto;overflow-x:hidden;min-height:0;scrollbar-width:thin}
 #slide-overview-modal,#slide-diagnostics-modal{position:fixed;inset:0;z-index:10050;background:rgba(18,18,18,.62);display:none;align-items:center;justify-content:center;padding:20px}
 #slide-overview-modal.open,#slide-diagnostics-modal.open{display:flex}
@@ -2094,7 +2115,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
 #tx-panel #ctx-fs-input{flex:1;width:auto}#tx-panel #ctx-fs-dec,#tx-panel #ctx-fs-inc{width:48px}
 #tx-panel button,#tx-panel select,#tx-panel input[type=number]{min-height:36px;font-size:14px!important}
 #tx-panel #ctx-typo-group>button{border:1px solid var(--ink-black);border-radius:6px;background:var(--bg-cream);color:var(--ink-black);cursor:pointer}
-#tx-panel #ctx-typo-group>button.active{background:#FF5500;color:#fff}
+#tx-panel #ctx-typo-group>button.active{background:var(--accent-fill-bg,var(--accent-orange-ink));color:var(--accent-fill-fg,var(--on-accent-ink,#fff))}
 #tx-panel>label{display:flex;justify-content:space-between;align-items:center;font-size:14px}
 #tx-panel h3{font-size:13px;font-weight:700;margin:4px 0}
 /* ===== v14 side rail that never squashes its icons ===== */
@@ -2108,15 +2129,15 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
 /* Folded from the former runtime patch layers v23, v24 and v32 (same order as before). */
 /* ===== v23 help, shortcuts dialog, search, focus ring ===== */
 [data-rail-panel=help] details{border:1px solid var(--ink-black);border-radius:8px;padding:6px 8px;font-size:13px;line-height:1.5}[data-rail-panel=help] summary{cursor:pointer;font-weight:700}[data-rail-panel=help] li{margin-top:6px}[data-rail-panel=help] code{font-weight:700;overflow-wrap:anywhere}
-.find{width:100%;border:1px solid var(--ink-black);border-radius:6px;padding:5px 8px;font-size:13px;background:var(--bg-cream);color:var(--ink-black)}:focus-visible{outline:3px solid #1a73e8!important;outline-offset:2px}
-#keys-dlg{margin:auto;max-height:85vh;padding:18px;border:2px solid #111;border-radius:12px;background:#fff;color:#111;font-size:14px}#keys-dlg th{text-align:left;padding:3px 16px 3px 0}#keys-dlg::backdrop{background:#0008}
+.find{width:100%;border:1px solid var(--ink-black);border-radius:6px;padding:5px 8px;font-size:13px;background:var(--bg-cream);color:var(--ink-black)}:focus-visible{outline:3px solid var(--theme-focus-ring,var(--accent-orange))!important;outline-offset:2px}
+#keys-dlg{margin:auto;max-height:85vh;padding:18px;border:2px solid var(--theme-ink,#111);border-radius:12px;background:var(--theme-surface-elevated,#fff);color:var(--theme-ink,#111);font-size:14px}#keys-dlg th{text-align:left;padding:3px 16px 3px 0}#keys-dlg::backdrop{background:#0008}
 /* ===== v24 present-only start gate (only matches the #gate element that present-only copies create) ===== */
 #gate{position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:24px;text-align:center;background:#16181d;color:#fff}#gate button{font-size:20px;font-weight:700;padding:14px 40px;border-radius:10px;background:#fff;color:#111;cursor:pointer}body.full-view #gate{display:none}
 /* ===== v32 accent, muted and faded text on inverted panels & cross-theme palette harmony ===== */
 .accent-\[\#FF5500\] { accent-color: var(--accent-orange) !important; }
 .film.on { border-color: var(--accent-orange) !important; box-shadow: 0 0 0 2px var(--accent-orange) !important; }
-#studio-menu button:hover, .insp-tabs button[aria-selected=true] { background: var(--accent-orange-ink) !important; color: var(--on-accent-ink, #fff) !important; }
-#tx-panel #ctx-typo-group > button.active { background: var(--accent-orange-ink) !important; color: var(--on-accent-ink, #fff) !important; }
+#studio-menu button:hover, .insp-tabs button[aria-selected=true] { background: var(--accent-fill-bg, var(--accent-orange-ink)) !important; color: var(--accent-fill-fg, var(--on-accent-ink, #fff)) !important; }
+#tx-panel #ctx-typo-group > button.active { background: var(--accent-fill-bg, var(--accent-orange-ink)) !important; color: var(--accent-fill-fg, var(--on-accent-ink, #fff)) !important; }
 :is(#artboard,.thumb) .brutal-btn-orange,
 :is(#artboard,.thumb) .bg-orange,
 :is(#artboard,.thumb) .bg-orange.text-cream,
@@ -2155,7 +2176,258 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
 :is(#artboard,.thumb) .border-\[\#121212\] { border-color: var(--ink-black) !important; }
 :is(#artboard,.thumb) .shadow-\[2px_2px_0_\#121212\] { box-shadow: 2px 2px 0 var(--ink-black) !important; }
 /* Ensure custom theme button active ring follows active accent */
-#theme-presets-list button.is-active, #theme-presets-list button[aria-pressed="true"] { border-color: var(--accent-orange) !important; box-shadow: 0 0 0 2px var(--accent-orange) !important; }
+#theme-presets-list button.is-active, #theme-presets-list button[aria-pressed="true"] { border-color: var(--theme-focus-ring, var(--accent-orange)) !important; box-shadow: 0 0 0 2px var(--theme-selection, var(--accent-orange)) !important; }
+
+/* ==========================================================================
+   LIME GROVE — Editorial Botanical Design Language
+   Active strictly when data-theme-id="lime-grove" is set on <html>.
+   Uses soft ivory (#F6FAF2) surfaces, pale lime mist (#EDF6DE) backdrop,
+   muted sage (#D4E2D2) dividers, forest green (#1E5B31) primary ink,
+   deep sage (#316E52) secondary ink, and electric lime (#C7ED21) accent.
+   ========================================================================== */
+html[data-theme-id="lime-grove"] body {
+  background-color: var(--theme-bg);
+  color: var(--theme-ink);
+}
+
+/* Editorial workspace backdrop & refined stage frame */
+html[data-theme-id="lime-grove"] #artboard-wrapper {
+  background-color: var(--theme-bg);
+  background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--theme-ink) 8%, transparent) 1px, transparent 0);
+  background-size: 22px 22px;
+}
+html[data-theme-id="lime-grove"] #artboard {
+  box-shadow: 0 20px 44px -18px rgba(30, 91, 49, 0.16), 0 0 0 1px var(--theme-border);
+  border-radius: 6px;
+}
+
+/* Crisp ivory chrome with muted sage hairlines (replaces heavy brutalist ink bars) */
+html[data-theme-id="lime-grove"] #app-header {
+  background-color: var(--theme-surface);
+  border-bottom: 1px solid var(--theme-border);
+  box-shadow: 0 1px 0 rgba(30, 91, 49, 0.04);
+}
+html[data-theme-id="lime-grove"] #ctx-toolbar {
+  background-color: var(--theme-surface-elevated);
+  border-bottom: 1px solid var(--theme-border);
+}
+html[data-theme-id="lime-grove"] #left-studio {
+  background-color: var(--theme-surface);
+  border-right: 1px solid var(--theme-border);
+}
+html[data-theme-id="lime-grove"] #left-studio > div:first-child {
+  background-color: var(--theme-surface-soft);
+  border-right: 1px solid var(--theme-border);
+}
+html[data-theme-id="lime-grove"] #rail-drawer {
+  background-color: var(--theme-surface);
+  border-right-color: var(--theme-border);
+}
+html[data-theme-id="lime-grove"] #right-inspector {
+  background-color: var(--theme-surface);
+  border-left: 1px solid var(--theme-border);
+  box-shadow: -8px 0 24px -18px rgba(30, 91, 49, 0.18);
+}
+html[data-theme-id="lime-grove"] #right-inspector > div:first-child {
+  background-color: var(--theme-surface-soft);
+  border-bottom: 1px solid var(--theme-border);
+}
+html[data-theme-id="lime-grove"] #filmstrip-bar {
+  background-color: var(--theme-surface);
+  border-top: 1px solid var(--theme-border);
+}
+
+/* Elevated surfaces: modals, dropdowns, context menus, popovers, dialogs */
+html[data-theme-id="lime-grove"] :is(#file-dropdown, #studio-menu, #ctx-more-panel, #timer-popover, .kds-modal-card, #confirm-modal .brutal-card, #link-modal .brutal-card, #keys-dlg) {
+  background-color: var(--theme-surface-elevated);
+  color: var(--theme-ink);
+  border: 1px solid var(--theme-border-strong);
+  border-radius: 14px;
+  box-shadow: 0 18px 42px -14px rgba(30, 91, 49, 0.22), 0 2px 6px rgba(30, 91, 49, 0.06);
+}
+html[data-theme-id="lime-grove"] :is(.kds-modal-head, #confirm-modal .border-b, #file-dropdown hr) {
+  border-color: var(--theme-border);
+}
+
+/* Editorial buttons — restrained border, subtle hover tint, smooth accent primary */
+html[data-theme-id="lime-grove"] :is(#app-header, #left-studio, #ctx-toolbar, #right-inspector, #filmstrip-bar, #confirm-modal, #link-modal, #zoom-ctl, #slide-overview-modal, #slide-diagnostics-modal) .brutal-btn {
+  border: 1px solid var(--theme-border-strong);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(30, 91, 49, 0.06);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+html[data-theme-id="lime-grove"] :is(#app-header, #left-studio, #ctx-toolbar, #right-inspector, #filmstrip-bar, #confirm-modal, #link-modal, #zoom-ctl, #slide-overview-modal, #slide-diagnostics-modal) .brutal-btn:hover {
+  border-color: var(--theme-ink);
+  background-color: var(--theme-surface-soft);
+}
+html[data-theme-id="lime-grove"] :is(#app-header, #left-studio, #ctx-toolbar, #right-inspector, #confirm-modal, #link-modal, #file-dropdown) :is(.brutal-btn-orange, button.bg-orange),
+html[data-theme-id="lime-grove"] #btn-full-view.brutal-btn-orange,
+html[data-theme-id="lime-grove"] #btn-save-custom-theme,
+html[data-theme-id="lime-grove"] #btn-add-deck-var {
+  background-color: var(--accent-fill-bg);
+  color: var(--accent-fill-fg);
+  border: 1px solid color-mix(in srgb, var(--theme-ink) 35%, var(--accent-fill-bg));
+  border-radius: 10px;
+  box-shadow: 0 2px 6px rgba(30, 91, 49, 0.12);
+}
+html[data-theme-id="lime-grove"] :is(#app-header, #left-studio, #ctx-toolbar, #right-inspector, #confirm-modal, #link-modal) :is(.brutal-btn-orange, button.bg-orange):hover,
+html[data-theme-id="lime-grove"] #btn-full-view.brutal-btn-orange:hover,
+html[data-theme-id="lime-grove"] #btn-save-custom-theme:hover,
+html[data-theme-id="lime-grove"] #btn-add-deck-var:hover {
+  background-color: var(--accent-fill-hover);
+}
+
+/* Side rail tabs with calm forest ink & electric lime active marker */
+html[data-theme-id="lime-grove"] #left-studio .rail-tab {
+  border-radius: 10px;
+  border: 1px solid transparent;
+  color: var(--theme-muted);
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+html[data-theme-id="lime-grove"] #left-studio .rail-tab:hover {
+  background-color: var(--theme-surface);
+  color: var(--theme-ink);
+  border-color: var(--theme-border);
+}
+html[data-theme-id="lime-grove"] #left-studio .rail-tab.bg-obsidian {
+  background-color: var(--theme-ink);
+  color: var(--theme-surface);
+  border-color: var(--theme-ink);
+  box-shadow: inset 3px 0 0 var(--theme-accent);
+}
+
+/* Inputs, selects, search bars, collapsible details */
+html[data-theme-id="lime-grove"] :is(#app-header, #left-studio, #ctx-toolbar, #right-inspector, #confirm-modal, #link-modal) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea):not(#artboard *) {
+  border-color: var(--theme-border-strong);
+  border-radius: 8px;
+  background-color: var(--theme-surface-elevated);
+  color: var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] :is(#app-header, #left-studio, #ctx-toolbar, #right-inspector) :is(input:not([type="color"]), select, textarea):focus {
+  border-color: var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] [data-rail-panel="help"] details,
+html[data-theme-id="lime-grove"] #theme-semantic-details {
+  border: 1px solid var(--theme-border);
+  border-radius: 10px;
+  background-color: var(--theme-surface-soft);
+}
+html[data-theme-id="lime-grove"] .kds-overview-card {
+  border: 1px solid var(--theme-border-strong);
+  border-radius: 12px;
+  background-color: var(--theme-surface-soft);
+}
+html[data-theme-id="lime-grove"] .kds-overview-card.active {
+  border-color: var(--theme-ink);
+  box-shadow: 0 0 0 2px var(--theme-selection);
+}
+html[data-theme-id="lime-grove"] .kds-diagnostic-row,
+html[data-theme-id="lime-grove"] .kds-media-card {
+  border-color: var(--theme-border);
+  border-radius: 10px;
+  background-color: var(--theme-surface-elevated);
+}
+html[data-theme-id="lime-grove"] .kds-severity.warning {
+  background-color: color-mix(in srgb, var(--theme-warning) 14%, var(--theme-surface));
+  color: var(--theme-warning);
+}
+html[data-theme-id="lime-grove"] .kds-severity.info {
+  background-color: color-mix(in srgb, var(--theme-muted) 14%, var(--theme-surface));
+  color: var(--theme-ink);
+}
+
+/* Filmstrip cards & presentation zoom bar */
+html[data-theme-id="lime-grove"] #filmstrip-list > div {
+  border-radius: 10px;
+  border-width: 1.5px;
+  border-color: var(--theme-border-strong);
+  background-color: var(--theme-surface-elevated);
+}
+html[data-theme-id="lime-grove"] #filmstrip-list > div.border-orange {
+  background-color: var(--theme-ink);
+  color: var(--theme-surface);
+  border-color: var(--theme-ink);
+  box-shadow: 0 0 0 2px var(--theme-accent), 0 8px 18px -10px rgba(30, 91, 49, 0.35);
+}
+html[data-theme-id="lime-grove"] #zoom-ctl button,
+html[data-theme-id="lime-grove"] .insp-tabs button,
+html[data-theme-id="lime-grove"] .tx-btn {
+  border: 1px solid var(--theme-border-strong);
+  border-radius: 8px;
+  background-color: var(--theme-surface-elevated);
+  color: var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] .insp-tabs button[aria-selected="true"],
+html[data-theme-id="lime-grove"] #studio-menu button:hover,
+html[data-theme-id="lime-grove"] #tx-panel #ctx-typo-group > button.active {
+  background-color: var(--accent-fill-bg) !important;
+  color: var(--accent-fill-fg) !important;
+  border-color: var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] #tx-panel #ctx-typo-group > button {
+  border-color: var(--theme-border-strong);
+  border-radius: 8px;
+  background-color: var(--theme-surface-elevated);
+}
+
+/* Selection overlay, handles, guides, toast & speaker drawer */
+html[data-theme-id="lime-grove"] #selection-overlay {
+  border-color: var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] .sel-handle,
+html[data-theme-id="lime-grove"] .sel-rot-handle,
+html[data-theme-id="lime-grove"] .sel-end-handle {
+  background-color: var(--theme-surface-elevated);
+  border-color: var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] #sel-pill,
+html[data-theme-id="lime-grove"] #hud-measure,
+html[data-theme-id="lime-grove"] #ctx-el-badge {
+  background-color: var(--accent-fill-bg);
+  color: var(--accent-fill-fg);
+  border: 1px solid var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] .snap-guide-v,
+html[data-theme-id="lime-grove"] .snap-guide-h {
+  background-color: var(--theme-ink);
+}
+html[data-theme-id="lime-grove"] #studio-toast {
+  background-color: var(--theme-ink);
+  color: var(--theme-surface);
+  border: 1px solid var(--theme-accent);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px -10px rgba(30, 91, 49, 0.35);
+}
+html[data-theme-id="lime-grove"] #speaker-drawer {
+  background-color: var(--theme-ink);
+  color: var(--theme-surface);
+  border-top: 2px solid var(--theme-accent);
+}
+html[data-theme-id="lime-grove"] #speaker-textarea {
+  background-color: var(--theme-surface);
+  color: var(--theme-ink);
+  border-color: var(--theme-accent);
+}
+
+/* Visual Builder modal aligned with Lime Grove surfaces */
+html[data-theme-id="lime-grove"] #kds-visual-builder-modal .kds-vb-shell {
+  background-color: var(--theme-surface);
+  border: 1px solid var(--theme-border-strong);
+  border-radius: 16px;
+  box-shadow: 0 24px 64px -20px rgba(30, 91, 49, 0.3);
+}
+html[data-theme-id="lime-grove"] #kds-visual-builder-modal .kds-vb-stage-wrap {
+  background-color: var(--theme-bg);
+}
+
+/* Subtle custom scrollbars for editor rails */
+html[data-theme-id="lime-grove"] :is(#left-studio, #right-inspector, #filmstrip-bar, .kds-modal-body) {
+  scrollbar-color: var(--theme-border-strong) transparent;
+}
+html[data-theme-id="lime-grove"] #theme-presets-list button[data-theme-preset-id="lime-grove"].is-active {
+  border-color: var(--theme-ink) !important;
+  box-shadow: 0 0 0 2px var(--theme-accent) !important;
+}
 </style>
 </head>
 <body class="edit-mode flex flex-col">
@@ -3932,13 +4204,19 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
 
   // src/studio/visualBuilder.ts
   var THEME_ROLE_CSS = {
-    surface: "var(--bg-cream)",
-    "surface-soft": "var(--surface-soft)",
-    ink: "var(--ink-black)",
-    muted: "var(--ink-muted)",
-    accent: "var(--accent-orange)",
-    "on-accent": "var(--on-accent, #FFFFFF)",
-    border: "var(--surface-border)",
+    background: "var(--theme-bg, var(--surface-soft))",
+    surface: "var(--theme-surface, var(--bg-cream))",
+    "surface-soft": "var(--theme-surface-soft, var(--surface-soft))",
+    "surface-elevated": "var(--theme-surface-elevated, var(--bg-cream))",
+    ink: "var(--theme-ink, var(--ink-black))",
+    muted: "var(--theme-muted, var(--ink-muted))",
+    accent: "var(--theme-accent, var(--accent-orange))",
+    "on-accent": "var(--theme-on-accent, var(--on-accent, #FFFFFF))",
+    border: "var(--theme-border, var(--surface-border))",
+    "border-strong": "var(--theme-border-strong, var(--ink-black))",
+    success: "var(--theme-success, var(--success-ink, #15803D))",
+    warning: "var(--theme-warning, var(--warning-ink, #92400E))",
+    danger: "var(--theme-danger, var(--danger-ink, #B91C1C))",
     transparent: "transparent"
   };
   function slugifyComponentType(name, existingTypes = [], currentType = null) {
@@ -3992,21 +4270,34 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
   }
   function resolveThemeRoleHex(role, theme, fallbackHex = "#121212") {
     const t = theme || {};
+    const tok = t.tokens || {};
     switch (role) {
+      case "background":
+        return tok.background || t.border || "#F3EDE2";
       case "surface":
-        return t.cream || "#FBF7F0";
+        return tok.surface || t.cream || "#FBF7F0";
       case "surface-soft":
-        return t.border || "#F3EDE2";
+        return tok.surfaceSoft || t.border || "#F3EDE2";
+      case "surface-elevated":
+        return tok.surfaceElevated || t.cream || "#FFFFFF";
       case "ink":
-        return t.black || "#121212";
+        return tok.ink || t.black || "#121212";
       case "muted":
-        return t.muted || "#5A554D";
+        return tok.muted || t.muted || "#5A554D";
       case "accent":
-        return t.orange || "#FF5500";
+        return tok.accent || t.orange || "#FF5500";
       case "on-accent":
-        return t.onAccent || "#FFFFFF";
+        return tok.onAccent || t.onAccent || "#FFFFFF";
       case "border":
-        return t.border || "#EAE3D5";
+        return tok.border || t.border || "#EAE3D5";
+      case "border-strong":
+        return tok.borderStrong || t.black || "#121212";
+      case "success":
+        return tok.success || "#166534";
+      case "warning":
+        return tok.warning || "#92400E";
+      case "danger":
+        return tok.danger || "#B42318";
       case "transparent":
         return "transparent";
       default:
@@ -4604,13 +4895,19 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
   ]);
   var ALLOWED_THEME_ROLES = /* @__PURE__ */ new Set([
     "",
+    "background",
     "surface",
     "surface-soft",
+    "surface-elevated",
     "ink",
     "muted",
     "accent",
     "on-accent",
     "border",
+    "border-strong",
+    "success",
+    "warning",
+    "danger",
     "transparent"
   ]);
   var ALLOWED_RECORD_KEYS = /* @__PURE__ */ new Set([
@@ -5644,6 +5941,526 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
     };
   }
 
+  // src/studio/theme.ts
+  var ALLOWED_PATTERNS = [
+    "dots",
+    "lines",
+    "cross",
+    "diag",
+    "iso",
+    "checker",
+    "ruled",
+    "halo",
+    "solid",
+    "custom"
+  ];
+  var SEMANTIC_TOKEN_KEYS = [
+    "background",
+    "surface",
+    "surfaceSoft",
+    "surfaceElevated",
+    "ink",
+    "muted",
+    "accent",
+    "accentHover",
+    "onAccent",
+    "border",
+    "borderStrong",
+    "success",
+    "warning",
+    "danger",
+    "selection",
+    "focusRing"
+  ];
+  var HEX3_RE = /^#([0-9a-f]{3})$/i;
+  var HEX6_RE = /^#([0-9a-f]{6})$/i;
+  function normalizeHex(value, fallback = "#121212") {
+    const s = String(value ?? "").trim();
+    const m6 = s.match(HEX6_RE);
+    if (m6) return `#${m6[1].toUpperCase()}`;
+    const m3 = s.match(HEX3_RE);
+    if (m3) {
+      const [r, g, b] = m3[1].toUpperCase().split("");
+      return `#${r}${r}${g}${g}${b}${b}`;
+    }
+    const fm6 = fallback.match(HEX6_RE);
+    if (fm6) return `#${fm6[1].toUpperCase()}`;
+    return "#121212";
+  }
+  function isValidHex(value) {
+    const s = String(value ?? "").trim();
+    return HEX6_RE.test(s) || HEX3_RE.test(s);
+  }
+  function hexToRgb(hex) {
+    const norm = normalizeHex(hex, "#000000");
+    return {
+      r: parseInt(norm.slice(1, 3), 16),
+      g: parseInt(norm.slice(3, 5), 16),
+      b: parseInt(norm.slice(5, 7), 16)
+    };
+  }
+  function rgbToHex({ r, g, b }) {
+    const clampByte = (n) => Math.max(0, Math.min(255, Math.round(n)));
+    return "#" + [clampByte(r), clampByte(g), clampByte(b)].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+  }
+  function relativeLuminance(hex) {
+    const { r, g, b } = hexToRgb(hex);
+    const chan = (c) => {
+      const s = c / 255;
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b);
+  }
+  function contrastRatio(colorA, colorB) {
+    const lA = relativeLuminance(colorA);
+    const lB = relativeLuminance(colorB);
+    const light = Math.max(lA, lB);
+    const dark = Math.min(lA, lB);
+    return (light + 0.05) / (dark + 0.05);
+  }
+  function mixHex(hexA, hexB, weightA) {
+    const w = Math.max(0, Math.min(1, weightA));
+    const a = hexToRgb(hexA);
+    const b = hexToRgb(hexB);
+    return rgbToHex({
+      r: a.r * w + b.r * (1 - w),
+      g: a.g * w + b.g * (1 - w),
+      b: a.b * w + b.b * (1 - w)
+    });
+  }
+  function colorDistance(hexA, hexB) {
+    const a = hexToRgb(hexA);
+    const b = hexToRgb(hexB);
+    return Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
+  }
+  function pickAccessibleForeground(bgHex, candidates = [], minRatio = 4.5) {
+    const bg = normalizeHex(bgHex, "#F6FAF2");
+    const pool = candidates.filter(isValidHex).map((c) => normalizeHex(c));
+    const defaults = ["#121212", "#000000", "#FFFFFF"];
+    for (const cand of pool) {
+      if (contrastRatio(cand, bg) >= minRatio) return cand;
+    }
+    let best = defaults[0];
+    let bestRatio = -1;
+    for (const cand of [...pool, ...defaults]) {
+      const r = contrastRatio(cand, bg);
+      if (r > bestRatio) {
+        bestRatio = r;
+        best = cand;
+      }
+    }
+    return best;
+  }
+  function ensureContrast(colorHex, bgHex, minRatio = 4.5, fallback = "#121212") {
+    const cur = normalizeHex(colorHex, fallback);
+    const bg = normalizeHex(bgHex, "#FFFFFF");
+    if (contrastRatio(cur, bg) >= minRatio) return cur;
+    const target = relativeLuminance(bg) < 0.25 ? "#FFFFFF" : "#0F172A";
+    for (const step of [0.85, 0.72, 0.58, 0.44, 0.3, 0.16]) {
+      const cand = mixHex(cur, target, step);
+      if (contrastRatio(cand, bg) >= minRatio) return cand;
+    }
+    return contrastRatio(target, bg) >= contrastRatio(fallback, bg) ? target : normalizeHex(fallback, target);
+  }
+  function deriveMutedInk(inkHex, surfaceHex) {
+    const candidate = mixHex(inkHex, surfaceHex, 0.74);
+    if (contrastRatio(candidate, surfaceHex) >= 4.5) return candidate;
+    const stronger = mixHex(inkHex, surfaceHex, 0.86);
+    if (contrastRatio(stronger, surfaceHex) >= 4.5) return stronger;
+    return ensureContrast(inkHex, surfaceHex, 4.5, inkHex);
+  }
+  function deriveHoverAccent(accentHex, surfaceHex) {
+    const darkSurface = relativeLuminance(surfaceHex) < 0.2;
+    const lum = relativeLuminance(accentHex);
+    if (lum > 0.45) return mixHex(accentHex, "#182411", 0.88);
+    return mixHex(accentHex, darkSurface ? "#FFFFFF" : "#000000", 0.86);
+  }
+  function deriveAccentInk(accentHex, inkHex, surfaceHex) {
+    if (contrastRatio(accentHex, surfaceHex) >= 4.8) return normalizeHex(accentHex);
+    const mixed = mixHex(accentHex, inkHex, 0.38);
+    if (contrastRatio(mixed, surfaceHex) >= 4.8) return mixed;
+    const deeper = mixHex(accentHex, inkHex, 0.2);
+    if (contrastRatio(deeper, surfaceHex) >= 4.8) return deeper;
+    return pickAccessibleForeground(surfaceHex, [inkHex], 4.8);
+  }
+  function deriveSemanticTokens(cream, black, orange, border, overrides) {
+    const surface = normalizeHex(cream, "#FBF7F0");
+    const ink = normalizeHex(black, "#121212");
+    const accent = normalizeHex(orange, "#FF5500");
+    const brd = normalizeHex(border, "#EAE3D5");
+    const isDark = relativeLuminance(surface) < 0.2;
+    const derived = {
+      background: mixHex(brd, surface, isDark ? 0.52 : 0.58),
+      surface,
+      surfaceSoft: mixHex(brd, surface, isDark ? 0.42 : 0.48),
+      surfaceElevated: isDark ? mixHex("#FFFFFF", surface, 0.08) : mixHex("#FFFFFF", surface, 0.65),
+      ink,
+      muted: deriveMutedInk(ink, surface),
+      accent,
+      accentHover: deriveHoverAccent(accent, surface),
+      onAccent: pickAccessibleForeground(accent, [ink, surface], 4.5),
+      border: brd,
+      borderStrong: mixHex(ink, brd, isDark ? 0.48 : 0.36),
+      success: ensureContrast(isDark ? "#6EE7B7" : "#166534", surface, 4.5, isDark ? "#6EE7B7" : "#15803D"),
+      warning: ensureContrast(isDark ? "#FCD34D" : "#92400E", surface, 4.5, isDark ? "#FBBF24" : "#92400E"),
+      danger: ensureContrast(isDark ? "#FCA5A5" : "#B42318", surface, 4.5, isDark ? "#FCA5A5" : "#B91C1C"),
+      selection: accent,
+      focusRing: ensureContrast(
+        contrastRatio(accent, surface) >= 3.2 ? accent : ink,
+        surface,
+        3,
+        ink
+      )
+    };
+    if (!overrides || typeof overrides !== "object") return derived;
+    const out = { ...derived };
+    for (const key of SEMANTIC_TOKEN_KEYS) {
+      const val = overrides[key];
+      if (isValidHex(val)) out[key] = normalizeHex(val);
+    }
+    return out;
+  }
+  var LIME_GROVE_THEME = Object.freeze({
+    id: "lime-grove",
+    name: "Lime Grove",
+    use: "Fresh editorial lime, forest green & ivory",
+    cream: "#F6FAF2",
+    black: "#1E5B31",
+    orange: "#C7ED21",
+    border: "#D4E2D2",
+    radius: 14,
+    shadow: 2,
+    pattern: "dots",
+    tokens: Object.freeze({
+      background: "#EDF6DE",
+      surface: "#F6FAF2",
+      surfaceSoft: "#EDF6DE",
+      surfaceElevated: "#FBFDF8",
+      ink: "#1E5B31",
+      muted: "#316E52",
+      accent: "#C7ED21",
+      accentHover: "#B6DC16",
+      onAccent: "#1E5B31",
+      border: "#D4E2D2",
+      borderStrong: "#8EAF8F",
+      success: "#1E5B31",
+      warning: "#7A5400",
+      danger: "#A62D24",
+      selection: "#C7ED21",
+      focusRing: "#1E5B31"
+    }),
+    vizPalette: ["#5D8200", "#1E5B31", "#316E52", "#7BA018", "#4A6E3B", "#806614"]
+  });
+  var SWISS_BRUTALIST_THEME = Object.freeze({
+    id: "swiss-brutalist",
+    name: "Swiss Brutalist",
+    use: "Bold workshop style",
+    cream: "#FBF7F0",
+    black: "#121212",
+    orange: "#FF5500",
+    border: "#EAE3D5",
+    radius: 12,
+    shadow: 4,
+    pattern: "dots",
+    tokens: deriveSemanticTokens("#FBF7F0", "#121212", "#FF5500", "#EAE3D5")
+  });
+  var BUILTIN_THEME_PRESETS = [
+    SWISS_BRUTALIST_THEME,
+    LIME_GROVE_THEME,
+    resolveThemeConfig({
+      id: "academic-clean",
+      name: "Academic Clean",
+      use: "Lectures and research",
+      cream: "#FFFFFF",
+      black: "#1E293B",
+      orange: "#2563EB",
+      border: "#E2E8F0",
+      radius: 10,
+      shadow: 0,
+      pattern: "solid"
+    }),
+    resolveThemeConfig({
+      id: "editorial-warm",
+      name: "Editorial Warm",
+      use: "Stories and essays",
+      cream: "#FAF6EF",
+      black: "#292524",
+      orange: "#B45309",
+      border: "#E7DFD3",
+      radius: 8,
+      shadow: 2,
+      pattern: "solid"
+    }),
+    resolveThemeConfig({
+      id: "midnight-pitch",
+      name: "Midnight Pitch",
+      use: "Evening talks and demos",
+      cream: "#0F172A",
+      black: "#F8FAFC",
+      orange: "#38BDF8",
+      border: "#1E293B",
+      radius: 14,
+      shadow: 0,
+      pattern: "lines"
+    }),
+    resolveThemeConfig({
+      id: "sage-studio",
+      name: "Sage Studio",
+      use: "Wellbeing and nature",
+      cream: "#F3F7F4",
+      black: "#14261C",
+      orange: "#15803D",
+      border: "#D7E4DB",
+      radius: 14,
+      shadow: 3,
+      pattern: "dots"
+    })
+  ];
+  function resolveThemeConfig(raw, fallback = SWISS_BRUTALIST_THEME) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const fb = fallback && typeof fallback === "object" ? fallback : SWISS_BRUTALIST_THEME;
+    const matchedPreset = src.id === LIME_GROVE_THEME.id || String(src.name || "").toLowerCase() === "lime grove" ? LIME_GROVE_THEME : void 0;
+    const baseCream = isValidHex(fb.cream) ? normalizeHex(fb.cream) : "#FBF7F0";
+    const baseBlack = isValidHex(fb.black) ? normalizeHex(fb.black) : "#121212";
+    const baseOrange = isValidHex(fb.orange) ? normalizeHex(fb.orange) : "#FF5500";
+    const baseBorder = isValidHex(fb.border) ? normalizeHex(fb.border) : "#EAE3D5";
+    const rawTokens = src.tokens && typeof src.tokens === "object" ? src.tokens : void 0;
+    const cream = isValidHex(src.cream) ? normalizeHex(src.cream) : isValidHex(rawTokens?.surface) ? normalizeHex(rawTokens.surface) : matchedPreset?.cream ?? baseCream;
+    const black = isValidHex(src.black) ? normalizeHex(src.black) : isValidHex(rawTokens?.ink) ? normalizeHex(rawTokens.ink) : matchedPreset?.black ?? baseBlack;
+    const orange = isValidHex(src.orange) ? normalizeHex(src.orange) : isValidHex(rawTokens?.accent) ? normalizeHex(rawTokens.accent) : matchedPreset?.orange ?? baseOrange;
+    const border = isValidHex(src.border) ? normalizeHex(src.border) : isValidHex(rawTokens?.border) ? normalizeHex(rawTokens.border) : matchedPreset?.border ?? baseBorder;
+    const matchesLimePalette = cream === LIME_GROVE_THEME.cream && black === LIME_GROVE_THEME.black && orange === LIME_GROVE_THEME.orange && border === LIME_GROVE_THEME.border;
+    const baseTokenOverrides = matchesLimePalette ? { ...LIME_GROVE_THEME.tokens, ...rawTokens || {} } : rawTokens;
+    const tokens = deriveSemanticTokens(cream, black, orange, border, {
+      ...baseTokenOverrides,
+      surface: cream,
+      ink: black,
+      accent: orange,
+      border
+    });
+    if (contrastRatio(tokens.onAccent, tokens.accent) < 3) {
+      tokens.onAccent = pickAccessibleForeground(tokens.accent, [tokens.ink, tokens.surface], 4.5);
+    }
+    const rawRadius = Number(src.radius);
+    const rawShadow = Number(src.shadow);
+    const radius = Number.isFinite(rawRadius) ? Math.max(0, Math.min(64, rawRadius)) : fb.radius ?? 12;
+    const shadow = Number.isFinite(rawShadow) ? Math.max(0, Math.min(32, rawShadow)) : fb.shadow ?? 4;
+    const pat = ALLOWED_PATTERNS.includes(src.pattern) ? src.pattern : ALLOWED_PATTERNS.includes(fb.pattern) ? fb.pattern : "dots";
+    const id = typeof src.id === "string" && src.id.trim() ? src.id.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").slice(0, 48) : matchesLimePalette ? LIME_GROVE_THEME.id : void 0;
+    const out = {
+      ...id ? { id } : {},
+      ...typeof src.name === "string" && src.name.trim() ? { name: src.name.trim().slice(0, 80) } : {},
+      ...typeof src.use === "string" && src.use.trim() ? { use: src.use.trim().slice(0, 120) } : {},
+      ...typeof src.fx === "string" && src.fx.trim() ? { fx: src.fx.trim().slice(0, 40) } : {},
+      cream,
+      black,
+      orange,
+      border,
+      radius,
+      shadow,
+      pattern: pat,
+      tokens
+    };
+    if (src.customPattern || pat === "custom") {
+      out.customPattern = normalizeCustomPattern(src.customPattern || { color: black });
+    }
+    if (Array.isArray(src.vizPalette) && src.vizPalette.length >= 4 && src.vizPalette.every(isValidHex)) {
+      out.vizPalette = src.vizPalette.slice(0, 6).map((c) => normalizeHex(c));
+    } else if (matchesLimePalette && LIME_GROVE_THEME.vizPalette) {
+      out.vizPalette = [...LIME_GROVE_THEME.vizPalette];
+    }
+    return out;
+  }
+  function computeSemanticVizPalette(theme) {
+    const bg = theme.tokens.surface;
+    const fg = theme.tokens.ink;
+    const accent = theme.tokens.accent;
+    const dark = relativeLuminance(bg) < 0.25;
+    if (theme.vizPalette && theme.vizPalette.length >= 6) {
+      return theme.vizPalette.slice(0, 6).map((c) => ensureContrast(c, bg, 3.2, fg));
+    }
+    const s1 = ensureContrast(accent, bg, 3.2, dark ? "#FF7A33" : "#FF5500");
+    const rawS2 = dark ? mixHex(fg, "#38BDF8", 0.42) : fg;
+    const s2 = ensureContrast(rawS2, bg, 3.8, dark ? "#E2E8F0" : "#121212");
+    const rawBlue = dark ? "#60A5FA" : "#2563EB";
+    const rawAlt = dark ? "#F472B6" : "#DB2777";
+    const s3 = ensureContrast(colorDistance(s1, rawBlue) < 75 ? rawAlt : rawBlue, bg, 3.2, rawAlt);
+    const rawGreen = dark ? "#34D399" : "#16A34A";
+    const s4 = ensureContrast(
+      colorDistance(s1, rawGreen) < 75 ? dark ? "#FB923C" : "#EA580C" : rawGreen,
+      bg,
+      3.2,
+      rawGreen
+    );
+    const s5 = ensureContrast(dark ? "#FBBF24" : "#B45309", bg, 3.2, "#FBBF24");
+    const s6 = ensureContrast(dark ? "#C084FC" : "#7C3AED", bg, 3.2, "#C084FC");
+    return [s1, s2, s3, s4, s5, s6];
+  }
+  function themeToCssVars(rawTheme) {
+    const cfg = resolveThemeConfig(rawTheme);
+    const t = cfg.tokens;
+    const isDark = relativeLuminance(t.surface) < 0.2;
+    const accentInk = deriveAccentInk(t.accent, t.ink, t.surface);
+    const onAccent = t.onAccent;
+    const onAccentInk = pickAccessibleForeground(accentInk, [t.surface, t.ink], 4.5);
+    const accentOnObsidian = contrastRatio(t.accent, t.ink) >= 4.5 ? t.accent : contrastRatio(mixHex(t.accent, t.surface, 0.55), t.ink) >= 4.5 ? mixHex(t.accent, t.surface, 0.55) : t.surface;
+    const codeAccent = contrastRatio(t.accent, "#121212") >= 4.5 ? t.accent : contrastRatio(mixHex(t.accent, "#FFFFFF", 0.55), "#121212") >= 4.5 ? mixHex(t.accent, "#FFFFFF", 0.55) : "#FBF7F0";
+    const accentFillOk = contrastRatio(t.accent, onAccent) >= 4.5;
+    const presentBg = accentFillOk ? t.accent : accentInk;
+    const presentFg = accentFillOk ? onAccent : onAccentInk;
+    const presentBorder = contrastRatio(t.ink, t.surface) >= 3 ? t.ink : t.borderStrong;
+    const viz = computeSemanticVizPalette(cfg);
+    const vars = {
+      // Legacy studio CSS vars (preserved for full backward compatibility)
+      "--bg-cream": t.surface,
+      "--ink-black": t.ink,
+      "--accent-orange": t.accent,
+      "--surface-border": t.border,
+      "--surface-soft": t.surfaceSoft,
+      "--ink-muted": t.muted,
+      "--card-radius": `${cfg.radius}px`,
+      "--card-shadow": `${cfg.shadow}px`,
+      "--accent-orange-ink": accentInk,
+      "--on-accent": onAccent,
+      "--on-accent-ink": onAccentInk,
+      "--accent-on-obsidian": accentOnObsidian,
+      "--code-accent": codeAccent,
+      "--danger-ink": t.danger,
+      "--success-ink": t.success,
+      "--warning-ink": t.warning,
+      "--present-button-bg": presentBg,
+      "--present-button-fg": presentFg,
+      "--present-button-border": presentBorder,
+      "--accent-fill-bg": presentBg,
+      "--accent-fill-fg": presentFg,
+      "--accent-fill-hover": accentFillOk ? t.accentHover : mixHex(accentInk, t.ink, 0.85),
+      // Extended semantic theme tokens
+      "--theme-bg": t.background,
+      "--theme-surface": t.surface,
+      "--theme-surface-soft": t.surfaceSoft,
+      "--theme-surface-elevated": t.surfaceElevated,
+      "--theme-ink": t.ink,
+      "--theme-muted": t.muted,
+      "--theme-accent": t.accent,
+      "--theme-accent-hover": t.accentHover,
+      "--theme-on-accent": t.onAccent,
+      "--theme-border": t.border,
+      "--theme-border-strong": t.borderStrong,
+      "--theme-success": t.success,
+      "--theme-warning": t.warning,
+      "--theme-danger": t.danger,
+      "--theme-selection": t.selection,
+      "--theme-focus-ring": t.focusRing,
+      "--theme-is-dark": isDark ? "1" : "0"
+    };
+    viz.forEach((col, idx) => {
+      vars[`--viz-series-${idx + 1}`] = col;
+    });
+    return vars;
+  }
+  function resolveSemanticColorHex(role, rawTheme, fallbackHex = "#121212") {
+    const t = resolveThemeConfig(rawTheme).tokens;
+    switch (role) {
+      case "background":
+        return t.background;
+      case "surface":
+        return t.surface;
+      case "surface-soft":
+        return t.surfaceSoft;
+      case "surface-elevated":
+        return t.surfaceElevated;
+      case "ink":
+        return t.ink;
+      case "muted":
+        return t.muted;
+      case "accent":
+        return t.accent;
+      case "accent-hover":
+        return t.accentHover;
+      case "on-accent":
+        return t.onAccent;
+      case "border":
+        return t.border;
+      case "border-strong":
+        return t.borderStrong;
+      case "success":
+        return t.success;
+      case "warning":
+        return t.warning;
+      case "danger":
+        return t.danger;
+      case "selection":
+        return t.selection;
+      case "focus-ring":
+        return t.focusRing;
+      case "transparent":
+        return "transparent";
+      case "fixed":
+      default:
+        return fallbackHex;
+    }
+  }
+  function mapElementColorWithRole(value, role, prevTheme, nextTheme) {
+    if (role === "fixed") return value;
+    if (role === "transparent") return value;
+    const nextCfg = resolveThemeConfig(nextTheme);
+    if (role) {
+      return resolveSemanticColorHex(role, nextCfg, value || nextCfg.tokens.ink);
+    }
+    if (typeof value !== "string" || !isValidHex(value)) return value;
+    const prevCfg = resolveThemeConfig(prevTheme);
+    const up = normalizeHex(value);
+    const pt = prevCfg.tokens;
+    const nt = nextCfg.tokens;
+    if (up === normalizeHex(prevCfg.cream)) return nt.surface;
+    if (up === normalizeHex(prevCfg.black)) return nt.ink;
+    if (up === normalizeHex(prevCfg.orange)) return nt.accent;
+    if (up === normalizeHex(prevCfg.border)) return nt.border;
+    if (up === pt.surfaceSoft) return nt.surfaceSoft;
+    if (up === pt.surfaceElevated) return nt.surfaceElevated;
+    if (up === pt.background) return nt.background;
+    if (up === pt.muted) return nt.muted;
+    if (up === pt.borderStrong) return nt.borderStrong;
+    if (up === pt.onAccent) return nt.onAccent;
+    return value;
+  }
+  function inferSemanticRoleFromTheme(value, theme) {
+    if (!value || value === "transparent") return "transparent";
+    if (!isValidHex(value)) return "";
+    const cfg = resolveThemeConfig(theme);
+    const up = normalizeHex(value);
+    const t = cfg.tokens;
+    if (up === t.surface) return "surface";
+    if (up === t.surfaceSoft) return "surface-soft";
+    if (up === t.surfaceElevated) return "surface-elevated";
+    if (up === t.background) return "background";
+    if (up === t.ink) return "ink";
+    if (up === t.muted) return "muted";
+    if (up === t.accent) return "accent";
+    if (up === t.border) return "border";
+    if (up === t.borderStrong) return "border-strong";
+    if (up === t.onAccent) return "on-accent";
+    return "";
+  }
+  function serializeCustomThemeEntry(name, theme) {
+    const cfg = resolveThemeConfig(theme);
+    const cleanName = String(name || "").trim().slice(0, 80) || "Custom Theme";
+    return {
+      id: cfg.id,
+      name: cleanName,
+      cream: cfg.cream,
+      black: cfg.black,
+      orange: cfg.orange,
+      border: cfg.border,
+      radius: cfg.radius,
+      shadow: cfg.shadow,
+      pattern: cfg.pattern,
+      tokens: { ...cfg.tokens },
+      ...cfg.pattern === "custom" && cfg.customPattern ? { customPattern: normalizeCustomPattern(cfg.customPattern) } : {},
+      ...cfg.vizPalette ? { vizPalette: [...cfg.vizPalette] } : {}
+    };
+  }
+
   // src/studio/vendor/htmlToImage.js
   var _mod = { exports: {} };
   (function(module, exports, define) {
@@ -6669,7 +7486,8 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       mulberry32: mulberry322,
       highlightCodeLine: highlightCodeLine2,
       declarativeHelpers,
-      visualBuilderHelpers
+      visualBuilderHelpers,
+      themeHelpers
     } = deps;
     const STAGE_W = 1280;
     const STAGE_H = 720;
@@ -10125,18 +10943,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       const num = (v, fb) => v !== null && v !== "" && v !== void 0 && Number.isFinite(Number(v)) ? Number(v) : fb;
       const baseTheme = createStarterDeck().theme;
       const rawTheme = raw.theme && typeof raw.theme === "object" ? raw.theme : {};
-      const theme = { ...baseTheme, ...rawTheme };
-      ["cream", "black", "orange", "border"].forEach((k) => {
-        if (typeof theme[k] !== "string" || !HEX62.test(theme[k])) theme[k] = baseTheme[k];
-      });
-      theme.radius = clamp2(num(theme.radius, baseTheme.radius), 0, 64);
-      theme.shadow = clamp2(num(theme.shadow, baseTheme.shadow), 0, 32);
-      if (!["dots", "lines", "cross", "diag", "iso", "checker", "ruled", "halo", "solid", "custom"].includes(theme.pattern)) {
-        theme.pattern = baseTheme.pattern;
-      }
-      if (theme.customPattern || theme.pattern === "custom") {
-        theme.customPattern = normalizeCustomPattern2(theme.customPattern);
-      }
+      const theme = themeHelpers.resolveThemeConfig(rawTheme, baseTheme);
       const slideIds = /* @__PURE__ */ new Set();
       const elIds = /* @__PURE__ */ new Set();
       const slides = [];
@@ -10736,19 +11543,14 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       const x = rgba(a), y = rgba(b);
       return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
     };
-    function computeVizSeriesPalette(accent, fg, bg) {
-      const dark = lum(bg) < 0.25;
-      const s1 = ensureVizContrast(accent, bg, 3.2, dark ? "#FF7A33" : "#FF5500");
-      const rawS2 = dark ? mix(fg, "#38BDF8", 0.42) : fg;
-      const s2 = ensureVizContrast(rawS2, bg, 3.8, dark ? "#E2E8F0" : "#121212");
-      const rawBlue = dark ? "#60A5FA" : "#2563EB";
-      const rawAlt = dark ? "#F472B6" : "#DB2777";
-      const s3 = ensureVizContrast(colorDist(s1, rawBlue) < 75 ? rawAlt : rawBlue, bg, 3.2, rawAlt);
-      const rawGreen = dark ? "#34D399" : "#16A34A";
-      const s4 = ensureVizContrast(colorDist(s1, rawGreen) < 75 ? dark ? "#FB923C" : "#EA580C" : rawGreen, bg, 3.2, rawGreen);
-      const s5 = ensureVizContrast(dark ? "#FBBF24" : "#B45309", bg, 3.2, "#FBBF24");
-      const s6 = ensureVizContrast(dark ? "#C084FC" : "#7C3AED", bg, 3.2, "#C084FC");
-      return [s1, s2, s3, s4, s5, s6];
+    function computeVizSeriesPalette(accent, fg, bg, customPalette) {
+      return themeHelpers.computeSemanticVizPalette(themeHelpers.resolveThemeConfig({
+        cream: bg,
+        black: fg,
+        orange: accent,
+        border: deck.theme && deck.theme.border || "#EAE3D5",
+        ...Array.isArray(customPalette) && customPalette.length >= 6 ? { vizPalette: customPalette } : {}
+      }));
     }
     function normalizeVizColorMode(rawColor, colorMode) {
       const m = String(colorMode || "").toLowerCase();
@@ -10770,41 +11572,58 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
         const s = String(rawColor || "").trim();
         return /^#[0-9a-f]{3,8}$/i.test(s) ? s : `var(--viz-series-${slot})`;
       }
-      const pal = computeVizSeriesPalette(t.orange || "#FF5500", t.black || "#121212", t.cream || "#FBF7F0");
+      const cfg = themeHelpers.resolveThemeConfig(t);
+      const pal = themeHelpers.computeSemanticVizPalette(cfg);
       if (mode === "auto") return pal[slot - 1];
-      if (mode === "accent") return toHex6(t.orange, pal[0]);
-      if (mode === "ink") return toHex6(t.black, "#121212");
-      if (mode === "muted") return toHex6(muted(t.black || "#121212", t.cream || "#FBF7F0"), "#5A554D");
+      if (mode === "accent") return toHex6(cfg.orange, pal[0]);
+      if (mode === "ink") return toHex6(cfg.black, "#121212");
+      if (mode === "muted") return toHex6(cfg.tokens.muted, "#5A554D");
       const sm = mode.match(/^series-([1-6])$/);
       if (sm) return pal[Number(sm[1]) - 1];
       return toHex6(rawColor, pal[slot - 1]);
     }
     const solid = (c) => !!c && rgba(c)[3] > 200;
     const readable = (fg, bg) => ratio(fg, bg) >= 4.5 ? fg : [deck.theme.black, deck.theme.cream].find((c) => ratio(c, bg) >= 4.5) || (ratio("#000", bg) > ratio("#fff", bg) ? "#000000" : "#FFFFFF");
-    const token = (v) => {
+    const token = (v, role) => {
+      if (role === "fixed") return v;
+      if (role === "transparent") return "transparent";
+      if (role && role !== "") return themeHelpers.resolveSemanticColorHex(role, deck.theme, v);
       const k = String(v || "").toUpperCase();
       if (k === "#5A554D") return muted(deck.theme.black, deck.theme.cream);
       return BASE[k] ? deck.theme[BASE[k]] : v;
     };
     function applyThemeToDOM() {
+      const cfg = themeHelpers.resolveThemeConfig(deck.theme);
+      deck.theme = { ...deck.theme, ...cfg, ...deck.theme?.fx ? { fx: deck.theme.fx } : {} };
       const t = deck.theme;
       const root = document.documentElement;
-      root.style.setProperty("--bg-cream", t.cream);
-      root.style.setProperty("--ink-black", t.black);
-      root.style.setProperty("--accent-orange", t.orange);
-      root.style.setProperty("--surface-border", t.border);
-      root.style.setProperty("--surface-soft", `color-mix(in srgb, ${t.border} 55%, ${t.cream})`);
-      root.style.setProperty("--card-radius", `${t.radius}px`);
-      root.style.setProperty("--card-shadow", `${t.shadow}px`);
+      const vars = themeHelpers.themeToCssVars(cfg);
+      Object.entries(vars).forEach(([k, val]) => {
+        root.style.setProperty(k, val);
+      });
+      root.dataset.themeDark = vars["--theme-is-dark"] || "0";
+      root.dataset.themeId = cfg.id || "";
       applyArtboardPattern(artboard, t);
-      document.getElementById("pick-cream").value = t.cream;
-      document.getElementById("pick-black").value = t.black;
-      document.getElementById("pick-orange").value = t.orange;
-      document.getElementById("pick-border").value = t.border;
-      document.getElementById("theme-radius").value = t.radius;
-      document.getElementById("theme-radius-val").textContent = `${t.radius}px`;
-      document.getElementById("theme-shadow").value = t.shadow;
-      document.getElementById("theme-shadow-val").textContent = `${t.shadow}px`;
+      const setInput = (id, val) => {
+        const el = document.getElementById(id);
+        if (el && val) el.value = val;
+      };
+      setInput("pick-cream", t.cream);
+      setInput("pick-black", t.black);
+      setInput("pick-orange", t.orange);
+      setInput("pick-border", t.border);
+      const rEl = document.getElementById("theme-radius");
+      const rVal = document.getElementById("theme-radius-val");
+      if (rEl) rEl.value = t.radius;
+      if (rVal) rVal.textContent = `${t.radius}px`;
+      const sEl = document.getElementById("theme-shadow");
+      const sVal = document.getElementById("theme-shadow-val");
+      if (sEl) sEl.value = t.shadow;
+      if (sVal) sVal.textContent = `${t.shadow}px`;
+      document.querySelectorAll("[data-theme-token]").forEach((inp) => {
+        const key = inp.dataset.themeToken;
+        if (key && cfg.tokens && cfg.tokens[key]) inp.value = cfg.tokens[key];
+      });
       document.querySelectorAll(".bg-pat-btn").forEach((b) => {
         const active = b.dataset.bgPattern === t.pattern;
         b.classList.toggle("bg-obsidian", active);
@@ -10817,27 +11636,6 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
         togglePatBtn.textContent = t.pattern === "custom" ? "CUSTOM ON" : "+ CUSTOM";
       }
       if (typeof syncCustomPatternControls === "function") syncCustomPatternControls();
-      const accentInkCand = mix(t.orange, t.black, 0.62);
-      const accentInk = ratio(accentInkCand, t.cream) >= 5 ? accentInkCand : ratio(t.orange, t.cream) >= 5 ? t.orange : readable(t.orange, t.cream);
-      const onAccent = ratio(t.orange, "#000000") >= ratio(t.orange, "#FFFFFF") ? "#000000" : "#FFFFFF";
-      const onAccentInk = ratio(accentInk, "#000000") >= ratio(accentInk, "#FFFFFF") ? "#000000" : "#FFFFFF";
-      const accentOnObsidian = ratio(t.orange, t.black) >= 4.5 ? t.orange : ratio(mix(t.orange, t.cream, 0.45), t.black) >= 4.5 ? mix(t.orange, t.cream, 0.45) : t.cream;
-      const codeAccent = ratio(t.orange, "#121212") >= 4.5 ? t.orange : ratio(mix(t.orange, "#FFFFFF", 0.55), "#121212") >= 4.5 ? mix(t.orange, "#FFFFFF", 0.55) : "#FBF7F0";
-      const isDarkTheme = lum(t.cream) < 0.2;
-      const vizPalette = computeVizSeriesPalette(t.orange, t.black, t.cream);
-      vizPalette.forEach((col, idx) => root.style.setProperty(`--viz-series-${idx + 1}`, col));
-      root.dataset.themeDark = isDarkTheme ? "1" : "0";
-      root.style.setProperty("--ink-muted", muted(t.black, t.cream));
-      root.style.setProperty("--accent-orange-ink", accentInk);
-      root.style.setProperty("--on-accent", onAccent);
-      root.style.setProperty("--on-accent-ink", onAccentInk);
-      root.style.setProperty("--accent-on-obsidian", accentOnObsidian);
-      root.style.setProperty("--code-accent", codeAccent);
-      root.style.setProperty("--danger-ink", isDarkTheme ? "#FCA5A5" : "#B91C1C");
-      root.style.setProperty("--success-ink", isDarkTheme ? "#6EE7B7" : "#15803D");
-      root.style.setProperty("--present-button-bg", t.orange);
-      root.style.setProperty("--present-button-fg", onAccent);
-      root.style.setProperty("--present-button-border", t.black);
       artboard.dataset.fx = themeFx(t);
       markThemeCards();
     }
@@ -11429,7 +12227,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
     function safeHexColor(value) {
       return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : "";
     }
-    function rgbToHex(value) {
+    function rgbToHex2(value) {
       const m = String(value || "").match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
       return m ? "#" + m.slice(1, 4).map((v) => Number(v).toString(16).padStart(2, "0")).join("") : "#121212";
     }
@@ -11606,7 +12404,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
         const sizeInput = ui.querySelector("[data-part-font-size]");
         const colorInput = ui.querySelector("[data-part-text-color]");
         if (sizeInput && document.activeElement !== sizeInput) sizeInput.value = part.fontSize ?? Math.round(parseFloat(getComputedStyle(sample).fontSize) || 14);
-        if (colorInput && document.activeElement !== colorInput) colorInput.value = safeHexColor(part.color) || rgbToHex(getComputedStyle(sample).color);
+        if (colorInput && document.activeElement !== colorInput) colorInput.value = safeHexColor(part.color) || rgbToHex2(getComputedStyle(sample).color);
       }
       box.style.display = n ? "block" : "none";
       if (n) {
@@ -11760,8 +12558,8 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       if (el.type === "shape") {
         const shapeKind = d.shapeKind || "rect";
         const hollow = !!d.hollow || !el.style.bg;
-        const fill = hollow ? "none" : token(el.style.bg) || "var(--accent-orange)";
-        const stroke = token(el.style.border) || "var(--ink-black)";
+        const fill = hollow ? "none" : token(el.style.bg, el.style.bgRole) || "var(--accent-orange)";
+        const stroke = token(el.style.border, el.style.borderRole) || "var(--ink-black)";
         const sw = Math.max(0, el.style.borderWidth ?? 2.5);
         const lineStyle = d.lineStyle || "solid";
         const dash = lineStyle === "dashed" ? `${Math.max(4, sw * 3.2)},${Math.max(3, sw * 2.2)}` : lineStyle === "dotted" ? `0.5,${Math.max(4, sw * 2.4)}` : "";
@@ -11953,8 +12751,10 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       const fitNode = node.querySelector(".el-fit");
       if (fitNode) applyFit(fitNode, el);
       const st = { ...el.style || {} }, s = st;
+      const roleKeyMap = { bg: "bgRole", color: "colorRole", border: "borderRole" };
       ["bg", "color", "border"].forEach((k) => {
-        if (st[k]) st[k] = token(st[k]);
+        const r = st[roleKeyMap[k]];
+        if (st[k] || r && r !== "fixed") st[k] = token(st[k], r);
       });
       node.style.left = `${el.x}px`;
       node.style.top = `${el.y}px`;
@@ -12034,7 +12834,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
           }
         }
       }
-      const bg = [isShape ? effectiveShapeBg : st.bg, token(under?.style.bg), token(slide?.bg), deck.theme.cream].find(solid);
+      const bg = [isShape ? effectiveShapeBg : st.bg, token(under?.style.bg, under?.style.bgRole), token(slide?.bg, slide?.bgRole), deck.theme.cream].find(solid);
       const rawFg = st.color || deck.theme.black;
       const isAccentText = String(st.color || "").toUpperCase() === String(deck.theme.orange || "").toUpperCase();
       const fgCandidate = isAccentText && !solid(isShape ? effectiveShapeBg : st.bg) ? ratio(deck.theme.orange, bg) >= 4.5 ? deck.theme.orange : ratio(mix(deck.theme.orange, deck.theme.black, 0.7), bg) >= 4.5 ? mix(deck.theme.orange, deck.theme.black, 0.7) : readable(deck.theme.orange, bg) : rawFg;
@@ -12048,7 +12848,8 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       set("--surface-border", mix(fg, bg, 0.2));
       set("--surface-soft", mix(fg, bg, 0.08));
       if (ratio(deck.theme.orange, bg) < 3) set("--accent-orange", fg);
-      const cardVizPalette = computeVizSeriesPalette(deck.theme.orange, fg, bg);
+      const matchesThemeBg = String(bg || "").toUpperCase() === String(deck.theme.cream || "").toUpperCase();
+      const cardVizPalette = computeVizSeriesPalette(deck.theme.orange, fg, bg, matchesThemeBg ? deck.theme.vizPalette : void 0);
       cardVizPalette.forEach((col, idx) => set(`--viz-series-${idx + 1}`, col));
     }
     function updateSelectionOverlay() {
@@ -12308,7 +13109,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
         const active = idx === curIdx;
         const card = document.createElement("div");
         card.draggable = true;
-        card.className = `group relative shrink-0 w-40 h-14 rounded-lg border-[1.5px] p-1.5 flex flex-col justify-between cursor-pointer transition-all ${active ? "border-orange bg-obsidian text-cream shadow-[2.5px_2.5px_0_#FF5500]" : "border-obsidian bg-cream hover:bg-soft"}`;
+        card.className = `group relative shrink-0 w-40 h-14 rounded-lg border-[1.5px] p-1.5 flex flex-col justify-between cursor-pointer transition-all ${active ? "border-orange bg-obsidian text-cream shadow-[2.5px_2.5px_0_var(--accent-orange)]" : "border-obsidian bg-cream hover:bg-soft"}`;
         card.innerHTML = `
             <div class="flex items-center justify-between font-mono-code text-[9px]">
               <span class="font-bold text-orange">${String(idx + 1).padStart(2, "0")}</span>
@@ -16472,10 +17273,13 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
     });
     bindContinuousStyle(ctxTxtColor, "Text Color", (el, v) => {
       el.style.color = v;
+      el.style.colorRole = "fixed";
     });
     bindContinuousStyle(ctxBgColor, "Background", (el, v) => {
       el.style.bg = v;
+      el.style.bgRole = "fixed";
       delete el.style.bgBackup;
+      delete el.style.bgRoleBackup;
       if (el.type === "shape" && el.data) el.data.hollow = false;
     });
     ctxBgColor.addEventListener("change", () => renderContextBar());
@@ -16484,16 +17288,21 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       const transparent = !el.style.bg || isShape && el.data.hollow;
       if (!transparent) {
         el.style.bgBackup = el.style.bg;
+        if (el.style.bgRole) el.style.bgRoleBackup = el.style.bgRole;
         el.style.bg = "";
+        el.style.bgRole = "transparent";
         if (isShape) el.data.hollow = true;
       } else {
         el.style.bg = el.style.bg || el.style.bgBackup || (isShape ? deck.theme.orange : ctxBgColor.value);
+        el.style.bgRole = el.style.bgRoleBackup || "fixed";
         delete el.style.bgBackup;
+        delete el.style.bgRoleBackup;
         if (isShape) el.data.hollow = false;
       }
     }));
     bindContinuousStyle(ctxBrdColor, "Border Color", (el, v) => {
       el.style.border = v;
+      el.style.borderRole = "fixed";
       if (!el.style.borderWidth) {
         el.style.borderWidth = 1.5;
         ctxBrdW.value = 1.5;
@@ -16520,7 +17329,10 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       }, (el) => el.type !== "circle" && el.type !== "arrow" && el.type !== "triangle" && el.type !== "divider");
     });
     bindContinuousStyle(ctxArrowColor, "Arrowhead Color", (el, v) => {
-      if (el.type === "arrow") el.style.color = v;
+      if (el.type === "arrow") {
+        el.style.color = v;
+        el.style.colorRole = "fixed";
+      }
     });
     bindContinuousStyle(ctxArrowHeadSize, "Arrowhead Size", (el, v) => {
       if (el.type === "arrow") {
@@ -16771,6 +17583,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       if (!slide) return;
       if (!slideBgSnap) slideBgSnap = deepClone(deck);
       slide.bg = ctxSlideBg.value;
+      slide.bgRole = "fixed";
       artboard.style.backgroundColor = slide.bg;
     });
     ctxSlideBg.addEventListener("change", () => {
@@ -16782,6 +17595,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       if (!slide || !slide.bg) return;
       const snap = deepClone(deck);
       slide.bg = "";
+      delete slide.bgRole;
       recordHistory("Reset Slide BG", snap);
       renderAll();
     });
@@ -16835,23 +17649,55 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
         themeSnap = null;
       });
     }
-    bindThemeControl(document.getElementById("pick-cream"), "Theme Canvas", (v) => {
-      deck.theme.cream = v;
-    });
-    bindThemeControl(document.getElementById("pick-black"), "Theme Ink", (v) => {
-      deck.theme.black = v;
-    });
-    bindThemeControl(document.getElementById("pick-orange"), "Theme Accent", (v) => {
-      deck.theme.orange = v;
-    });
-    bindThemeControl(document.getElementById("pick-border"), "Theme Border", (v) => {
-      deck.theme.border = v;
-    });
+    const updateCoreThemeColor = (legacyKey, tokenKey, v) => {
+      deck.theme[legacyKey] = v;
+      if (deck.theme.tokens && typeof deck.theme.tokens === "object") {
+        deck.theme.tokens[tokenKey] = v;
+      }
+      delete deck.theme.vizPalette;
+      delete deck.theme.id;
+    };
+    bindThemeControl(document.getElementById("pick-cream"), "Theme Canvas", (v) => updateCoreThemeColor("cream", "surface", v));
+    bindThemeControl(document.getElementById("pick-black"), "Theme Ink", (v) => updateCoreThemeColor("black", "ink", v));
+    bindThemeControl(document.getElementById("pick-orange"), "Theme Accent", (v) => updateCoreThemeColor("orange", "accent", v));
+    bindThemeControl(document.getElementById("pick-border"), "Theme Border", (v) => updateCoreThemeColor("border", "border", v));
     bindThemeControl(document.getElementById("theme-radius"), "Card Radius", (v) => {
       deck.theme.radius = Number(v);
     });
     bindThemeControl(document.getElementById("theme-shadow"), "Shadow Depth", (v) => {
       deck.theme.shadow = Number(v);
+    });
+    document.querySelectorAll("[data-theme-token]").forEach((inp) => {
+      const key = inp.dataset.themeToken;
+      if (!key || !themeHelpers.SEMANTIC_TOKEN_KEYS.includes(key)) return;
+      bindThemeControl(inp, `Theme Token: ${key}`, (v) => {
+        deck.theme.tokens = { ...deck.theme.tokens || {}, [key]: v };
+        if (key === "surface") deck.theme.cream = v;
+        if (key === "ink") deck.theme.black = v;
+        if (key === "accent") deck.theme.orange = v;
+        if (key === "border") deck.theme.border = v;
+      });
+    });
+    document.getElementById("btn-theme-derive-tokens")?.addEventListener("click", () => {
+      const snap = deepClone(deck);
+      const t = deck.theme;
+      deck.theme = themeHelpers.resolveThemeConfig({
+        id: t.id,
+        name: t.name,
+        cream: t.cream,
+        black: t.black,
+        orange: t.orange,
+        border: t.border,
+        radius: t.radius,
+        shadow: t.shadow,
+        pattern: t.pattern,
+        ...t.pattern === "custom" && t.customPattern ? { customPattern: t.customPattern } : {},
+        ...t.fx ? { fx: t.fx } : {}
+      });
+      applyThemeToDOM();
+      renderAll();
+      recordHistory("Auto-balance theme tokens", snap);
+      showToast("THEME TOKENS BALANCED");
     });
     document.querySelectorAll(".bg-pat-btn").forEach((btn2) => {
       btn2.addEventListener("click", () => {
@@ -17035,48 +17881,29 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
         saveCurrentCustomPattern();
       }
     });
-    const THEME_PRESETS = [
-      { name: "Swiss Brutalist", cream: "#FBF7F0", black: "#121212", orange: "#FF5500", border: "#EAE3D5", radius: 12, shadow: 4, pattern: "dots" },
-      { name: "Academic Clean", cream: "#FFFFFF", black: "#1E293B", orange: "#2563EB", border: "#E2E8F0", radius: 10, shadow: 0, pattern: "solid" },
-      { name: "Editorial Warm", cream: "#FAF6EF", black: "#292524", orange: "#B45309", border: "#E7DFD3", radius: 8, shadow: 2, pattern: "solid" },
-      { name: "Midnight Pitch", cream: "#0F172A", black: "#F8FAFC", orange: "#38BDF8", border: "#1E293B", radius: 14, shadow: 0, pattern: "lines" },
-      { name: "Sage Studio", cream: "#F3F7F4", black: "#14261C", orange: "#15803D", border: "#D7E4DB", radius: 14, shadow: 3, pattern: "dots" }
-    ];
+    const THEME_PRESETS = themeHelpers.BUILTIN_THEME_PRESETS.slice();
     function applyThemePreset(preset) {
       const snap = deepClone(deck);
-      const prev = { ...deck.theme };
-      const mapColor = (val) => {
-        if (typeof val !== "string" || !val.startsWith("#")) return val;
-        const up = val.toUpperCase();
-        if (up === (prev.cream || "").toUpperCase()) return preset.cream;
-        if (up === (prev.black || "").toUpperCase()) return preset.black;
-        if (up === (prev.orange || "").toUpperCase()) return preset.orange;
-        if (up === (prev.border || "").toUpperCase()) return preset.border;
-        return val;
-      };
+      const prev = themeHelpers.resolveThemeConfig(deck.theme);
+      const nextCfg = themeHelpers.resolveThemeConfig(preset);
       deck.slides.forEach((sl) => {
-        if (sl.bg) sl.bg = mapColor(sl.bg);
+        if (sl.bg) sl.bg = themeHelpers.mapElementColorWithRole(sl.bg, sl.bgRole, prev, nextCfg);
         (sl.elements || []).forEach((el) => {
           if (!el.style) return;
-          if (el.style.bg) el.style.bg = mapColor(el.style.bg);
-          if (el.style.color) el.style.color = mapColor(el.style.color);
-          if (el.style.border) el.style.border = mapColor(el.style.border);
+          if (el.style.bg) el.style.bg = themeHelpers.mapElementColorWithRole(el.style.bg, el.style.bgRole, prev, nextCfg);
+          if (el.style.color) el.style.color = themeHelpers.mapElementColorWithRole(el.style.color, el.style.colorRole, prev, nextCfg);
+          if (el.style.border) el.style.border = themeHelpers.mapElementColorWithRole(el.style.border, el.style.borderRole, prev, nextCfg);
         });
       });
+      const nextEntry = themeHelpers.serializeCustomThemeEntry(nextCfg.name || preset.name || "Theme", nextCfg);
       deck.theme = {
-        cream: preset.cream,
-        black: preset.black,
-        orange: preset.orange,
-        border: preset.border,
-        radius: preset.radius,
-        shadow: preset.shadow,
-        pattern: preset.pattern,
-        ...preset.pattern === "custom" && preset.customPattern ? { customPattern: normalizeCustomPattern2(preset.customPattern) } : {}
+        ...nextEntry,
+        ...nextCfg.fx || preset.fx ? { fx: nextCfg.fx || preset.fx } : {}
       };
       applyThemeToDOM();
       renderAll();
-      recordHistory(`Theme: ${preset.name}`, snap);
-      showToast(`THEME: ${preset.name.toUpperCase()}`);
+      recordHistory(`Theme: ${nextEntry.name}`, snap);
+      showToast(`THEME: ${nextEntry.name.toUpperCase()}`);
     }
     const presetsHost = document.getElementById("theme-presets-list");
     if (presetsHost) {
@@ -17087,9 +17914,9 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
         btn2.innerHTML = `
             <span class="font-bold text-[11px] truncate">${escHtml2(p.name)}</span>
             <span class="flex items-center gap-1 shrink-0">
-              <span class="w-3.5 h-3.5 rounded-sm border border-obsidian" style="background:${p.cream}"></span>
-              <span class="w-3.5 h-3.5 rounded-sm border border-obsidian" style="background:${p.black}"></span>
-              <span class="w-3.5 h-3.5 rounded-sm border border-obsidian" style="background:${p.orange}"></span>
+              <span class="w-3.5 h-3.5 rounded-sm border border-obsidian" style="background:${escHtml2(p.cream)}"></span>
+              <span class="w-3.5 h-3.5 rounded-sm border border-obsidian" style="background:${escHtml2(p.black)}"></span>
+              <span class="w-3.5 h-3.5 rounded-sm border border-obsidian" style="background:${escHtml2(p.orange)}"></span>
             </span>
           `;
         btn2.addEventListener("click", () => applyThemePreset(p));
@@ -17123,7 +17950,8 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
         listHost.innerHTML = '<div class="text-[10px] text-muted leading-snug">Customize colors below, name it, and click SAVE to build reusable themes.</div>';
         return;
       }
-      themes.forEach((th, idx) => {
+      themes.forEach((rawTh, idx) => {
+        const th = themeHelpers.serializeCustomThemeEntry(rawTh.name, rawTh);
         const row = document.createElement("div");
         row.className = "flex items-center gap-1";
         const applyBtn = document.createElement("button");
@@ -17134,9 +17962,10 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
             <span class="flex items-center gap-1 shrink-0">
               <span class="w-3 h-3 rounded-sm border border-obsidian" style="background:${escHtml2(th.cream)}"></span>
               <span class="w-3 h-3 rounded-sm border border-obsidian" style="background:${escHtml2(th.black)}"></span>
+              <span class="w-3 h-3 rounded-sm border border-obsidian" style="background:${escHtml2(th.tokens.muted)}"></span>
               <span class="w-3 h-3 rounded-sm border border-obsidian" style="background:${escHtml2(th.orange)}"></span>
             </span>`;
-        applyBtn.addEventListener("click", () => applyThemePreset(th));
+        applyBtn.addEventListener("click", () => applyThemePreset(rawTh));
         const delBtn = document.createElement("button");
         delBtn.type = "button";
         delBtn.className = "px-2 py-1.5 rounded-lg border border-obsidian bg-cream hover:bg-soft text-[#D92626] font-bold text-[11px] cursor-pointer";
@@ -17159,17 +17988,8 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       const list = loadCustomThemes();
       const rawName = (customThemeNameInput?.value || "").trim();
       const name = rawName || `Custom ${list.length + 1}`;
-      const entry = {
-        name,
-        cream: deck.theme.cream,
-        black: deck.theme.black,
-        orange: deck.theme.orange,
-        border: deck.theme.border,
-        radius: Number(deck.theme.radius ?? 12),
-        shadow: Number(deck.theme.shadow ?? 4),
-        pattern: deck.theme.pattern || "dots",
-        ...deck.theme.pattern === "custom" && deck.theme.customPattern ? { customPattern: normalizeCustomPattern2(deck.theme.customPattern) } : {}
-      };
+      const entry = themeHelpers.serializeCustomThemeEntry(name, deck.theme);
+      if (deck.theme.fx) entry.fx = deck.theme.fx;
       const existingIdx = list.findIndex((t) => t.name.toLowerCase() === name.toLowerCase());
       if (existingIdx >= 0) list[existingIdx] = entry;
       else list.push(entry);
@@ -18936,6 +19756,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       t.inert = true;
       t.style.background = slide.bg || "var(--bg-cream)";
       t.dataset.fx = themeFx(deck.theme);
+      t.dataset.themeId = deck.theme.id || "";
       const prevOverride = renderSlideOverride;
       renderSlideOverride = slide;
       try {
@@ -18976,7 +19797,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       compare: [B(56, 46, 640, 40), R(56, 130, 1168, 520)],
       grid3: [B(56, 46, 640, 40), R(56, 180, 370, 420), R(455, 180, 370, 420), R(854, 180, 370, 420)]
     };
-    const preview = (boxes) => `<svg class="tpl-pv" viewBox="0 0 1280 720">${boxes.map(([x, y, w, h, k, s]) => k === "card" ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#e9e2d5" stroke="#121212" stroke-width="6"/>` : k === "bar" ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#FF5500"/>` : `<text x="${x}" y="${y + s}" font-size="${s}" font-weight="700" fill="#121212">${escHtml2(k)}</text>`).join("")}</svg>`;
+    const preview = (boxes) => `<svg class="tpl-pv" viewBox="0 0 1280 720">${boxes.map(([x, y, w, h, k, s]) => k === "card" ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="var(--theme-surface-soft, var(--surface-soft))" stroke="var(--theme-ink, var(--ink-black))" stroke-width="6"/>` : k === "bar" ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="var(--theme-accent, var(--accent-orange))"/>` : `<text x="${x}" y="${y + s}" font-size="${s}" font-weight="700" fill="var(--theme-ink, var(--ink-black))">${escHtml2(k)}</text>`).join("")}</svg>`;
     const tplButtons = [...document.querySelectorAll(".add-slide-tpl")];
     tplButtons.forEach((b) => {
       b.querySelector("svg.tpl-pv")?.remove();
@@ -19078,7 +19899,8 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
     hand.onclick = () => {
       handOn = !handOn;
       hand.setAttribute("aria-pressed", handOn);
-      hand.style.background = handOn ? "#FF5500" : "";
+      hand.style.background = handOn ? "var(--accent-fill-bg, var(--accent-orange))" : "";
+      hand.style.color = handOn ? "var(--accent-fill-fg, var(--on-accent))" : "";
       cursor();
     };
     zc.prepend(hand);
@@ -19257,7 +20079,6 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       themeFx = fxFor;
       const host = document.getElementById("theme-presets-list");
       const P = (name, use, cream, black, orange, border, radius = 8, shadow = 0, pattern = "solid") => ({ name, use, cream, black, orange, border, radius, shadow, pattern });
-      const classicUse = ["Bold workshop style", "Lectures and research", "Stories and essays", "Evening talks and demos", "Wellbeing and nature"];
       const groups = [
         ["For presenting", [
           { ...P("Projector", "For bright rooms", "#FFFFFF", "#000000", "#0040C1", "#D9D9D9", 0, 0), fx: "p-projector" },
@@ -19268,7 +20089,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
           { ...P("Colour-blind Safe", "Blue and orange accents", "#FFEDB8", "#10243E", "#005A9C", "#F5DC8E", 8, 0), fx: "p-safe" },
           { ...P("Print Handout", "Saves ink when printed", "#FEFEFE", "#0A0A0A", "#444444", "#E5E5E5", 0, 0), fx: "p-print" }
         ]],
-        ["Classic", THEME_PRESETS.map((t, i) => ({ ...t, use: classicUse[i] || "" }))],
+        ["Classic", THEME_PRESETS.map((t) => ({ ...t, use: t.use || "" }))],
         ["Decorative", list.map(([name, cream, black, orange, border, radius, shadow, fx, , , motion]) => ({ ...P(name, motion ? "Moving background" : "Still background", cream, black, orange, border, radius, shadow), fx }))]
       ];
       const cards = [];
@@ -19279,10 +20100,13 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
           const b = document.createElement("button");
           b.type = "button";
           b.title = t.name;
-          b.style.cssText = "display:block;width:100%;min-height:64px;border:1px solid var(--ink-black);border-radius:8px;overflow:hidden;cursor:pointer;text-align:left";
-          b.innerHTML = `<span style="display:flex;min-height:62px;flex-direction:column;justify-content:center;gap:2px;padding:8px 12px;line-height:1.3;background-color:${t.cream};color:${t.black}">
-              <span style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;font-weight:700">${t.name}<span style="width:12px;height:12px;flex:none;border-radius:50%;background:${t.orange}"></span></span>
-              <span style="font-size:12px">${t.use}</span></span>`;
+          if (t.id) b.dataset.themePresetId = t.id;
+          const cardBorder = t.border || "var(--ink-black)";
+          b.style.cssText = `display:block;width:100%;min-height:64px;border:1.5px solid ${cardBorder};border-radius:10px;overflow:hidden;cursor:pointer;text-align:left`;
+          const dotBorder = t.id === "lime-grove" ? `border:1px solid ${escHtml2(t.black)}` : "";
+          b.innerHTML = `<span style="display:flex;min-height:62px;flex-direction:column;justify-content:center;gap:2px;padding:8px 12px;line-height:1.3;background-color:${escHtml2(t.cream)};color:${escHtml2(t.black)}">
+              <span style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;font-weight:700">${escHtml2(t.name)}<span style="width:12px;height:12px;flex:none;border-radius:50%;background:${escHtml2(t.orange)};${dotBorder}"></span></span>
+              <span style="font-size:12px">${escHtml2(t.use || "")}</span></span>`;
           b.onclick = () => applyThemePreset(t);
           cards.push([b, t]);
           host?.appendChild(b);
@@ -19290,8 +20114,9 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       });
       markThemeCards = () => {
         cards.forEach(([b, t]) => {
-          const on = t.cream === deck.theme.cream && t.orange === deck.theme.orange;
-          b.style.outline = on ? "3px solid var(--accent-orange)" : "";
+          const on = t.id && deck.theme.id ? t.id === deck.theme.id : t.cream === deck.theme.cream && t.orange === deck.theme.orange;
+          b.classList.toggle("is-active", on);
+          b.style.outline = on ? "3px solid var(--theme-focus-ring, var(--accent-orange))" : "";
           b.setAttribute("aria-pressed", on);
         });
       };
@@ -19923,7 +20748,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
         });
         return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
       }
-      function contrastRatio(fg, bg) {
+      function contrastRatio2(fg, bg) {
         const a = hexRgb(fg), b = hexRgb(bg);
         if (!a || !b) return null;
         const l1 = luminance(a), l2 = luminance(b);
@@ -19986,7 +20811,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
               if (estimate && estimate.required > el.h + 12) add(slide, el, "warning", "Possible text clipping", `Estimated text height is ${Math.ceil(estimate.required)}px inside a ${Math.round(el.h)}px element.`);
               const fg = st.color || deck.theme?.black || "#121212";
               const bg = st.bg || slide.bg || deck.theme?.cream || "#FBF7F0";
-              const ratio2 = contrastRatio(fg, bg);
+              const ratio2 = contrastRatio2(fg, bg);
               const contrastTarget = Number(st.fontSize) >= 24 ? 3 : 4.5;
               if (!decorative && substantialText && ratio2 !== null && ratio2 < contrastTarget) add(slide, el, "warning", "Low text contrast", `Estimated foreground/background contrast is ${ratio2.toFixed(2)}:1; aim for at least ${contrastTarget}:1 for this text size.`);
             }
@@ -20256,20 +21081,12 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
         return { visibility, textOverrides: /* @__PURE__ */ Object.create(null), variables, values: /* @__PURE__ */ Object.create(null), message: "" };
       }
       function renderDeclarativeVisualBlock(element, container, ctx) {
-        const ROLE_CSS = {
-          surface: "var(--bg-cream)",
-          "surface-soft": "var(--surface-soft)",
-          ink: "var(--ink-black)",
-          muted: "var(--ink-muted)",
-          accent: "var(--accent-orange)",
-          "on-accent": "var(--on-accent, #FFFFFF)",
-          border: "var(--surface-border)",
-          transparent: "transparent"
-        };
-        const roleCss = (role, fb) => {
+        const ROLE_CSS = visualBuilderHelpers.THEME_ROLE_CSS;
+        const roleCss = (role, fb, fallbackVar = "transparent") => {
           if (role && Object.prototype.hasOwnProperty.call(ROLE_CSS, role)) return ROLE_CSS[role];
+          if (!fb) return fallbackVar;
           const clean = fb === "transparent" ? "transparent" : sanitizeSafeColor2(fb);
-          return clean || "transparent";
+          return clean || fallbackVar;
         };
         const interp = (text, vars) => {
           const s = String(text ?? "");
@@ -20349,9 +21166,9 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
             fontSize: `${Math.max(8, Math.min(120, Number(p.fontSize) || 16))}px`,
             fontWeight: p.bold ? "800" : "500",
             textAlign: p.align === "left" || p.align === "right" ? p.align : "center",
-            color: roleCss(p.colorRole, p.color || "#121212"),
-            background: roleCss(p.bgRole, p.bg === "transparent" ? "transparent" : p.bg || "#F3EDE2"),
-            border: `${Math.max(0, Math.min(24, Number(p.borderWidth) || 0))}px solid ${roleCss(p.borderRole, p.border || "transparent")}`,
+            color: roleCss(p.colorRole, p.color, "var(--theme-ink, var(--ink-black))"),
+            background: roleCss(p.bgRole, p.bg, "var(--theme-surface-soft, var(--surface-soft))"),
+            border: `${Math.max(0, Math.min(24, Number(p.borderWidth) || 0))}px solid ${roleCss(p.borderRole, p.border, "transparent")}`,
             borderRadius: isCircle ? "9999px" : isPill ? "999px" : `${Math.max(0, Number(p.radius) || 0)}px`,
             clipPath: isDiamond ? "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)" : "",
             cursor: p.type === "button" ? "pointer" : "default",
@@ -20402,7 +21219,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
             input.min = String(mn);
             input.max = String(mx);
             input.value = String(val);
-            input.style.cssText = "width:100%;margin:0;accent-color:" + roleCss(p.colorRole, p.color || "#FF5500");
+            input.style.cssText = "width:100%;margin:0;accent-color:" + roleCss(p.colorRole, p.color, "var(--theme-accent, var(--accent-orange))");
             input.addEventListener("input", () => {
               const n = Number(input.value);
               rt.values[p.id] = n;
@@ -20419,8 +21236,8 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
             const mn = Number(p.min ?? 0), mx = Math.max(mn + 1e-4, Number(p.max ?? 100));
             const val = Number(p.bind && p.bind in rt.variables ? rt.variables[p.bind] : p.value ?? mn);
             const pct = Math.max(0, Math.min(100, (val - mn) / (mx - mn) * 100));
-            const trackBg = roleCss(p.bgRole, p.bg === "transparent" ? "transparent" : p.bg || "#F3EDE2");
-            const trackBorder = `${Math.max(0, Number(p.borderWidth) || 0)}px solid ${roleCss(p.borderRole, p.border || "transparent")}`;
+            const trackBg = roleCss(p.bgRole, p.bg, "var(--theme-surface-soft, var(--surface-soft))");
+            const trackBorder = `${Math.max(0, Number(p.borderWidth) || 0)}px solid ${roleCss(p.borderRole, p.border, "transparent")}`;
             const trackRadius = `${Math.max(4, Number(p.radius) || 999)}px`;
             node.style.background = "transparent";
             node.style.border = "0";
@@ -20440,13 +21257,13 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
             const track = document.createElement("div");
             track.style.cssText = `position:relative;width:100%;flex:1;min-height:12px;max-height:20px;background:${trackBg};border:${trackBorder};border-radius:${trackRadius};overflow:hidden;box-sizing:border-box`;
             const bar = document.createElement("div");
-            bar.style.cssText = `position:absolute;left:0;top:0;bottom:0;width:${pct.toFixed(1)}%;background:${roleCss(p.colorRole, p.color || "#FF5500")};border-radius:${trackRadius};transition:width .18s ease`;
+            bar.style.cssText = `position:absolute;left:0;top:0;bottom:0;width:${pct.toFixed(1)}%;background:${roleCss(p.colorRole, p.color, "var(--theme-accent, var(--accent-orange))")};border-radius:${trackRadius};transition:width .18s ease`;
             track.appendChild(bar);
             wrap2.append(txt, track);
             node.appendChild(wrap2);
           } else if (p.type === "toggle") {
             const on = Boolean(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] : p.value));
-            const acc = roleCss(p.colorRole, p.color || "#FF5500");
+            const acc = roleCss(p.colorRole, p.color, "var(--theme-accent, var(--accent-orange))");
             const btn3 = document.createElement("button");
             btn3.type = "button";
             btn3.style.cssText = "width:100%;height:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px;border:0;background:transparent;color:var(--ink-black);font:inherit;cursor:pointer";
@@ -21169,26 +21986,23 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
         if (!componentsPanel || !window.KineticComponentManager || !window.KineticComponents) return;
         const VBH = visualBuilderHelpers;
         const THEME_ROLE_OPTIONS = [
+          ["background", "Theme: Backdrop"],
           ["surface", "Theme: Surface"],
           ["surface-soft", "Theme: Soft surface"],
+          ["surface-elevated", "Theme: Elevated surface"],
           ["ink", "Theme: Ink"],
           ["muted", "Theme: Muted ink"],
           ["accent", "Theme: Accent"],
           ["on-accent", "Theme: On accent"],
           ["border", "Theme: Border"],
+          ["border-strong", "Theme: Strong border"],
+          ["success", "Theme: Success"],
+          ["warning", "Theme: Warning"],
+          ["danger", "Theme: Danger"],
           ["transparent", "Transparent"],
           ["", "Custom color"]
         ];
-        const ROLE_CSS_MAP = {
-          surface: "var(--bg-cream)",
-          "surface-soft": "var(--surface-soft)",
-          ink: "var(--ink-black)",
-          muted: "var(--ink-muted)",
-          accent: "var(--accent-orange)",
-          "on-accent": "var(--on-accent, #FFFFFF)",
-          border: "var(--surface-border)",
-          transparent: "transparent"
-        };
+        const ROLE_CSS_MAP = VBH.THEME_ROLE_CSS;
         const resolveRoleCss = (role, fallback) => role && ROLE_CSS_MAP[role] ? ROLE_CSS_MAP[role] : fallback || "transparent";
         const interpText = (text, vars) => {
           const s = String(text ?? "");
@@ -23965,6 +24779,22 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
         computeMarqueeHits,
         clonePartsWithRemap,
         convertSlideElementsToVisualModel
+      },
+      themeHelpers: {
+        SEMANTIC_TOKEN_KEYS,
+        LIME_GROVE_THEME,
+        SWISS_BRUTALIST_THEME,
+        BUILTIN_THEME_PRESETS,
+        resolveThemeConfig,
+        computeSemanticVizPalette,
+        themeToCssVars,
+        resolveSemanticColorHex,
+        mapElementColorWithRole,
+        inferSemanticRoleFromTheme,
+        serializeCustomThemeEntry,
+        pickAccessibleForeground,
+        contrastRatio,
+        mixHex
       }
     });
     window.addEventListener("pagehide", () => {
