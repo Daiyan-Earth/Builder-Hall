@@ -117,7 +117,7 @@ export async function buildStandaloneHtml(opts: ExportStandaloneOptions): Promis
   const doc = parser.parseFromString(templateHtml, 'text/html');
   const root = doc.documentElement;
 
-  root.querySelectorAll('#kinetic-seed-deck, #kinetic-embedded-deck, #vendor-html-to-image, script[data-custom-component-bundle], script[data-kinetic-component-bundle]').forEach(n => n.remove());
+  root.querySelectorAll('#kinetic-seed-deck, #kinetic-embedded-deck').forEach(n => n.remove());
   const slug =
     (opts.deckTitle || 'kinetic-deck')
       .toLowerCase()

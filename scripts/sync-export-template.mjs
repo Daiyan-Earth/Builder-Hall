@@ -155,7 +155,7 @@ function sanitizeExportDeclarative(raw) {
 
 async function buildStandaloneHtml(opts) {
   const root = PRISTINE.cloneNode(true);
-  root.querySelectorAll('#kinetic-seed-deck, #kinetic-embedded-deck, #vendor-html-to-image, script[data-custom-component-bundle], script[data-kinetic-component-bundle]').forEach(n => n.remove());
+  root.querySelectorAll('#kinetic-seed-deck, #kinetic-embedded-deck').forEach(n => n.remove());
   const slug =
     (opts.deckTitle || 'kinetic-deck')
       .toLowerCase()

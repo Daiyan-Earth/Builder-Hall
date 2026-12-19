@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1MT7o+n2Tk0rHPzyDdCCzeDcP7XyOGK7o5i10kF9J3Y='; style-src 'unsafe-inline'; font-src data:; img-src data: blob: https: http:; media-src data: blob: https: http:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com; base-uri 'none'; form-action 'none'; object-src 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ulYkDb3AeffLQR4OKeZjibVLqVjHbwljOwoIvUlKxrA='; style-src 'unsafe-inline'; font-src data:; img-src data: blob: https: http:; media-src data: blob: https: http:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com; base-uri 'none'; form-action 'none'; object-src 'none';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kinetic Deck Studio — Interactive Presentation Builder</title>
 
@@ -24615,7 +24615,7 @@ html[data-theme-id="lime-grove"] #theme-presets-list button[data-theme-preset-id
   }
   async function buildStandaloneHtml(opts) {
     const root = PRISTINE.cloneNode(true);
-    root.querySelectorAll("#kinetic-seed-deck, #kinetic-embedded-deck, #vendor-html-to-image, script[data-custom-component-bundle], script[data-kinetic-component-bundle]").forEach((n) => n.remove());
+    root.querySelectorAll("#kinetic-seed-deck, #kinetic-embedded-deck").forEach((n) => n.remove());
     const slug = (opts.deckTitle || "kinetic-deck").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "kinetic-deck";
     const safePayload = {
       ...opts.payload,
