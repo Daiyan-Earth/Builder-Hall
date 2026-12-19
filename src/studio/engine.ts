@@ -36,9 +36,15 @@ import {
   resolveThemeRoleCss,
   resolveThemeRoleHex,
   computeSnapGuides,
+  computeSelectionBounds,
+  scalePartsProportionally,
+  expandSelectionWithGroups,
+  computeMarqueeHits,
+  clonePartsWithRemap,
   convertSlideElementsToVisualModel,
 } from './visualBuilder.ts';
 import { mountStudioRuntime } from './runtime.js';
+import { createLifecycle } from './lifecycle.ts';
 
 declare global {
   interface Window {
@@ -64,7 +70,9 @@ export function mountStudio(root: HTMLElement): () => void {
     document.body.appendChild(printRoot);
   }
 
+  const lifecycle = createLifecycle();
   const disposeRuntime: () => void = mountStudioRuntime({
+    lifecycle,
     evalSafeFormula,
     compileGraphExpr,
     netParseEdges,
@@ -97,11 +105,22 @@ export function mountStudio(root: HTMLElement): () => void {
       resolveThemeRoleCss,
       resolveThemeRoleHex,
       computeSnapGuides,
+      computeSelectionBounds,
+      scalePartsProportionally,
+      expandSelectionWithGroups,
+      computeMarqueeHits,
+      clonePartsWithRemap,
       convertSlideElementsToVisualModel,
     },
   });
 
   return () => {
-    disposeRuntime();
+    try {
+      disposeRuntime();
+    } finally {
+      lifecycle.dispose();
+      window.__kdsStudioMounted = false;
+      delete root.dataset.kdsMounted;
+    }
   };
 }

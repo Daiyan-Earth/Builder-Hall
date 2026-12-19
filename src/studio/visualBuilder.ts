@@ -79,6 +79,7 @@ export interface VisualPart {
   hidden: boolean;
   shapeKind?: 'rect' | 'rounded' | 'circle' | 'pill' | 'diamond';
   orientation?: 'horizontal' | 'vertical';
+  groupId?: string;
   action?: VisualAction;
   actions?: VisualAction[];
 }
@@ -292,6 +293,126 @@ export function computeSnapGuides(
   };
 }
 
+export function computeSelectionBounds(parts: Array<Pick<VisualPart, 'x' | 'y' | 'w' | 'h'>>): SnapRect | null {
+  if (!parts || !parts.length) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of parts) {
+    const x = Number(p.x) || 0;
+    const y = Number(p.y) || 0;
+    const w = Math.max(0, Number(p.w) || 0);
+    const h = Math.max(0, Number(p.h) || 0);
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x + w > maxX) maxX = x + w;
+    if (y + h > maxY) maxY = y + h;
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { x: minX, y: minY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) };
+}
+
+export function scalePartsProportionally(
+  origins: Array<Pick<VisualPart, 'id' | 'x' | 'y' | 'w' | 'h' | 'fontSize'> & { type?: string }>,
+  fromBounds: SnapRect,
+  toBounds: SnapRect,
+): Array<{ id: string; x: number; y: number; w: number; h: number; fontSize: number }> {
+  const fw = Math.max(1, Number(fromBounds.w) || 1);
+  const fh = Math.max(1, Number(fromBounds.h) || 1);
+  const sx = Math.max(0.01, (Number(toBounds.w) || 1) / fw);
+  const sy = Math.max(0.01, (Number(toBounds.h) || 1) / fh);
+  const sf = Math.sqrt(sx * sy);
+  return origins.map(o => {
+    const minH = o.type === 'divider' ? 2 : 10;
+    const minW = o.type === 'divider' ? 2 : 10;
+    const nextX = Math.round(toBounds.x + (o.x - fromBounds.x) * sx);
+    const nextY = Math.round(toBounds.y + (o.y - fromBounds.y) * sy);
+    const nextW = Math.max(minW, Math.round(o.w * sx));
+    const nextH = Math.max(minH, Math.round(o.h * sy));
+    const baseFs = Number(o.fontSize) || 16;
+    const nextFs = Math.max(8, Math.min(96, Math.round(baseFs * sf * 10) / 10));
+    return { id: o.id, x: nextX, y: nextY, w: nextW, h: nextH, fontSize: nextFs };
+  });
+}
+
+export function expandSelectionWithGroups(
+  allParts: Array<Pick<VisualPart, 'id' | 'groupId'>>,
+  rawIds: Iterable<string>,
+): string[] {
+  const seed = new Set(rawIds);
+  if (!seed.size) return [];
+  const groups = new Set<string>();
+  for (const p of allParts) {
+    if (seed.has(p.id) && p.groupId) groups.add(p.groupId);
+  }
+  const out: string[] = [];
+  for (const p of allParts) {
+    if (seed.has(p.id) || (p.groupId && groups.has(p.groupId))) out.push(p.id);
+  }
+  return out;
+}
+
+export function computeMarqueeHits(
+  allParts: Array<Pick<VisualPart, 'id' | 'x' | 'y' | 'w' | 'h' | 'groupId'>>,
+  rect: SnapRect,
+  expandGroups = true,
+): string[] {
+  const x1 = Math.min(rect.x, rect.x + rect.w);
+  const y1 = Math.min(rect.y, rect.y + rect.h);
+  const x2 = Math.max(rect.x, rect.x + rect.w);
+  const y2 = Math.max(rect.y, rect.y + rect.h);
+  const hits: string[] = [];
+  for (const p of allParts) {
+    if (p.x < x2 && p.x + p.w > x1 && p.y < y2 && p.y + p.h > y1) {
+      hits.push(p.id);
+    }
+  }
+  return expandGroups ? expandSelectionWithGroups(allParts, hits) : hits;
+}
+
+export function clonePartsWithRemap(
+  parts: VisualPart[],
+  offsetX: number,
+  offsetY: number,
+  canvasW: number,
+  canvasH: number,
+  uidFn: (prefix?: string) => string,
+): VisualPart[] {
+  if (!parts || !parts.length) return [];
+  const bounds = computeSelectionBounds(parts);
+  let dx = offsetX;
+  let dy = offsetY;
+  if (bounds) {
+    dx = Math.max(-bounds.x, Math.min(canvasW - (bounds.x + bounds.w), dx));
+    dy = Math.max(-bounds.y, Math.min(canvasH - (bounds.y + bounds.h), dy));
+  }
+  const idMap = new Map<string, string>();
+  const groupMap = new Map<string, string>();
+  for (const p of parts) {
+    idMap.set(p.id, uidFn('part'));
+    if (p.groupId && !groupMap.has(p.groupId)) {
+      groupMap.set(p.groupId, uidFn('grp'));
+    }
+  }
+  return parts.map(p => {
+    const next: VisualPart = {
+      ...p,
+      id: idMap.get(p.id) || uidFn('part'),
+      x: Math.round(p.x + dx),
+      y: Math.round(p.y + dy),
+    };
+    if (p.groupId) next.groupId = groupMap.get(p.groupId);
+    if (Array.isArray(p.actions)) {
+      next.actions = p.actions.map(a => ({
+        ...a,
+        target: a.target && idMap.has(a.target) ? idMap.get(a.target)! : a.target,
+      }));
+    }
+    return next;
+  });
+}
+
 function matchRole(color: string | undefined, theme: Partial<ThemePalette>): ThemeRole {
   if (!color || color === 'transparent') return 'transparent';
   const up = String(color).toUpperCase();
@@ -496,27 +617,27 @@ export const STARTER_TEMPLATES: StarterTemplateMeta[] = [
         { name: 'goal', value: 5 },
       ],
       elements: [
-        makePart({ id: 'tpl-bg', type: 'card', x: 24, y: 24, w: 632, h: 312, bgRole: 'surface', borderRole: 'ink', borderWidth: 2, radius: 14, align: 'left', text: '' }),
-        makePart({ id: 'tpl-badge', type: 'badge', x: 56, y: 52, w: 120, h: 30, text: 'LIVE TRACKER', bgRole: 'ink', colorRole: 'surface', borderRole: 'ink', fontSize: 11, bold: true, radius: 99, borderWidth: 0 }),
-        makePart({ id: 'tpl-done', type: 'badge', x: 472, y: 52, w: 152, h: 30, text: 'GOAL REACHED', bgRole: 'accent', colorRole: 'on-accent', borderRole: 'accent', fontSize: 11, bold: true, radius: 99, borderWidth: 0, hidden: true }),
-        makePart({ id: 'tpl-title', type: 'text', x: 56, y: 96, w: 568, h: 52, text: 'Team Score: {{score}} / {{goal}}', fontSize: 34, bold: true, align: 'left', bgRole: 'transparent', borderWidth: 0 }),
-        makePart({ id: 'tpl-bar', type: 'progress', x: 56, y: 162, w: 568, h: 48, text: 'Progress to target', bind: 'score', min: 0, max: 5, value: 2, bgRole: 'surface-soft', colorRole: 'accent', borderRole: 'ink', borderWidth: 1.5, radius: 99, fontSize: 13, bold: true }),
+        makePart({ id: 'tpl-bg', groupId: 'grp-counter', type: 'card', x: 24, y: 24, w: 632, h: 312, bgRole: 'surface', borderRole: 'ink', borderWidth: 2, radius: 14, align: 'left', text: '' }),
+        makePart({ id: 'tpl-badge', groupId: 'grp-counter', type: 'badge', x: 56, y: 52, w: 120, h: 30, text: 'LIVE TRACKER', bgRole: 'ink', colorRole: 'surface', borderRole: 'ink', fontSize: 11, bold: true, radius: 99, borderWidth: 0 }),
+        makePart({ id: 'tpl-done', groupId: 'grp-counter', type: 'badge', x: 472, y: 52, w: 152, h: 30, text: 'GOAL REACHED', bgRole: 'accent', colorRole: 'on-accent', borderRole: 'accent', fontSize: 11, bold: true, radius: 99, borderWidth: 0, hidden: true }),
+        makePart({ id: 'tpl-title', groupId: 'grp-counter', type: 'text', x: 56, y: 96, w: 568, h: 52, text: 'Team Score: {{score}} / {{goal}}', fontSize: 34, bold: true, align: 'left', bgRole: 'transparent', borderWidth: 0 }),
+        makePart({ id: 'tpl-bar', groupId: 'grp-counter', type: 'progress', x: 56, y: 162, w: 568, h: 48, text: 'Progress to target', bind: 'score', min: 0, max: 5, value: 2, bgRole: 'surface-soft', colorRole: 'accent', borderRole: 'ink', borderWidth: 1.5, radius: 99, fontSize: 13, bold: true }),
         makePart({
-          id: 'tpl-inc', type: 'button', x: 56, y: 236, w: 190, h: 56, text: '+1 Point', bgRole: 'accent', colorRole: 'on-accent', borderRole: 'ink', borderWidth: 2, fontSize: 16, bold: true, radius: 10,
+          id: 'tpl-inc', groupId: 'grp-counter', type: 'button', x: 56, y: 236, w: 190, h: 56, text: '+1 Point', bgRole: 'accent', colorRole: 'on-accent', borderRole: 'ink', borderWidth: 2, fontSize: 16, bold: true, radius: 10,
           actions: [
             { type: 'increment', variable: 'score', amount: 1, condition: 'less', conditionVariable: 'score', conditionValue: '5' },
             { type: 'show', target: 'tpl-done', condition: 'equals', conditionVariable: 'score', conditionValue: '5' },
           ],
         }),
         makePart({
-          id: 'tpl-dec', type: 'button', x: 262, y: 236, w: 160, h: 56, text: '-1 Point', bgRole: 'surface-soft', colorRole: 'ink', borderRole: 'ink', borderWidth: 1.5, fontSize: 16, bold: true, radius: 10,
+          id: 'tpl-dec', groupId: 'grp-counter', type: 'button', x: 262, y: 236, w: 160, h: 56, text: '-1 Point', bgRole: 'surface-soft', colorRole: 'ink', borderRole: 'ink', borderWidth: 1.5, fontSize: 16, bold: true, radius: 10,
           actions: [
             { type: 'decrement', variable: 'score', amount: 1, condition: 'greater', conditionVariable: 'score', conditionValue: '0' },
             { type: 'hide', target: 'tpl-done', condition: 'less', conditionVariable: 'score', conditionValue: '5' },
           ],
         }),
         makePart({
-          id: 'tpl-reset', type: 'button', x: 438, y: 236, w: 186, h: 56, text: 'Reset', bgRole: 'surface', colorRole: 'ink', borderRole: 'ink', borderWidth: 1.5, fontSize: 15, bold: true, radius: 10,
+          id: 'tpl-reset', groupId: 'grp-counter', type: 'button', x: 438, y: 236, w: 186, h: 56, text: 'Reset', bgRole: 'surface', colorRole: 'ink', borderRole: 'ink', borderWidth: 1.5, fontSize: 15, bold: true, radius: 10,
           actions: [
             { type: 'set-variable', variable: 'score', value: 0, condition: 'always' },
             { type: 'hide', target: 'tpl-done', condition: 'always' },
@@ -537,13 +658,13 @@ export const STARTER_TEMPLATES: StarterTemplateMeta[] = [
       subtitle: '',
       variables: [{ name: 'open', value: false }],
       elements: [
-        makePart({ id: 'rv-bg', type: 'card', x: 24, y: 24, w: 632, h: 312, bgRole: 'surface', borderRole: 'ink', borderWidth: 2, radius: 14, text: '' }),
-        makePart({ id: 'rv-label', type: 'badge', x: 56, y: 50, w: 126, h: 28, text: 'QUICK CHECK', bgRole: 'surface-soft', colorRole: 'ink', borderRole: 'border', borderWidth: 1, fontSize: 11, bold: true, radius: 99 }),
-        makePart({ id: 'rv-q', type: 'text', x: 56, y: 92, w: 568, h: 56, text: 'Why do shorter feedback loops speed up learning?', fontSize: 24, bold: true, align: 'left', bgRole: 'transparent', borderWidth: 0 }),
-        makePart({ id: 'rv-div', type: 'divider', x: 56, y: 158, w: 568, h: 4, bgRole: 'border', borderWidth: 0, orientation: 'horizontal' }),
-        makePart({ id: 'rv-ans', type: 'card', x: 56, y: 178, w: 568, h: 80, text: 'Immediate correction prevents misconceptions from hardening and boosts retention.', bgRole: 'surface-soft', colorRole: 'ink', borderRole: 'accent', borderWidth: 1.5, radius: 10, fontSize: 15, bold: false, align: 'left', hidden: true }),
+        makePart({ id: 'rv-bg', groupId: 'grp-reveal', type: 'card', x: 24, y: 24, w: 632, h: 312, bgRole: 'surface', borderRole: 'ink', borderWidth: 2, radius: 14, text: '' }),
+        makePart({ id: 'rv-label', groupId: 'grp-reveal', type: 'badge', x: 56, y: 50, w: 126, h: 28, text: 'QUICK CHECK', bgRole: 'surface-soft', colorRole: 'ink', borderRole: 'border', borderWidth: 1, fontSize: 11, bold: true, radius: 99 }),
+        makePart({ id: 'rv-q', groupId: 'grp-reveal', type: 'text', x: 56, y: 92, w: 568, h: 56, text: 'Why do shorter feedback loops speed up learning?', fontSize: 24, bold: true, align: 'left', bgRole: 'transparent', borderWidth: 0 }),
+        makePart({ id: 'rv-div', groupId: 'grp-reveal', type: 'divider', x: 56, y: 158, w: 568, h: 4, bgRole: 'border', borderWidth: 0, orientation: 'horizontal' }),
+        makePart({ id: 'rv-ans', groupId: 'grp-reveal', type: 'card', x: 56, y: 178, w: 568, h: 80, text: 'Immediate correction prevents misconceptions from hardening and boosts retention.', bgRole: 'surface-soft', colorRole: 'ink', borderRole: 'accent', borderWidth: 1.5, radius: 10, fontSize: 15, bold: false, align: 'left', hidden: true }),
         makePart({
-          id: 'rv-btn', type: 'button', x: 56, y: 274, w: 220, h: 44, text: 'Reveal / Hide Answer', bgRole: 'accent', colorRole: 'on-accent', borderRole: 'ink', borderWidth: 2, fontSize: 14, bold: true, radius: 8,
+          id: 'rv-btn', groupId: 'grp-reveal', type: 'button', x: 56, y: 274, w: 220, h: 44, text: 'Reveal / Hide Answer', bgRole: 'accent', colorRole: 'on-accent', borderRole: 'ink', borderWidth: 2, fontSize: 14, bold: true, radius: 8,
           actions: [
             { type: 'toggle', target: 'rv-ans', condition: 'always' },
             { type: 'toggle-variable', variable: 'open', condition: 'always' },
@@ -567,26 +688,26 @@ export const STARTER_TEMPLATES: StarterTemplateMeta[] = [
         { name: 'votesB', value: 2 },
       ],
       elements: [
-        makePart({ id: 'pl-bg', type: 'card', x: 24, y: 24, w: 672, h: 332, bgRole: 'surface', borderRole: 'ink', borderWidth: 2, radius: 14, text: '' }),
-        makePart({ id: 'pl-q', type: 'text', x: 56, y: 50, w: 608, h: 50, text: 'Which rollout strategy should we run first?', fontSize: 26, bold: true, align: 'left', bgRole: 'transparent', borderWidth: 0 }),
-        makePart({ id: 'pl-barA', type: 'progress', x: 56, y: 122, w: 410, h: 54, text: 'Option A: Phased Beta ({{votesA}} votes)', bind: 'votesA', min: 0, max: 12, value: 3, bgRole: 'surface-soft', colorRole: 'accent', borderRole: 'ink', borderWidth: 1.5, radius: 99, fontSize: 14, bold: true }),
+        makePart({ id: 'pl-bg', groupId: 'grp-poll', type: 'card', x: 24, y: 24, w: 672, h: 332, bgRole: 'surface', borderRole: 'ink', borderWidth: 2, radius: 14, text: '' }),
+        makePart({ id: 'pl-q', groupId: 'grp-poll', type: 'text', x: 56, y: 50, w: 608, h: 50, text: 'Which rollout strategy should we run first?', fontSize: 26, bold: true, align: 'left', bgRole: 'transparent', borderWidth: 0 }),
+        makePart({ id: 'pl-barA', groupId: 'grp-poll', type: 'progress', x: 56, y: 122, w: 410, h: 54, text: 'Option A: Phased Beta ({{votesA}} votes)', bind: 'votesA', min: 0, max: 12, value: 3, bgRole: 'surface-soft', colorRole: 'accent', borderRole: 'ink', borderWidth: 1.5, radius: 99, fontSize: 14, bold: true }),
         makePart({
-          id: 'pl-btnA', type: 'button', x: 484, y: 122, w: 180, h: 54, text: 'Vote A', bgRole: 'accent', colorRole: 'on-accent', borderRole: 'ink', borderWidth: 2, fontSize: 15, bold: true, radius: 10,
+          id: 'pl-btnA', groupId: 'grp-poll', type: 'button', x: 484, y: 122, w: 180, h: 54, text: 'Vote A', bgRole: 'accent', colorRole: 'on-accent', borderRole: 'ink', borderWidth: 2, fontSize: 15, bold: true, radius: 10,
           actions: [
             { type: 'increment', variable: 'votesA', amount: 1, condition: 'always' },
             { type: 'message', value: 'Recorded vote for Option A!', condition: 'always' },
           ],
         }),
-        makePart({ id: 'pl-barB', type: 'progress', x: 56, y: 198, w: 410, h: 54, text: 'Option B: Full Launch ({{votesB}} votes)', bind: 'votesB', min: 0, max: 12, value: 2, bgRole: 'surface-soft', colorRole: 'ink', borderRole: 'ink', borderWidth: 1.5, radius: 99, fontSize: 14, bold: true }),
+        makePart({ id: 'pl-barB', groupId: 'grp-poll', type: 'progress', x: 56, y: 198, w: 410, h: 54, text: 'Option B: Full Launch ({{votesB}} votes)', bind: 'votesB', min: 0, max: 12, value: 2, bgRole: 'surface-soft', colorRole: 'ink', borderRole: 'ink', borderWidth: 1.5, radius: 99, fontSize: 14, bold: true }),
         makePart({
-          id: 'pl-btnB', type: 'button', x: 484, y: 198, w: 180, h: 54, text: 'Vote B', bgRole: 'ink', colorRole: 'surface', borderRole: 'ink', borderWidth: 2, fontSize: 15, bold: true, radius: 10,
+          id: 'pl-btnB', groupId: 'grp-poll', type: 'button', x: 484, y: 198, w: 180, h: 54, text: 'Vote B', bgRole: 'ink', colorRole: 'surface', borderRole: 'ink', borderWidth: 2, fontSize: 15, bold: true, radius: 10,
           actions: [
             { type: 'increment', variable: 'votesB', amount: 1, condition: 'always' },
             { type: 'message', value: 'Recorded vote for Option B!', condition: 'always' },
           ],
         }),
         makePart({
-          id: 'pl-rst', type: 'button', x: 56, y: 280, w: 156, h: 42, text: 'Reset Votes', bgRole: 'surface', colorRole: 'ink', borderRole: 'ink', borderWidth: 1.5, fontSize: 13, bold: true, radius: 8,
+          id: 'pl-rst', groupId: 'grp-poll', type: 'button', x: 56, y: 280, w: 156, h: 42, text: 'Reset Votes', bgRole: 'surface', colorRole: 'ink', borderRole: 'ink', borderWidth: 1.5, fontSize: 13, bold: true, radius: 8,
           actions: [
             { type: 'set-variable', variable: 'votesA', value: 0, condition: 'always' },
             { type: 'set-variable', variable: 'votesB', value: 0, condition: 'always' },
@@ -611,12 +732,12 @@ export const STARTER_TEMPLATES: StarterTemplateMeta[] = [
         { name: 'onTrack', value: true },
       ],
       elements: [
-        makePart({ id: 'st-bg', type: 'card', x: 24, y: 24, w: 592, h: 312, bgRole: 'surface', borderRole: 'ink', borderWidth: 2, radius: 14, text: '' }),
-        makePart({ id: 'st-tag', type: 'badge', x: 54, y: 50, w: 134, h: 28, text: 'KEY MILESTONE', bgRole: 'surface-soft', colorRole: 'ink', borderRole: 'border', borderWidth: 1, fontSize: 11, bold: true, radius: 99 }),
-        makePart({ id: 'st-tog', type: 'toggle', x: 420, y: 44, w: 166, h: 40, text: 'On Track', bind: 'onTrack', value: true, bgRole: 'surface-soft', colorRole: 'accent', borderRole: 'border', borderWidth: 1, fontSize: 13, bold: true, radius: 99 }),
-        makePart({ id: 'st-kpi', type: 'text', x: 54, y: 92, w: 532, h: 66, text: '{{pct}}% Complete', fontSize: 44, bold: true, align: 'left', bgRole: 'transparent', borderWidth: 0 }),
-        makePart({ id: 'st-bar', type: 'progress', x: 54, y: 170, w: 532, h: 46, text: 'Delivery readiness', bind: 'pct', min: 0, max: 100, value: 65, bgRole: 'surface-soft', colorRole: 'accent', borderRole: 'ink', borderWidth: 1.5, radius: 99, fontSize: 13, bold: true }),
-        makePart({ id: 'st-sl', type: 'slider', x: 54, y: 234, w: 532, h: 68, text: 'Adjust completion %', bind: 'pct', min: 0, max: 100, value: 65, bgRole: 'surface-soft', colorRole: 'accent', borderRole: 'border', borderWidth: 1.5, radius: 10, fontSize: 13, bold: true }),
+        makePart({ id: 'st-bg', groupId: 'grp-stat', type: 'card', x: 24, y: 24, w: 592, h: 312, bgRole: 'surface', borderRole: 'ink', borderWidth: 2, radius: 14, text: '' }),
+        makePart({ id: 'st-tag', groupId: 'grp-stat', type: 'badge', x: 54, y: 50, w: 134, h: 28, text: 'KEY MILESTONE', bgRole: 'surface-soft', colorRole: 'ink', borderRole: 'border', borderWidth: 1, fontSize: 11, bold: true, radius: 99 }),
+        makePart({ id: 'st-tog', groupId: 'grp-stat', type: 'toggle', x: 420, y: 44, w: 166, h: 40, text: 'On Track', bind: 'onTrack', value: true, bgRole: 'surface-soft', colorRole: 'accent', borderRole: 'border', borderWidth: 1, fontSize: 13, bold: true, radius: 99 }),
+        makePart({ id: 'st-kpi', groupId: 'grp-stat', type: 'text', x: 54, y: 92, w: 532, h: 66, text: '{{pct}}% Complete', fontSize: 44, bold: true, align: 'left', bgRole: 'transparent', borderWidth: 0 }),
+        makePart({ id: 'st-bar', groupId: 'grp-stat', type: 'progress', x: 54, y: 170, w: 532, h: 46, text: 'Delivery readiness', bind: 'pct', min: 0, max: 100, value: 65, bgRole: 'surface-soft', colorRole: 'accent', borderRole: 'ink', borderWidth: 1.5, radius: 99, fontSize: 13, bold: true }),
+        makePart({ id: 'st-sl', groupId: 'grp-stat', type: 'slider', x: 54, y: 234, w: 532, h: 68, text: 'Adjust completion %', bind: 'pct', min: 0, max: 100, value: 65, bgRole: 'surface-soft', colorRole: 'accent', borderRole: 'border', borderWidth: 1.5, radius: 10, fontSize: 13, bold: true }),
       ],
     },
   },

@@ -2,10 +2,21 @@
 // @ts-nocheck
 export function mountStudioRuntime(deps) {
   'use strict';
+  const __lc = deps.lifecycle || {
+    on(target, type, fn, opts) { if (target?.addEventListener) target.addEventListener(type, fn, opts); return () => {}; },
+    setInterval: (fn, ms) => window.setInterval(fn, ms),
+    clearInterval: (id) => window.clearInterval(id),
+    setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimeout: (id) => window.clearTimeout(id),
+    raf: (fn) => requestAnimationFrame(fn),
+    cancelRaf: (id) => cancelAnimationFrame(id),
+    observe: (obs) => obs,
+    add: () => () => {},
+    dispose: () => {},
+  };
   const __intervals = [];
-  const __origSetInterval = window.setInterval.bind(window);
-  const __trackedSetInterval = (...args) => {
-    const id = __origSetInterval(...args);
+  const __trackedSetInterval = (fn, ms, ...rest) => {
+    const id = __lc.setInterval(() => fn(...rest), ms);
     __intervals.push(id);
     return id;
   };
@@ -67,79 +78,8 @@ export function mountStudioRuntime(deps) {
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
 
-      function __unused_sanitizeSafeHref(raw) {
-        const s = String(raw ?? '').trim();
-        if (!s) return '';
-        const candidate = (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s) && /^[\w.-]+\.[a-zA-Z]{2,}/.test(s)) ? `https://${s}` : s;
-        try {
-          const u = new URL(candidate);
-          if (u.protocol === 'https:' || u.protocol === 'http:' || u.protocol === 'mailto:') return u.href;
-        } catch (_) {}
-        return '';
-      }
-      function __unused_sanitizeSafeColor(raw) {
-        const s = String(raw ?? '').trim();
-        if (/^#[0-9a-fA-F]{3,8}$/.test(s)) return s;
-        if (/^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/i.test(s)) return s;
-        if (/^rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(?:0|1|0?\.\d+|1\.0+)\s*\)$/i.test(s)) return s;
-        if (/^[a-z]{3,20}$/i.test(s) && typeof CSS !== 'undefined' && CSS.supports && CSS.supports('color', s)) return s;
-        return '';
-      }
-      function __unused_sanitizeSafeFontSize(raw) {
-        const m = String(raw ?? '').trim().match(/^(\d{1,3}(?:\.\d+)?)px$/i);
-        if (!m) return '';
-        return `${clamp(Number(m[1]), 8, 160)}px`;
-      }
 
       // Inert DOMParser allowlist sanitizer for rich-text slides (prevents XSS)
-      function __unused_sanitizeRichHtml(html) {
-        const doc = new DOMParser().parseFromString(String(html ?? ''), 'text/html');
-        const PASS_INLINE = { B: 'b', STRONG: 'strong', I: 'i', EM: 'em', U: 'u', MARK: 'mark', SUB: 'sub', SUP: 'sup' };
-        const BLOCKS = new Set(['UL', 'OL', 'LI', 'DIV', 'P']);
-        const walk = (node) => {
-          if (node.nodeType === 3) {
-            return node.nodeValue.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-          }
-          if (node.nodeType !== 1) return '';
-          const tag = node.tagName.toUpperCase();
-          if (tag === 'BR') return '<br>';
-          let inner = '';
-          node.childNodes.forEach(ch => { inner += walk(ch); });
-          if (PASS_INLINE[tag]) {
-            const t = PASS_INLINE[tag];
-            return `<${t}>${inner}</${t}>`;
-          }
-          if (BLOCKS.has(tag)) {
-            const t = tag.toLowerCase();
-            return `<${t}>${inner}</${t}>`;
-          }
-          if (tag === 'A') {
-            const href = sanitizeSafeHref(node.getAttribute('href'));
-            if (!href) return inner;
-            const escHref = href.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-            return `<a href="${escHref}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
-          }
-          if (tag === 'SPAN') {
-            const st = node.style;
-            let out = inner;
-            const safeCss = [];
-            const col = sanitizeSafeColor(st?.color);
-            const fs = sanitizeSafeFontSize(st?.fontSize);
-            if (col) safeCss.push(`color:${col}`);
-            if (fs) safeCss.push(`font-size:${fs}`);
-            if (safeCss.length) out = `<span style="${safeCss.join(';')}">${out}</span>`;
-            if (st?.backgroundColor && st.backgroundColor !== 'transparent') out = `<mark>${out}</mark>`;
-            if (st?.textDecorationLine?.includes('underline') || st?.textDecoration?.includes('underline')) out = `<u>${out}</u>`;
-            if (st?.fontStyle === 'italic') out = `<i>${out}</i>`;
-            if (st?.fontWeight === 'bold' || Number(st?.fontWeight) >= 700) out = `<b>${out}</b>`;
-            return out;
-          }
-          return inner;
-        };
-        let res = '';
-        doc.body.childNodes.forEach(ch => { res += walk(ch); });
-        return res;
-      }
 
       const HAS_RICH_TAG_RE = /<(b|strong|i|em|u|mark|ul|ol|li|sub|sup|a|span)\b/i;
 
@@ -520,6 +460,10 @@ export function mountStudioRuntime(deps) {
         </svg>`
       );
 
+      // Allow only the two built-in starter diagrams alongside raster safeImgSrc validation.
+      const safeImgSrcOrStarter = (raw) =>
+        raw === STARTER_DIAGRAM_SVG || raw === STARTER_MEDIA_SVG ? raw : safeImgSrc(raw);
+
       function createQuizPollDefaults() { return {
               mode: 'quiz',
               question: 'Which strategy makes a presentation most memorable to an audience?',
@@ -661,14 +605,14 @@ function createChartBlockDefaults() { return {
 
 function createDataGraphDefaults() { return {
               title: 'My Data Graph', xLabel: 'x', yLabel: 'y', plot: 'both',
-              series: [{ name: 'Series 1', color: '#FF5500', points: [{ x: '', y: '' }] }]
+              series: [{ name: 'Series 1', color: '', colorMode: 'auto', points: [{ x: '', y: '' }] }]
             }; }
 
 function createGraphPlotDefaults() { return {
               title: 'Function Explorer',
               curves: [
-                { expr: 'a*sin(b*x)', color: '#FF5500' },
-                { expr: 'x/3', color: '#121212' }
+                { expr: 'a*sin(b*x)', color: '', colorMode: 'auto' },
+                { expr: 'x/3', color: '', colorMode: 'auto' }
               ],
               params: [
                 { name: 'a', value: 2, min: -5, max: 5, step: 0.1, bind: '' },
@@ -952,7 +896,7 @@ function renderQuizPollComponent(el, container, context = {}) {
           const activeIdx = clamp(rt.activePin ?? 0, -1, pins.length - 1);
           const activePin = activeIdx >= 0 ? pins[activeIdx] : null;
           const visited = new Set(rt.visited || []);
-          const imgUrl = safeImgSrc(d.imageUrl);
+          const imgUrl = safeImgSrcOrStarter(d.imageUrl);
 
           container.innerHTML = `
             <div class="w-full h-full flex flex-col justify-between gap-2">
@@ -1340,11 +1284,6 @@ function renderQuizPollComponent(el, container, context = {}) {
       }
 
       // A sandboxed frame that has BOTH allow-scripts and allow-same-origin AND shares our origin can remove its own sandbox.
-      function __unused_embedSandbox(src) {
-        let sameOrigin = true;
-        try { sameOrigin = new URL(src, location.href).origin === location.origin; } catch (_) {}
-        return 'allow-scripts ' + (sameOrigin ? '' : 'allow-same-origin ') + 'allow-presentation allow-popups allow-popups-to-escape-sandbox';
-      }
 
       function renderMediaBlockComponent(el, container, context = {}) {
         const d = el.data || {};
@@ -1353,7 +1292,7 @@ function renderQuizPollComponent(el, container, context = {}) {
         {
           const isEmbed = d.mediaType === 'embed';
           const libraryAsset = d.libraryAssetId ? (deck.mediaLibrary || []).find(asset => asset.id === d.libraryAssetId) : null;
-          const imgSrc = safeImgSrc(d.src || libraryAsset?.src);
+          const imgSrc = safeImgSrcOrStarter(d.src || libraryAsset?.src);
           const embedSrc = isEmbed ? toEmbedUrl(d.embedUrl) : '';
           const interactiveIframe = !isEditMode || testingId === el.id;
 
@@ -1386,8 +1325,8 @@ function renderQuizPollComponent(el, container, context = {}) {
           const isImg = d.mode === 'image';
           const lBody = d.leftBody ?? d.leftCode ?? '';
           const rBody = d.rightBody ?? d.rightCode ?? '';
-          const lImg = safeImgSrc(d.leftImage);
-          const rImg = safeImgSrc(d.rightImage);
+          const lImg = safeImgSrcOrStarter(d.leftImage);
+          const rImg = safeImgSrcOrStarter(d.rightImage);
           container.innerHTML = `
             <div class="w-full h-full flex flex-col gap-2">
               <div class="flex items-center justify-between gap-2 font-mono-code text-[11px]">
@@ -1503,13 +1442,17 @@ function renderQuizPollComponent(el, container, context = {}) {
         container.innerHTML = '';
         {
           const rawItems = d.items || [];
-          const items = rawItems.map(it => {
+          const items = rawItems.map((it, i) => {
             const resolved = parseFloat(displayText(it.value ?? 0));
             return {
               label: it.label || '',
               val: Number.isFinite(resolved) ? resolved : 0,
               pval: Number.isFinite(resolved) ? Math.max(0, resolved) : 0,
-              note: it.note || ''
+              note: it.note || '',
+              color: it.color || '',
+              colorMode: it.colorMode || '',
+              resolvedColor: resolveVizColor(it.color, it.colorMode, i),
+              hasCustomColor: normalizeVizColorMode(it.color, it.colorMode) !== 'auto'
             };
           });
           const mode = rt.chartType || d.chartType || 'bar';
@@ -1520,6 +1463,11 @@ function renderQuizPollComponent(el, container, context = {}) {
           const sumVal = items.reduce((s, i) => s + i.pval, 0) || 1;
           const unit = d.unit ?? '';
           const showVals = d.showValues !== false;
+          const seriesMode = normalizeVizColorMode(d.seriesColor, d.seriesColorMode);
+          const highlightMode = normalizeVizColorMode(d.highlightColor, d.highlightColorMode);
+          const seriesBaseCol = seriesMode !== 'auto' ? resolveVizColor(d.seriesColor, seriesMode, 1) : 'var(--ink-black)';
+          const highlightCol = highlightMode !== 'auto' ? resolveVizColor(d.highlightColor, highlightMode, 0) : 'var(--viz-series-1)';
+          const useItemCols = !!d.useItemColors;
           const W = 560, H = 220;
 
           let svgMarkup = '';
@@ -1540,11 +1488,12 @@ function renderQuizPollComponent(el, container, context = {}) {
               const bx = padL + i * slot + (slot - barW) / 2;
               const by = it.val >= 0 ? zeroY - bh : zeroY;
               const isAct = i === activeIdx;
+              const fillCol = (it.hasCustomColor || useItemCols) ? it.resolvedColor : (isAct ? highlightCol : seriesBaseCol);
               return `
                 <g class="w-ch-pt cursor-pointer" data-cidx="${i}">
                   <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="6"
-                    fill="${isAct ? 'var(--accent-orange)' : 'var(--ink-black)'}" stroke="var(--ink-black)" stroke-width="1.5" opacity="${isAct ? 1 : 0.85}"/>
-                  ${showVals ? `<text x="${(bx + barW / 2).toFixed(1)}" y="${(it.val >= 0 ? by - 7 : by + bh + 14).toFixed(1)}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="${isAct ? 'var(--accent-orange)' : 'var(--ink-black)'}">${escHtml(it.val + unit)}</text>` : ''}
+                    fill="${fillCol}" stroke="var(--ink-black)" stroke-width="${isAct ? 2.2 : 1.5}" opacity="${isAct ? 1 : 0.85}"/>
+                  ${showVals ? `<text x="${(bx + barW / 2).toFixed(1)}" y="${(it.val >= 0 ? by - 7 : by + bh + 14).toFixed(1)}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="${isAct ? highlightCol : 'var(--ink-black)'}">${escHtml(it.val + unit)}</text>` : ''}
                   <text x="${(bx + barW / 2).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="var(--ink-black)">${escHtml(it.label.slice(0, 14))}</text>
                 </g>`;
             }).join('');
@@ -1560,13 +1509,14 @@ function renderQuizPollComponent(el, container, context = {}) {
               const by = padT + i * slot + (slot - barH) / 2;
               const bx = it.val >= 0 ? zeroX : zeroX - bw;
               const isAct = i === activeIdx;
+              const fillCol = (it.hasCustomColor || useItemCols) ? it.resolvedColor : (isAct ? highlightCol : seriesBaseCol);
               return `
                 <g class="w-ch-pt cursor-pointer" data-cidx="${i}">
                   <rect x="${padL - 100}" y="${(padT + i * slot).toFixed(1)}" width="${W - padL + 100 - 4}" height="${slot.toFixed(1)}" fill="transparent"/>
                   <text x="${padL - 8}" y="${(by + barH / 2 + 4).toFixed(1)}" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="var(--ink-black)">${escHtml(it.label.slice(0, 12))}</text>
                   <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${barH.toFixed(1)}" rx="5"
-                    fill="${isAct ? 'var(--accent-orange)' : 'var(--ink-black)'}" stroke="var(--ink-black)" stroke-width="1.5" opacity="${isAct ? 1 : 0.85}"/>
-                  ${showVals ? `<text x="${(it.val >= 0 ? bx + bw + 7 : bx - 7).toFixed(1)}" y="${(by + barH / 2 + 4).toFixed(1)}" text-anchor="${it.val >= 0 ? 'start' : 'end'}" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="${isAct ? 'var(--accent-orange)' : 'var(--ink-black)'}">${escHtml(it.val + unit)}</text>` : ''}
+                    fill="${fillCol}" stroke="var(--ink-black)" stroke-width="${isAct ? 2.2 : 1.5}" opacity="${isAct ? 1 : 0.85}"/>
+                  ${showVals ? `<text x="${(it.val >= 0 ? bx + bw + 7 : bx - 7).toFixed(1)}" y="${(by + barH / 2 + 4).toFixed(1)}" text-anchor="${it.val >= 0 ? 'start' : 'end'}" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="${isAct ? highlightCol : 'var(--ink-black)'}">${escHtml(it.val + unit)}</text>` : ''}
                 </g>`;
             }).join('');
             svgMarkup = `<line x1="${zeroX.toFixed(1)}" y1="${padT - 4}" x2="${zeroX.toFixed(1)}" y2="${H - padB + 4}" stroke="var(--ink-black)" stroke-width="2"/>${rows}`;
@@ -1586,24 +1536,25 @@ function renderQuizPollComponent(el, container, context = {}) {
             }).join('');
             const nodes = pts.map(p => {
               const isAct = p.i === activeIdx;
+              const dotCol = (p.hasCustomColor || useItemCols) ? p.resolvedColor : (isAct ? highlightCol : 'var(--bg-cream)');
               return `
                 <g class="w-ch-pt cursor-pointer" data-cidx="${p.i}">
                   <circle cx="${p.px.toFixed(1)}" cy="${p.py.toFixed(1)}" r="16" fill="transparent"/>
-                  ${isAct ? `<circle cx="${p.px.toFixed(1)}" cy="${p.py.toFixed(1)}" r="11" fill="var(--accent-orange)" fill-opacity="0.25"/>` : ''}
-                  <circle cx="${p.px.toFixed(1)}" cy="${p.py.toFixed(1)}" r="${isAct ? 7 : 5.5}" fill="${isAct ? 'var(--accent-orange)' : 'var(--bg-cream)'}" stroke="var(--ink-black)" stroke-width="2.5"/>
-                  ${showVals ? `<text x="${p.px.toFixed(1)}" y="${(p.py - 12).toFixed(1)}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="${isAct ? 'var(--accent-orange)' : 'var(--ink-black)'}">${escHtml(p.val + unit)}</text>` : ''}
+                  ${isAct ? `<circle cx="${p.px.toFixed(1)}" cy="${p.py.toFixed(1)}" r="11" fill="${highlightCol}" fill-opacity="0.25"/>` : ''}
+                  <circle cx="${p.px.toFixed(1)}" cy="${p.py.toFixed(1)}" r="${isAct ? 7 : 5.5}" fill="${dotCol}" stroke="var(--ink-black)" stroke-width="2.5"/>
+                  ${showVals ? `<text x="${p.px.toFixed(1)}" y="${(p.py - 12).toFixed(1)}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="${isAct ? highlightCol : 'var(--ink-black)'}">${escHtml(p.val + unit)}</text>` : ''}
                   <text x="${p.px.toFixed(1)}" y="${H - 10}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="var(--ink-black)">${escHtml(p.label.slice(0, 14))}</text>
                 </g>`;
             }).join('');
-            svgMarkup = `${grid}<polygon points="${areaPts}" fill="var(--accent-orange)" fill-opacity="${mode === 'area' ? 0.4 : 0.14}"/><polyline points="${polyPts}" fill="none" stroke="var(--ink-black)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>${nodes}`;
+            svgMarkup = `${grid}<polygon points="${areaPts}" fill="${highlightCol}" fill-opacity="${mode === 'area' ? 0.36 : 0.14}"/><polyline points="${polyPts}" fill="none" stroke="${seriesBaseCol}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>${nodes}`;
           } else {
             const isPie = mode === 'pie';
             const cx = 148, cy = 110, r = isPie ? 37 : 74, sw = isPie ? 74 : 32, circ = 2 * Math.PI * r;
-            const palette = ['var(--accent-orange)', 'var(--ink-black)', '#2563EB', '#16A34A', '#B45309', '#7C3AED'];
             let offset = 0;
             const slices = items.map((it, i) => {
               const len = (it.pval / sumVal) * circ;
-              const seg = `<circle class="w-ch-pt cursor-pointer" data-cidx="${i}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${i === activeIdx ? 'var(--accent-orange)' : palette[i % palette.length]}" stroke-width="${i === activeIdx && !isPie ? sw + 6 : sw}" stroke-dasharray="${Math.max(1, len - 2).toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})" opacity="${i === activeIdx ? 1 : 0.78}"/>`;
+              const sliceCol = it.hasCustomColor ? it.resolvedColor : (i === activeIdx ? highlightCol : it.resolvedColor);
+              const seg = `<circle class="w-ch-pt cursor-pointer" data-cidx="${i}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${sliceCol}" stroke-width="${i === activeIdx && !isPie ? sw + 6 : sw}" stroke-dasharray="${Math.max(1, len - 2).toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})" opacity="${i === activeIdx ? 1 : 0.82}"/>`;
               offset += len;
               return seg;
             }).join('');
@@ -1613,12 +1564,13 @@ function renderQuizPollComponent(el, container, context = {}) {
               const ly = 12 + i * 26;
               const isAct = i === activeIdx;
               const pct = Math.round((it.pval / sumVal) * 100);
+              const dotCol = it.hasCustomColor ? it.resolvedColor : (isAct ? highlightCol : it.resolvedColor);
               return `
                 <g class="w-ch-pt cursor-pointer" data-cidx="${i}">
                   <rect x="278" y="${ly}" width="262" height="24" rx="5" fill="${isAct ? 'var(--ink-black)' : 'var(--surface-soft)'}" stroke="var(--ink-black)" stroke-width="1"/>
-                  <circle cx="293" cy="${ly + 12}" r="5" fill="${isAct ? 'var(--accent-orange)' : palette[i % palette.length]}"/>
+                  <circle cx="293" cy="${ly + 12}" r="5" fill="${dotCol}"/>
                   <text x="306" y="${ly + 16}" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="${isAct ? 'var(--bg-cream)' : 'var(--ink-black)'}">${escHtml(it.label.slice(0, 18))}</text>
-                  <text x="530" y="${ly + 16}" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="${isAct ? 'var(--accent-orange)' : 'var(--ink-muted)'}">${escHtml(it.val + unit)} (${pct}%)</text>
+                  <text x="530" y="${ly + 16}" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="${isAct ? highlightCol : 'var(--ink-muted)'}">${escHtml(it.val + unit)} (${pct}%)</text>
                 </g>`;
             }).join('');
             svgMarkup = `
@@ -1680,8 +1632,8 @@ function renderQuizPollComponent(el, container, context = {}) {
         {
           const fmt = n => Math.abs(n) >= 1e6 ? +(n / 1e6).toFixed(2) + 'M' : String(+n.toPrecision(7));
           const ok = v => String(v ?? '').trim() !== '' && Number.isFinite(Number(v));
-          const series = (d.series || []).map(se => ({
-            name: se.name || '', color: /^#[0-9a-f]{6}$/i.test(se.color) ? se.color : '#FF5500',
+          const series = (d.series || []).map((se, i) => ({
+            name: se.name || '', color: resolveVizColor(se.color, se.colorMode, i),
             pts: (se.points || []).filter(q => ok(q.x) && ok(q.y)).map(q => ({ x: Number(q.x), y: Number(q.y) })).sort((a, b) => a.x - b.x)
           }));
           const all = series.flatMap(se => se.pts);
@@ -1735,7 +1687,6 @@ function renderQuizPollComponent(el, container, context = {}) {
           const live = !isEditMode || testingId === el.id;   // true while presenting OR while the block is in TRY mode
           const curves = (d.curves || []).slice(0, 4);
           const params = (d.params || []).filter(p => p && p.name).slice(0, 6);
-          const palette = ['#FF5500', '#121212', '#2563EB', '#16A34A'];
           const uid = String(el.id).replace(/[^\w-]/g, '');
           const initialView = () => {
             let xMin = Number(d.xMin), xMax = Number(d.xMax), yMin = Number(d.yMin), yMax = Number(d.yMax);
@@ -1798,7 +1749,7 @@ function renderQuizPollComponent(el, container, context = {}) {
           const compiled = curves.map((c, i) => {
             const r = compileGraphExpr(c.expr);
             const unknown = r.fn ? r.ids.filter(id => !(id === 'x' || Object.prototype.hasOwnProperty.call(scope, id) || Object.prototype.hasOwnProperty.call(GRAPH_CONSTS, id.toLowerCase()))) : [];
-            const color = /^#[0-9a-fA-F]{3,8}$/.test(String(c.color || '')) ? c.color : palette[i % palette.length];
+            const color = resolveVizColor(c.color, c.colorMode, i);
             return { r, color, expr: String(c.expr || ''), unknown };
           });
           legend.innerHTML = compiled.map(c => `<span class="inline-flex items-center gap-1" style="margin-right:12px"><span style="display:inline-block;width:10px;height:10px;border-radius:99px;background:${c.color};border:1.5px solid var(--ink-black)"></span>${escHtml(c.expr || '(empty)')}${!c.r.fn ? ` <span style="color:var(--danger-ink,#D92626)">&#9888; ${escHtml(c.r.err)}</span>` : (c.unknown.length ? ` <span style="color:var(--danger-ink,#D92626)">&#9888; unknown: ${escHtml(c.unknown.join(', '))}</span>` : '')}</span>`).join('') || '<span class="text-muted">Add a curve in CONTENT</span>';
@@ -1897,7 +1848,7 @@ function renderQuizPollComponent(el, container, context = {}) {
               dedup.slice(0, 24).forEach(p => {
                 if (!Number.isFinite(p.y)) return;
                 const px = sx(p.x), py = sy(p.y);
-                out += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${p.kind === 'cross' ? 5.5 : 4.5}" fill="${p.kind === 'cross' ? 'var(--accent-orange)' : 'var(--bg-cream)'}" stroke="var(--ink-black)" stroke-width="2"/>`;
+                out += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${p.kind === 'cross' ? 5.5 : 4.5}" fill="${p.kind === 'cross' ? 'var(--viz-series-1)' : 'var(--bg-cream)'}" stroke="var(--ink-black)" stroke-width="2"/>`;
                 if (dedup.length <= 6) out += `<text x="${(px + 8).toFixed(1)}" y="${(py - 8).toFixed(1)}" font-family="${mono}" font-size="10" font-weight="700" fill="var(--ink-black)" stroke="var(--bg-cream)" stroke-width="3" paint-order="stroke">(${graphFmt(p.x)}, ${graphFmt(p.y)})</text>`;
               });
             }
@@ -2107,7 +2058,8 @@ function renderQuizPollComponent(el, container, context = {}) {
             } else if (rt.pathB === null || rt.pathB === undefined) {
               info.innerHTML = `<span class="text-orange">Start: ${escHtml(model.nodes[rt.pathA].label)}</span> <span class="text-cream/70">&mdash; now click the destination.</span>`;
             } else if (rt.path) {
-              info.innerHTML = `<div class="text-orange">${rt.path.path.map(i => escHtml(model.nodes[i].label)).join(' &rarr; ')}</div><div class="text-cream/90 mt-0.5">Total cost ${graphFmt(rt.path.cost)} &middot; ${rt.path.path.length - 1} hop${rt.path.path.length === 2 ? '' : 's'}</div>`;
+              const negWarn = rt.path.hasNegativeWeights ? ' <span style="color:#FBBF24">&middot; Negative edge weights treated as 0</span>' : '';
+              info.innerHTML = `<div class="text-orange">${rt.path.path.map(i => escHtml(model.nodes[i].label)).join(' &rarr; ')}</div><div class="text-cream/90 mt-0.5">Total cost ${graphFmt(rt.path.cost)} &middot; ${rt.path.path.length - 1} hop${rt.path.path.length === 2 ? '' : 's'}${negWarn}</div>`;
             } else {
               info.innerHTML = `<span style="color:#FF8A80">No route from ${escHtml(model.nodes[rt.pathA].label)} to ${escHtml(model.nodes[rt.pathB].label)}.</span>`;
             }
@@ -2121,9 +2073,15 @@ function renderQuizPollComponent(el, container, context = {}) {
             const P = (i) => ({ x: clamp(rt.pos[i].x, 0.03, 0.97) * W, y: clamp(rt.pos[i].y, 0.05, 0.86) * (H - 18) + 4 });
             const focusSet = (mode === 'explore' && rt.sel !== null && rt.sel !== undefined && model.nodes[rt.sel]) ? new Set([rt.sel, ...neighbors(rt.sel)]) : null;
             const pathActive = mode === 'path' && !!rt.path;
+            const edgeMode = normalizeVizColorMode(d.edgeColor, d.edgeColorMode);
+            const nodeMode = normalizeVizColorMode(d.nodeColor, d.nodeColorMode);
+            const hotMode = normalizeVizColorMode(d.highlightColor, d.highlightColorMode);
+            const edgeBaseCol = edgeMode !== 'auto' ? resolveVizColor(d.edgeColor, edgeMode, 1) : 'var(--ink-black)';
+            const nodeBaseCol = nodeMode !== 'auto' ? resolveVizColor(d.nodeColor, nodeMode, 0) : 'var(--bg-cream)';
+            const hotCol = hotMode !== 'auto' ? resolveVizColor(d.highlightColor, hotMode, 0) : 'var(--viz-series-1)';
             let out = `<defs>
-              <marker id="nwa-${uid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink-black)"/></marker>
-              <marker id="nwo-${uid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--accent-orange)"/></marker>
+              <marker id="nwa-${uid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="${edgeBaseCol}"/></marker>
+              <marker id="nwo-${uid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="${hotCol}"/></marker>
             </defs>`;
             if (!n) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-family="${mono}" font-size="13" fill="var(--ink-muted)">Add nodes or edges in CONTENT</text>`; drawInfo(); return; }
             model.edges.forEach(e => {
@@ -2135,7 +2093,7 @@ function renderQuizPollComponent(el, container, context = {}) {
               const onPath = pathEdges.has(e.a + '>' + e.b);
               const focus = focusSet ? (e.a === rt.sel || e.b === rt.sel) : true;
               const dim = (focusSet && !focus) || (pathActive && !onPath);
-              out += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${onPath || (focusSet && focus) ? 'var(--accent-orange)' : 'var(--ink-black)'}" stroke-width="${onPath ? 4 : (focusSet && focus ? 3 : 2)}" opacity="${dim ? 0.2 : 1}" ${e.dir ? `marker-end="url(#${onPath || (focusSet && focus) ? 'nwo' : 'nwa'}-${uid})"` : ''}/>`;
+              out += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${onPath || (focusSet && focus) ? hotCol : edgeBaseCol}" stroke-width="${onPath ? 4 : (focusSet && focus ? 3 : 2)}" opacity="${dim ? 0.2 : 1}" ${e.dir ? `marker-end="url(#${onPath || (focusSet && focus) ? 'nwo' : 'nwa'}-${uid})"` : ''}/>`;
               if (showW) {
                 const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
                 out += `<g opacity="${dim ? 0.25 : 1}"><rect x="${(mx - 11).toFixed(1)}" y="${(my - 9).toFixed(1)}" width="22" height="18" rx="5" fill="var(--bg-cream)" stroke="var(--ink-black)" stroke-width="1.2"/><text x="${mx.toFixed(1)}" y="${(my + 4).toFixed(1)}" text-anchor="middle" font-family="${mono}" font-size="10" font-weight="700" fill="var(--ink-black)">${graphFmt(e.w)}</text></g>`;
@@ -2146,8 +2104,11 @@ function renderQuizPollComponent(el, container, context = {}) {
               const hot = nodeColor(i) === 'orange';
               const nb = focusSet && focusSet.has(i) && !hot;
               const dim = (focusSet && !focusSet.has(i)) || (pathActive && !pathNodes.has(i));
-              const fill = hot ? 'var(--accent-orange)' : nb ? 'var(--ink-black)' : 'var(--bg-cream)';
-              const txt = hot || nb ? 'var(--bg-cream)' : 'var(--ink-black)';
+              const customNode = nodeMode !== 'auto' ? nodeBaseCol : '';
+              const fill = hot ? hotCol : nb ? 'var(--ink-black)' : (customNode || 'var(--bg-cream)');
+              const hotTxt = hotMode !== 'auto' ? readable(deck.theme.black || '#121212', resolveVizColor(d.highlightColor, hotMode, 0, true)) : 'var(--on-accent, #FFFFFF)';
+              const nodeTxt = customNode ? readable(deck.theme.black || '#121212', resolveVizColor(d.nodeColor, nodeMode, 0, true)) : 'var(--ink-black)';
+              const txt = hot ? hotTxt : nb ? 'var(--bg-cream)' : nodeTxt;
               out += `<g class="w-nw-node" data-ni="${i}" style="cursor:pointer" opacity="${dim ? 0.3 : 1}">
                 <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${R}" fill="${fill}" stroke="var(--ink-black)" stroke-width="2.5"/>
                 <text x="${p.x.toFixed(1)}" y="${(p.y + 4.5).toFixed(1)}" text-anchor="middle" font-family="${mono}" font-size="13" font-weight="700" fill="${txt}" pointer-events="none">${escHtml(nd.label.charAt(0).toUpperCase())}</text>
@@ -2973,114 +2934,6 @@ function renderQuizPollComponent(el, container, context = {}) {
       }
 
       // Safe arithmetic evaluator (no eval/Function) for Slider/Calculator formulas
-      function __unused_evalSafeFormula(expr, val, vars = {}) {
-        const src = String(expr || '').trim();
-        if (!src) return null;
-        const tokens = [];
-        let i = 0;
-        while (i < src.length) {
-          const ch = src[i];
-          if (/\s/.test(ch)) { i++; continue; }
-          if (/[0-9.]/.test(ch)) {
-            let j = i;
-            while (j < src.length && /[0-9.]/.test(src[j])) j++;
-            const num = Number(src.slice(i, j));
-            if (!Number.isFinite(num)) return null;
-            tokens.push({ t: 'num', v: num });
-            i = j; continue;
-          }
-          if (/[a-zA-Z_]/.test(ch)) {
-            let j = i;
-            while (j < src.length && /[\w-]/.test(src[j])) j++;
-            let id = src.slice(i, j);
-            // A hyphen belongs to the name only when a variable of that name exists; otherwise it is subtraction.
-            while (id.includes('-') && !Object.prototype.hasOwnProperty.call(vars, id)) {
-              id = id.slice(0, id.lastIndexOf('-'));
-            }
-            j = i + id.length;
-            tokens.push({ t: 'id', v: id });
-            i = j; continue;
-          }
-          if ('+-*/%^(),'.includes(ch)) {
-            tokens.push({ t: 'op', v: ch });
-            i++; continue;
-          }
-          return null;
-        }
-        let pos = 0;
-        const peek = () => tokens[pos];
-        const next = () => tokens[pos++];
-        const FNS = {
-          round: Math.round, floor: Math.floor, ceil: Math.ceil,
-          abs: Math.abs, min: Math.min, max: Math.max, sqrt: Math.sqrt, pow: Math.pow
-        };
-        function parseExpr() {
-          let left = parseTerm();
-          while (peek()?.t === 'op' && (peek().v === '+' || peek().v === '-')) {
-            const op = next().v;
-            const right = parseTerm();
-            left = op === '+' ? left + right : left - right;
-          }
-          return left;
-        }
-        function parseTerm() {
-          let left = parseUnary();
-          while (peek()?.t === 'op' && (peek().v === '*' || peek().v === '/' || peek().v === '%')) {
-            const op = next().v;
-            const right = parseUnary();
-            if (op === '*') left *= right;
-            else if (op === '/') left = right === 0 ? NaN : left / right;
-            else left = right === 0 ? NaN : left % right;
-          }
-          return left;
-        }
-        function parsePow() {
-          let base = parsePrimary();
-          if (peek()?.t === 'op' && peek().v === '^') {
-            next();
-            return Math.pow(base, parseUnary());
-          }
-          return base;
-        }
-        function parseUnary() {
-          if (peek()?.t === 'op' && (peek().v === '+' || peek().v === '-')) {
-            const op = next().v;
-            const v = parseUnary();
-            return op === '-' ? -v : v;
-          }
-          return parsePow();
-        }
-        function parsePrimary() {
-          const tok = peek();
-          if (!tok) return NaN;
-          if (tok.t === 'num') { next(); return tok.v; }
-          if (tok.t === 'op' && tok.v === '(') {
-            next();
-            const v = parseExpr();
-            if (peek()?.v === ')') next(); else return NaN;
-            return v;
-          }
-          if (tok.t === 'id') {
-            next();
-            if (peek()?.t === 'op' && peek().v === '(') {
-              next();
-              const args = [];
-              if (peek()?.v !== ')') {
-                args.push(parseExpr());
-                while (peek()?.v === ',') { next(); args.push(parseExpr()); }
-              }
-              if (peek()?.v === ')') next(); else return NaN;
-              const fn = FNS[tok.v.toLowerCase()];
-              return fn ? fn(...args) : NaN;
-            }
-            if (tok.v === 'val') return Number(val) || 0;
-            return Number(vars[tok.v] ?? 0) || 0;
-          }
-          return NaN;
-        }
-        const out = parseExpr();
-        return (pos === tokens.length && Number.isFinite(out)) ? out : null;
-      }
 
       // Update {{vars}} and showIf visibility in-place without tearing down active sliders
       function syncLiveBindings() {
@@ -3116,7 +2969,11 @@ function renderQuizPollComponent(el, container, context = {}) {
           reader.onerror = () => reject(new Error('Could not read file'));
           reader.onload = () => {
             const rawUrl = String(reader.result || '');
-            if (file.type === 'image/svg+xml' || file.type === 'image/gif' || rawUrl.length < 180000) {
+            if (file.type === 'image/svg+xml') {
+              reject(new Error('SVG uploads are blocked for safety. Use PNG, JPEG, GIF, or WebP.'));
+              return;
+            }
+            if (file.type === 'image/gif' || rawUrl.length < 180000) {
               resolve(rawUrl);
               return;
             }
@@ -3140,30 +2997,6 @@ function renderQuizPollComponent(el, container, context = {}) {
         });
       }
 
-      function __unused_toEmbedUrl(raw) {
-        const str = String(raw || '').trim();
-        if (!str) return '';
-        let u;
-        try { u = new URL(str); } catch (_) { return ''; }
-        if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
-        const host = u.hostname.replace(/^www\./, '');
-        if (host === 'youtube.com' || host === 'm.youtube.com') {
-          if (u.pathname === '/watch' && u.searchParams.get('v')) {
-            return `https://www.youtube.com/embed/${encodeURIComponent(u.searchParams.get('v'))}`;
-          }
-          const m = u.pathname.match(/^\/(embed|shorts)\/([^/?]+)/);
-          if (m) return `https://www.youtube.com/embed/${encodeURIComponent(m[2])}`;
-        }
-        if (host === 'youtu.be' && u.pathname.length > 1) {
-          return `https://www.youtube.com/embed/${encodeURIComponent(u.pathname.slice(1))}`;
-        }
-        if (host === 'vimeo.com') {
-          const m = u.pathname.match(/^\/(\d+)(?:\/([A-Za-z0-9]+))?/);
-          if (m) return `https://player.vimeo.com/video/${m[1]}${m[2] ? `?h=${m[2]}` : ''}`;
-        }
-        if (u.protocol === 'http:' && location.protocol === 'https:') u.protocol = 'https:';
-        return u.toString();
-      }
 
       function runActions(el, trigger = 'click', delay = 0, opts = {}) {
         const matching = (el.actions || []).filter(a => (a.on || 'click') === trigger && (trigger !== 'enter' || (Number(a.delay) || 0) === delay));
@@ -3201,7 +3034,8 @@ function renderQuizPollComponent(el, container, context = {}) {
       }
 
       // Clean JSON Undo / Redo Stacks
-      const MAX_HISTORY = 80;
+      const MAX_HISTORY = 40;
+      let _historyPushCount = 0;
       let undoStack = [];
       let redoStack = [];
       let toastTimer = null;
@@ -3438,7 +3272,7 @@ function renderQuizPollComponent(el, container, context = {}) {
           currentSlideId: current,
           theme,
           vars,
-          mediaLibrary: Array.isArray(raw.mediaLibrary) ? raw.mediaLibrary.filter(a => a && typeof a.id === 'string' && typeof a.src === 'string' && safeImgSrc(a.src)).map(a => ({ id: a.id, name: String(a.name || 'Image').slice(0, 160), src: safeImgSrc(a.src), type: 'image', addedAt: Number(a.addedAt) || 0 })) : [],
+          mediaLibrary: Array.isArray(raw.mediaLibrary) ? raw.mediaLibrary.filter(a => a && typeof a.id === 'string' && typeof a.src === 'string' && safeImgSrcOrStarter(a.src)).map(a => ({ id: a.id, name: String(a.name || 'Image').slice(0, 160), src: safeImgSrcOrStarter(a.src), type: 'image', addedAt: Number(a.addedAt) || 0 })) : [],
           slides
         };
       }
@@ -3552,6 +3386,7 @@ function renderQuizPollComponent(el, container, context = {}) {
         const el = document.getElementById('file-saved-at');
         const warn = document.getElementById('file-save-warn');
         if (warn) warn.classList.toggle('hidden', !saveFailed);
+        if (typeof window.__kdsSyncHeaderSaveStatus === 'function') window.__kdsSyncHeaderSaveStatus();
         if (!el) return;
         if (saveFailed) {
           el.textContent = 'AUTOSAVE FAILED. Export a backup now.';
@@ -3591,20 +3426,20 @@ function renderQuizPollComponent(el, container, context = {}) {
       }
       function serializeDeck() { return JSON.stringify({ ...serializeDeckModel(), savedAt: Date.now() }); }
       let saveInFlight = false, saveAgain = false;
-      async function saveToLocalStorage() {
+      async function saveToLocalStorage(preSerializedJson = null) {
         if (isPlayerOnly) return;
         if (saveInFlight) { saveAgain = true; return; }   // never let two writes race and land out of order
         saveInFlight = true;
-        try { await saveToLocalStorageNow(); }
+        try { await saveToLocalStorageNow(preSerializedJson); }
         finally {
           saveInFlight = false;
           if (saveAgain) { saveAgain = false; saveToLocalStorage(); }
         }
       }
-      async function saveToLocalStorageNow() {
+      async function saveToLocalStorageNow(preSerializedJson = null) {
         clearTimeout(saveTimer);
         saveTimer = null;
-        const json = serializeDeck();
+        const json = typeof preSerializedJson === 'string' ? preSerializedJson : serializeDeck();
         let idbOk = false;
         try {
           await idbSet(SAVE_KEY, json); try { window.__deckBC?.postMessage(1); } catch (_) {}
@@ -3638,12 +3473,13 @@ function renderQuizPollComponent(el, container, context = {}) {
         // A timer may already have fired while its IndexedDB write is still in flight.
         // In that state saveTimer is null, but the latest deck still needs a synchronous backup.
         if ((!saveTimer && !saveInFlight) || isPlayerOnly) return;
-        try { localStorage.setItem(SAVE_KEY, serializeDeck()); } catch (_) {}
-        // If a write is already running, this sets saveAgain so it writes the newest deck too.
-        saveToLocalStorage();
+        const json = serializeDeck();
+        try { localStorage.setItem(SAVE_KEY, json); } catch (_) {}
+        // Reuse the single serialized snapshot instead of calling serializeDeck() twice.
+        saveToLocalStorage(json);
       }
-      window.addEventListener('pagehide', flushPendingSave);
-      document.addEventListener('visibilitychange', () => {
+      __lc.on(window, 'pagehide', flushPendingSave);
+      __lc.on(document, 'visibilitychange', () => {
         if (document.visibilityState === 'hidden') flushPendingSave();
       });
 
@@ -3716,9 +3552,11 @@ function renderQuizPollComponent(el, container, context = {}) {
       }
       function recordHistory(label, prevSnapshot = null, extra = null) {
         undoStack.push({ label, state: _packImgs(prevSnapshot || deepClone(deck)), ...(extra && typeof extra === 'object' ? extra : {}) });
-        if (undoStack.length > MAX_HISTORY) undoStack.shift();
+        const evicted = undoStack.length > MAX_HISTORY;
+        if (evicted) undoStack.shift();
         redoStack = [];
-        pruneHistoryImages();
+        _historyPushCount += 1;
+        if (evicted || _historyPushCount % 5 === 0) pruneHistoryImages();
         updateHistoryUI();
         scheduleSave();
         editsSinceBackup += 1;
@@ -3811,7 +3649,7 @@ function renderQuizPollComponent(el, container, context = {}) {
         }
         if (selectedId && isEditMode) updateSelectionOverlay();
       }
-      window.addEventListener('resize', fitArtboard);
+      __lc.on(window, 'resize', fitArtboard);
 
       /* ----------------------------------------------------------------------
          6. GLOBAL THEME ENGINE & CUSTOM PATTERN GENERATOR
@@ -3820,75 +3658,8 @@ function renderQuizPollComponent(el, container, context = {}) {
       const CUSTOM_PAT_KINDS = ['dots', 'grid', 'stripes', 'cross', 'rings', 'zig', 'hex', 'bricks'];
       const CUSTOM_PATS_KEY = 'kinetic-deck-custom-patterns:v1';
 
-      function __unused_normalizeCustomPattern(raw) {
-        const r = (raw && typeof raw === 'object') ? raw : {};
-        return {
-          kind: CUSTOM_PAT_KINDS.includes(r.kind) ? r.kind : 'dots',
-          color: (typeof r.color === 'string' && HEX6.test(r.color)) ? r.color : '#121212',
-          size: clamp(Number(r.size) || 28, 12, 80),
-          weight: clamp(Number(r.weight) || 1.5, 1, 8),
-          opacity: clamp(Number(r.opacity) || 18, 4, 50),
-          angle: clamp(Number(r.angle) || 0, 0, 180)
-        };
-      }
 
-      function __unused_hexToRgba(hex, alphaPct) {
-        const clean = HEX6.test(hex) ? hex.slice(1) : '121212';
-        const r = parseInt(clean.slice(0, 2), 16);
-        const g = parseInt(clean.slice(2, 4), 16);
-        const b = parseInt(clean.slice(4, 6), 16);
-        return `rgba(${r},${g},${b},${(clamp(alphaPct, 1, 100) / 100).toFixed(2)})`;
-      }
 
-      function __unused_buildCustomPatternCss(rawCfg) {
-        const c = normalizeCustomPattern(rawCfg);
-        const rgba = hexToRgba(c.color, c.opacity);
-        const s = c.size, w = c.weight, a = c.angle;
-        if (c.kind === 'stripes') {
-          return {
-            backgroundImage: `repeating-linear-gradient(${a}deg, ${rgba} 0 ${w}px, transparent ${w}px ${s}px)`,
-            backgroundSize: 'auto'
-          };
-        }
-        if (c.kind === 'grid') {
-          return {
-            backgroundImage: `repeating-linear-gradient(${a}deg, ${rgba} 0 ${w}px, transparent ${w}px ${s}px), repeating-linear-gradient(${a + 90}deg, ${rgba} 0 ${w}px, transparent ${w}px ${s}px)`,
-            backgroundSize: 'auto'
-          };
-        }
-        let tileW = s, tileH = s, inner = '';
-        if (c.kind === 'dots') {
-          const r = Math.max(1, w * 1.15).toFixed(1);
-          const stagger = a >= 45 && a < 135;
-          inner = `<circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="${rgba}"/>` +
-            (stagger ? `<circle cx="0" cy="0" r="${r}" fill="${rgba}"/><circle cx="${s}" cy="0" r="${r}" fill="${rgba}"/><circle cx="0" cy="${s}" r="${r}" fill="${rgba}"/><circle cx="${s}" cy="${s}" r="${r}" fill="${rgba}"/>` : '');
-        } else if (c.kind === 'cross') {
-          const arm = Math.max(3, s * 0.24).toFixed(1);
-          const mid = s / 2;
-          inner = `<g stroke="${rgba}" stroke-width="${w}" stroke-linecap="round" transform="rotate(${a} ${mid} ${mid})"><line x1="${mid - arm}" y1="${mid}" x2="${mid + arm}" y2="${mid}"/><line x1="${mid}" y1="${mid - arm}" x2="${mid}" y2="${mid + arm}"/></g>`;
-        } else if (c.kind === 'rings') {
-          const mid = s / 2, r1 = Math.max(2, s * 0.34).toFixed(1), r2 = Math.max(1.5, s * 0.16).toFixed(1);
-          const arc = ((r1 * 4.2)).toFixed(1);
-          inner = `<circle cx="${mid}" cy="${mid}" r="${r1}" fill="none" stroke="${rgba}" stroke-width="${w}" stroke-dasharray="${arc} ${(r1 * 2.1).toFixed(1)}" transform="rotate(${a} ${mid} ${mid})"/><circle cx="${mid}" cy="${mid}" r="${r2}" fill="none" stroke="${rgba}" stroke-width="${Math.max(1, w * 0.75)}"/>`;
-        } else if (c.kind === 'zig') {
-          const q = s / 4, h = s / 2;
-          const rot = (a >= 45 && a < 135) ? ` transform="rotate(90 ${h} ${h})"` : '';
-          inner = `<path d="M0 ${h} L${q} ${q} L${3 * q} ${3 * q} L${s} ${h}" fill="none" stroke="${rgba}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${rot}/>`;
-        } else if (c.kind === 'hex') {
-          const dx = +(s * 0.45).toFixed(1), dy = +(s * 0.7794).toFixed(1);
-          tileW = +(3 * dx).toFixed(1);
-          tileH = +(2 * dy).toFixed(1);
-          inner = `<path d="M0 ${dy} L${dx} ${dy} L${1.5 * dx} 0 L${2.5 * dx} 0 L${tileW} ${dy} M${dx} ${dy} L${1.5 * dx} ${tileH} L${2.5 * dx} ${tileH} L${tileW} ${dy}" fill="none" stroke="${rgba}" stroke-width="${w}" stroke-linejoin="round"/>`;
-        } else if (c.kind === 'bricks') {
-          const h = s / 2;
-          inner = `<g stroke="${rgba}" stroke-width="${w}"><line x1="0" y1="${w / 2}" x2="${s}" y2="${w / 2}"/><line x1="0" y1="${h}" x2="${s}" y2="${h}"/><line x1="${s * 0.25}" y1="0" x2="${s * 0.25}" y2="${h}"/><line x1="${s * 0.75}" y1="${h}" x2="${s * 0.75}" y2="${s}"/></g>`;
-        }
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${tileW}" height="${tileH}" viewBox="0 0 ${tileW} ${tileH}">${inner}</svg>`;
-        return {
-          backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")`,
-          backgroundSize: `${tileW}px ${tileH}px`
-        };
-      }
 
       function applyArtboardPattern(targetEl, theme) {
         if (!targetEl || !theme) return;
@@ -3937,6 +3708,85 @@ function renderQuizPollComponent(el, container, context = {}) {
       const muted = (fg, bg) => { const m = mix(fg, bg, .78); return ratio(m, bg) >= 4.5 ? m : fg; };
 
       const BASE = { '#121212': 'black', '#FBF7F0': 'cream', '#FF5500': 'orange', '#EAE3D5': 'border' };
+      const LEGACY_VIZ_DEFAULTS = new Set(['#FF5500', '#121212', '#2563EB', '#16A34A', '#B45309', '#7C3AED', '#9333EA']);
+      const VIZ_COLOR_MODES = [
+        ['auto', 'Auto (Theme)'],
+        ['accent', 'Theme Accent'],
+        ['ink', 'Theme Ink'],
+        ['muted', 'Theme Muted'],
+        ['series-1', 'Series 1'],
+        ['series-2', 'Series 2'],
+        ['series-3', 'Series 3'],
+        ['series-4', 'Series 4'],
+        ['series-5', 'Series 5'],
+        ['series-6', 'Series 6'],
+        ['custom', 'Custom'],
+      ];
+      const toHex6 = (c, fb = '#FF5500') => {
+        const s = String(c || '').trim();
+        if (/^#[0-9a-f]{6}$/i.test(s)) return s.toUpperCase();
+        if (/^#[0-9a-f]{3}$/i.test(s)) return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toUpperCase();
+        if (!s) return fb;
+        const p = rgba(s);
+        return '#' + [p[0], p[1], p[2]].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+      };
+      const ensureVizContrast = (color, bg, minRatio = 3.2, fallback = '#FFFFFF') => {
+        let cur = toHex6(color, fallback);
+        if (ratio(cur, bg) >= minRatio) return cur;
+        const target = lum(bg) < 0.25 ? '#FFFFFF' : '#0F172A';
+        for (const step of [0.8, 0.65, 0.5, 0.35, 0.2]) {
+          const cand = toHex6(mix(cur, target, step), target);
+          if (ratio(cand, bg) >= minRatio) return cand;
+        }
+        return ratio(target, bg) >= ratio(fallback, bg) ? target : toHex6(fallback, target);
+      };
+      const colorDist = (a, b) => {
+        const x = rgba(a), y = rgba(b);
+        return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+      };
+      function computeVizSeriesPalette(accent, fg, bg) {
+        const dark = lum(bg) < 0.25;
+        const s1 = ensureVizContrast(accent, bg, 3.2, dark ? '#FF7A33' : '#FF5500');
+        const rawS2 = dark ? mix(fg, '#38BDF8', 0.42) : fg;
+        const s2 = ensureVizContrast(rawS2, bg, 3.8, dark ? '#E2E8F0' : '#121212');
+        const rawBlue = dark ? '#60A5FA' : '#2563EB';
+        const rawAlt = dark ? '#F472B6' : '#DB2777';
+        const s3 = ensureVizContrast(colorDist(s1, rawBlue) < 75 ? rawAlt : rawBlue, bg, 3.2, rawAlt);
+        const rawGreen = dark ? '#34D399' : '#16A34A';
+        const s4 = ensureVizContrast(colorDist(s1, rawGreen) < 75 ? (dark ? '#FB923C' : '#EA580C') : rawGreen, bg, 3.2, rawGreen);
+        const s5 = ensureVizContrast(dark ? '#FBBF24' : '#B45309', bg, 3.2, '#FBBF24');
+        const s6 = ensureVizContrast(dark ? '#C084FC' : '#7C3AED', bg, 3.2, '#C084FC');
+        return [s1, s2, s3, s4, s5, s6];
+      }
+      function normalizeVizColorMode(rawColor, colorMode) {
+        const m = String(colorMode || '').toLowerCase();
+        if (m && VIZ_COLOR_MODES.some(([k]) => k === m)) return m;
+        const up = String(rawColor || '').trim().toUpperCase();
+        if (!up || LEGACY_VIZ_DEFAULTS.has(up)) return 'auto';
+        return /^#[0-9A-F]{3,8}$/.test(up) ? 'custom' : 'auto';
+      }
+      function resolveVizColor(rawColor, colorMode, index = 0, asHex = false) {
+        const mode = normalizeVizColorMode(rawColor, colorMode);
+        const slot = ((Math.abs(Math.floor(index)) % 6) + 1);
+        const t = deck.theme || {};
+        if (!asHex) {
+          if (mode === 'auto') return `var(--viz-series-${slot})`;
+          if (mode === 'accent') return 'var(--accent-orange)';
+          if (mode === 'ink') return 'var(--ink-black)';
+          if (mode === 'muted') return 'var(--ink-muted)';
+          if (/^series-[1-6]$/.test(mode)) return `var(--viz-${mode})`;
+          const s = String(rawColor || '').trim();
+          return /^#[0-9a-f]{3,8}$/i.test(s) ? s : `var(--viz-series-${slot})`;
+        }
+        const pal = computeVizSeriesPalette(t.orange || '#FF5500', t.black || '#121212', t.cream || '#FBF7F0');
+        if (mode === 'auto') return pal[slot - 1];
+        if (mode === 'accent') return toHex6(t.orange, pal[0]);
+        if (mode === 'ink') return toHex6(t.black, '#121212');
+        if (mode === 'muted') return toHex6(muted(t.black || '#121212', t.cream || '#FBF7F0'), '#5A554D');
+        const sm = mode.match(/^series-([1-6])$/);
+        if (sm) return pal[Number(sm[1]) - 1];
+        return toHex6(rawColor, pal[slot - 1]);
+      }
       const solid = c => !!c && rgba(c)[3] > 200;
       const readable = (fg, bg) => ratio(fg, bg) >= 4.5 ? fg : [deck.theme.black, deck.theme.cream].find(c => ratio(c, bg) >= 4.5) || (ratio('#000', bg) > ratio('#fff', bg) ? '#000000' : '#FFFFFF');
       const token = v => { const k = String(v || '').toUpperCase(); if (k === '#5A554D') return muted(deck.theme.black, deck.theme.cream); return BASE[k] ? deck.theme[BASE[k]] : v; };
@@ -3996,6 +3846,8 @@ function renderQuizPollComponent(el, container, context = {}) {
             ? mix(t.orange, '#FFFFFF', 0.55)
             : '#FBF7F0';
         const isDarkTheme = lum(t.cream) < 0.2;
+        const vizPalette = computeVizSeriesPalette(t.orange, t.black, t.cream);
+        vizPalette.forEach((col, idx) => root.style.setProperty(`--viz-series-${idx + 1}`, col));
         root.dataset.themeDark = isDarkTheme ? '1' : '0';
         root.style.setProperty('--ink-muted', muted(t.black, t.cream));
         root.style.setProperty('--accent-orange-ink', accentInk);
@@ -4015,17 +3867,6 @@ function renderQuizPollComponent(el, container, context = {}) {
       /* ----------------------------------------------------------------------
          7. SYNTAX HIGHLIGHTER HELPER (EDITORIAL PALETTE — ZERO BLUE/PURPLE)
          ---------------------------------------------------------------------- */
-      function __unused_highlightCodeLine(raw) {
-        const re = /(\/\/.*|#(?!include|define).*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|\b(abstract|and|as|async|await|bool|break|case|catch|char|class|const|continue|def|do|double|elif|else|except|export|extends|false|False|final|finally|float|fn|for|from|func|function|if|implements|import|in|int|interface|let|new|None|not|null|or|private|protected|public|return|static|struct|switch|this|throw|throws|true|True|try|type|var|void|while|with|yield)\b|\b(\d+(?:\.\d+)?)\b|(@\w+)/g;
-        const cls = ['tok-cmt', 'tok-str', 'tok-kw', 'tok-num', 'tok-kw underline'];
-        let out = '', last = 0, m;
-        while ((m = re.exec(raw))) {
-          const k = m.slice(1).findIndex(v => v !== undefined);
-          out += escHtml(raw.slice(last, m.index)) + `<span class="${cls[k]}">${escHtml(m[0])}</span>`;
-          last = re.lastIndex;
-        }
-        return out + escHtml(raw.slice(last));
-      }
 
       // Step format, one per line: "3-4: explanation" or "2,6: explanation"
       function codeSteps(d) {
@@ -4119,15 +3960,6 @@ function renderQuizPollComponent(el, container, context = {}) {
         return arr;
       }
 
-      function __unused_safeImgSrc(raw) {
-        const s = String(raw || '').trim();
-        if (!s) return '';
-        if (s.startsWith('data:image/')) return s;
-        try {
-          const u = new URL(s);
-          return (u.protocol === 'https:' || u.protocol === 'http:') ? u.toString() : '';
-        } catch (_) { return ''; }
-      }
 
       /* ======================================================================
          GRAPH SYSTEMS: safe formula parser (no eval), tick maths, network layout & shortest path
@@ -4261,60 +4093,9 @@ function renderQuizPollComponent(el, container, context = {}) {
         }
       }
 
-      function __unused_compileGraphExpr(raw) {
-        const src = String(raw || '').trim()
-          .replace(/^\s*(y|f\s*\(\s*x\s*\))\s*=/i, '')
-          .replace(/\u00d7/g, '*').replace(/\u00f7/g, '/').replace(/\u03c0/g, 'pi').replace(/\u2212/g, '-');
-        if (graphExprCache.has(src)) return graphExprCache.get(src);
-        const res = parseGraphExpr(src);
-        if (graphExprCache.size > 300) graphExprCache.clear();
-        graphExprCache.set(src, res);
-        return res;
-      }
 
-      function __unused_graphNiceStep(range, targetTicks) {
-        const raw = Math.abs(range) / Math.max(1, targetTicks);
-        if (!(raw > 0) || !Number.isFinite(raw)) return 1;
-        const pw = Math.pow(10, Math.floor(Math.log10(raw)));
-        const n = raw / pw;
-        return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * pw;
-      }
-      function __unused_graphFmt(n) {
-        if (!Number.isFinite(n)) return '\u2014';
-        const a = Math.abs(n);
-        if (a !== 0 && (a >= 1e5 || a < 1e-3)) return n.toExponential(2);
-        return String(Number(n.toPrecision(4)));
-      }
 
       // ---- Network graph helpers ----
-      function __unused_mulberry32(seed) {
-        let a = seed | 0;
-        return function () {
-          a = (a + 0x6D2B79F5) | 0;
-          let t = Math.imul(a ^ (a >>> 15), 1 | a);
-          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        };
-      }
-      function __unused_netParseEdges(text) {
-        const out = [];
-        String(text || '').split('\n').forEach(line => {
-          const l = line.trim();
-          if (!l) return;
-          let m = /^(.+?)\s*(<->|->|--)\s*(.+?)\s*(?::\s*(-?\d*\.?\d+))?$/.exec(l);
-          let a, b, dir, w;
-          if (m) { a = m[1]; b = m[3]; dir = m[2] === '->'; w = m[4]; }
-          else {
-            m = /^(.+?)\s+-\s+(.+?)\s*(?::\s*(-?\d*\.?\d+))?$/.exec(l);
-            if (!m) return;
-            a = m[1]; b = m[2]; dir = false; w = m[3];
-          }
-          a = a.trim(); b = b.trim();
-          if (!a || !b) return;
-          out.push({ a, b, dir, w: w !== undefined ? Number(w) : 1 });
-        });
-        return out;
-      }
       function netModel(d) {
         const nodes = [];
         const idx = new Map();
@@ -4419,26 +4200,6 @@ function renderQuizPollComponent(el, container, context = {}) {
         }
         return best.norm;
       }
-      function __unused_netShortestPath(model, from, to) {
-        const n = model.nodes.length;
-        const dist = Array(n).fill(Infinity), prev = Array(n).fill(-1), done = Array(n).fill(false);
-        dist[from] = 0;
-        for (let it = 0; it < n; it++) {
-          let u = -1;
-          for (let i = 0; i < n; i++) if (!done[i] && (u < 0 || dist[i] < dist[u])) u = i;
-          if (u < 0 || dist[u] === Infinity) break;
-          done[u] = true;
-          model.edges.forEach(e => {
-            const w = Math.max(0, e.w);
-            if (e.a === u && dist[u] + w < dist[e.b]) { dist[e.b] = dist[u] + w; prev[e.b] = u; }
-            if (!e.dir && e.b === u && dist[u] + w < dist[e.a]) { dist[e.a] = dist[u] + w; prev[e.a] = u; }
-          });
-        }
-        if (dist[to] === Infinity) return null;
-        const path = [];
-        for (let c = to; c !== -1; c = prev[c]) path.unshift(c);
-        return { path, cost: dist[to] };
-      }
 
       function initializeLegacyWidgetRuntime(el) {
         if (!widgetRuntime[el.id]) {
@@ -4525,14 +4286,19 @@ function renderQuizPollComponent(el, container, context = {}) {
         const entry = { run: task, includeCharacterData: !!includeCharacterData };
         bodyMutationTasks.push(entry);
         if (!bodyMutationObserver && document.body) {
-          bodyMutationObserver = new MutationObserver(records => {
+          bodyMutationObserver = __lc.observe(new MutationObserver(records => {
+            const vbModal = document.getElementById('kds-visual-builder-modal');
+            const outside = vbModal
+              ? records.filter(record => record.target !== vbModal && !vbModal.contains(record.target))
+              : records;
+            if (!outside.length) return;
             for (const registered of bodyMutationTasks) {
-              const relevant = registered.includeCharacterData ? records : records.filter(record => record.type !== 'characterData');
+              const relevant = registered.includeCharacterData ? outside : outside.filter(record => record.type !== 'characterData');
               if (!relevant.length) continue;
               try { registered.run(relevant); }
               catch (error) { console.warn('KDS body mutation task failed:', error); }
             }
-          });
+          }));
           bodyMutationObserver.observe(document.body, { subtree: true, childList: true, characterData: true });
         }
         return () => { const index = bodyMutationTasks.indexOf(entry); if (index >= 0) bodyMutationTasks.splice(index, 1); };
@@ -4763,6 +4529,7 @@ function renderQuizPollComponent(el, container, context = {}) {
       ui.addEventListener('focusout', e => {
         if (e.target.matches('[data-part-font-size], [data-part-text-color]')) commitPartStyleControl();
       });
+      let partsIntervalId = null;
       function syncParts() {
         const editing = isEditMode && !isFullView;
         const sel = getCurrentSlide()?.elements.find(x => selectedIds.size === 1 && selectedIds.has(x.id));
@@ -4792,9 +4559,14 @@ function renderQuizPollComponent(el, container, context = {}) {
         }
         box.style.display = n ? 'block' : 'none';
         if (n) { const r = n.getBoundingClientRect(); Object.assign(box.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); }
+        if (partsId && !partsIntervalId) {
+          partsIntervalId = __lc.setInterval(syncParts, 150);
+        } else if (!partsId && partsIntervalId) {
+          __lc.clearInterval(partsIntervalId);
+          partsIntervalId = null;
+        }
       }
-      __trackedSetInterval(syncParts, 150);
-      new MutationObserver(syncParts).observe(pill, { childList: true });   // re-dock right after the toolbar is rebuilt
+      __lc.observe(new MutationObserver(syncParts)).observe(pill, { childList: true });   // re-dock right after the toolbar is rebuilt
       function hitPart(root, x, y) {
         let best = null, area = Infinity;
         root.querySelectorAll('*').forEach(n => {
@@ -4804,8 +4576,9 @@ function renderQuizPollComponent(el, container, context = {}) {
         });
         return best;
       }
-      addEventListener('pointerdown', e => {
+      __lc.on(window, 'pointerdown', e => {
         if (!isEditMode || isFullView || ui.contains(e.target) || e.button) return;
+        if (document.getElementById('kds-visual-builder-modal')?.classList.contains('open')) return;
         if (e.altKey && !partsId) {
           const hit = [...artboardElements.querySelectorAll('.el-fit')].reverse().find(f => { const r = f.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
           const el = hit && findEl(hit.closest('[data-el-id]').dataset.elId);
@@ -4829,7 +4602,7 @@ function renderQuizPollComponent(el, container, context = {}) {
         }
         syncParts();
       }, true);
-      addEventListener('pointermove', e => {
+      __lc.on(window, 'pointermove', e => {
         if (!partDrag) return;
         e.stopImmediatePropagation();
         const x = e.clientX - partDrag.x, y = e.clientY - partDrag.y;
@@ -4841,15 +4614,16 @@ function renderQuizPollComponent(el, container, context = {}) {
         box.style.outlineStyle = snapX || snapY ? 'solid' : 'dashed';   // solid = snapped to centre
       }, true);
       const endDrag = () => { if (partDrag?.moved) recordHistory('Move block part', partDrag.snap); else if (partDrag?.tap) partSel = partDrag.tap; partDrag = null; box.style.outlineStyle = 'dashed'; };
-      addEventListener('pointerup', endDrag, true);
-      addEventListener('pointercancel', endDrag, true);
-      ['click', 'dblclick', 'mousedown'].forEach(t => addEventListener(t, e => {
+      __lc.on(window, 'pointerup', endDrag, true);
+      __lc.on(window, 'pointercancel', endDrag, true);
+      ['click', 'dblclick', 'mousedown'].forEach(t => __lc.on(window, t, e => {
         const root = partsId && !ui.contains(e.target) && partsRoot();
         if (!root) return;
         const r = root.parentElement.getBoundingClientRect();
         if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) { e.preventDefault(); e.stopImmediatePropagation(); }
       }, true));
-      addEventListener('keydown', e => {
+      __lc.on(window, 'keydown', e => {
+        if (document.getElementById('kds-visual-builder-modal')?.classList.contains('open')) return;
         if (!partsId || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return;
         const step = e.shiftKey ? 10 : 1;
         const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
@@ -5267,6 +5041,8 @@ function renderQuizPollComponent(el, container, context = {}) {
         set('--bg-cream', bg); set('--ink-black', fg); set('--ink-muted', muted(fg, bg));
         set('--surface-border', mix(fg, bg, .2)); set('--surface-soft', mix(fg, bg, .08));
         if (ratio(deck.theme.orange, bg) < 3) set('--accent-orange', fg);
+        const cardVizPalette = computeVizSeriesPalette(deck.theme.orange, fg, bg);
+        cardVizPalette.forEach((col, idx) => set(`--viz-series-${idx + 1}`, col));
       }
 
       function updateSelectionOverlay() {
@@ -5472,10 +5248,10 @@ function renderQuizPollComponent(el, container, context = {}) {
             panel.style.top = bar.getBoundingClientRect().bottom + 4 + 'px';
             bar.classList.toggle('more-open', !panel.classList.toggle('hidden'));
           });
-          document.addEventListener('pointerdown', e => {
+          __lc.on(document, 'pointerdown', e => {
             if (!bar.contains(e.target)) { panel.classList.add('hidden'); bar.classList.remove('more-open'); }
           }, true);
-          window.addEventListener('resize', () => fitContextBar());
+          __lc.on(window, 'resize', () => fitContextBar());
         }
         // Only move nodes when the set of controls changes, so a focused input or dragged slider is left alone
         const shown = ['ctx-el-controls', 'ctx-typo-group', 'ctx-arrow-controls', 'ctx-arrow-bend-controls', 'ctx-corner-controls', 'ctx-multi-align-group', 'ctx-ungroup-btn']
@@ -5638,6 +5414,7 @@ function renderQuizPollComponent(el, container, context = {}) {
       }
 
       const renderAllHooks = new Set();
+      renderAllHooks.add(syncParts);
       function renderAll() {
         try {
           const slide = getCurrentSlide();
@@ -6040,7 +5817,7 @@ function renderQuizPollComponent(el, container, context = {}) {
       }
 
       // Pointermove: live Move with Smart Snap Guides / 8-Pt Resize / Rotate
-      window.addEventListener('pointermove', (e) => {
+      __lc.on(window, 'pointermove', (e) => {
         if (!interaction) return;
         const { mode, el } = interaction;
 
@@ -6253,7 +6030,7 @@ function renderQuizPollComponent(el, container, context = {}) {
         }
       });
 
-      window.addEventListener('pointerup', () => {
+      __lc.on(window, 'pointerup', () => {
         if (!interaction) return;
         const { mode, moved, snapshot } = interaction;
         interaction = null;
@@ -6321,24 +6098,6 @@ function renderQuizPollComponent(el, container, context = {}) {
         }
       }
 
-      function __unused_syncArrowBoxFromPts(el) {
-        const p = el?.data?.pts;
-        if (!p) return;
-        const dx = p.x2 - p.x1, dy = p.y2 - p.y1;
-        const len = Math.max(1, Math.hypot(dx, dy));
-        const d = el.data || {};
-        const bend = d.curve === 'curved'
-          ? Math.abs(Number.isFinite(Number(d.bend)) ? Number(d.bend) : -clamp(len * 0.18, 24, 96))
-          : 0;
-        const pad = Math.max(22, Math.ceil(bend + 12));
-        const minX = Math.min(p.x1, p.x2), maxX = Math.max(p.x1, p.x2);
-        const minY = Math.min(p.y1, p.y2), maxY = Math.max(p.y1, p.y2);
-        el.x = Math.round(minX - pad);
-        el.y = Math.round(minY - pad);
-        el.w = Math.max(44, Math.round(maxX - minX + pad * 2));
-        el.h = Math.max(44, Math.round(maxY - minY + pad * 2));
-        el.rot = 0;
-      }
 
       function getArrowStagePts(el, slide = null) {
         if (!el || el.type !== 'arrow') return null;
@@ -6378,41 +6137,7 @@ function renderQuizPollComponent(el, container, context = {}) {
         return (p && Number.isFinite(p.x1) && Number.isFinite(p.y1) && Number.isFinite(p.x2) && Number.isFinite(p.y2)) ? { ...p } : null;
       }
 
-      function __unused_edgePointForBox(b, side) {
-        let px, py;
-        if (side === 'left') { px = b.x; py = b.y + b.h / 2; }
-        else if (side === 'right') { px = b.x + b.w; py = b.y + b.h / 2; }
-        else if (side === 'top') { px = b.x + b.w / 2; py = b.y; }
-        else { px = b.x + b.w / 2; py = b.y + b.h; }
-        const rot = ((b.rot || 0) * Math.PI) / 180;   // connectors follow rotated shapes
-        if (!rot) return { x: px, y: py };
-        const cx = b.x + b.w / 2, cy = b.y + b.h / 2, dx = px - cx, dy = py - cy;
-        return { x: cx + dx * Math.cos(rot) - dy * Math.sin(rot), y: cy + dx * Math.sin(rot) + dy * Math.cos(rot) };
-      }
 
-      function __unused_computeConnectorPts(arrow, slide, elementsById = null) {
-        const d = arrow?.data;
-        if (!slide || !d?.fromId || !d?.toId || d.fromId === d.toId) return null;
-        const a = elementsById?.get(d.fromId) || slide.elements.find(x => x.id === d.fromId);
-        const b = elementsById?.get(d.toId) || slide.elements.find(x => x.id === d.toId);
-        if (!a || !b) return null;
-        const cx1 = a.x + a.w / 2, cy1 = a.y + a.h / 2;
-        const cx2 = b.x + b.w / 2, cy2 = b.y + b.h / 2;
-        const horiz = Math.abs(cx2 - cx1) >= Math.abs(cy2 - cy1);
-        const s1 = (d.fromSide && d.fromSide !== 'auto') ? d.fromSide : (horiz ? (cx2 >= cx1 ? 'right' : 'left') : (cy2 >= cy1 ? 'bottom' : 'top'));
-        const s2 = (d.toSide && d.toSide !== 'auto') ? d.toSide : (horiz ? (cx2 >= cx1 ? 'left' : 'right') : (cy2 >= cy1 ? 'top' : 'bottom'));
-        const p1 = edgePointForBox(a, s1);
-        const p2 = edgePointForBox(b, s2);
-        const pad = 22;
-        const minX = Math.min(p1.x, p2.x), maxX = Math.max(p1.x, p2.x);
-        const minY = Math.min(p1.y, p2.y), maxY = Math.max(p1.y, p2.y);
-        arrow.x = Math.round(minX - pad);
-        arrow.y = Math.round(minY - pad);
-        arrow.w = Math.max(36, Math.round(maxX - minX + pad * 2));
-        arrow.h = Math.max(36, Math.round(maxY - minY + pad * 2));
-        arrow.rot = 0;
-        return { x1: Math.round(p1.x - arrow.x), y1: Math.round(p1.y - arrow.y), x2: Math.round(p2.x - arrow.x), y2: Math.round(p2.y - arrow.y) };
-      }
 
       function updateAnchoredConnectors(slide, syncDom = false) {
         if (!slide) return [];
@@ -6676,6 +6401,85 @@ function renderQuizPollComponent(el, container, context = {}) {
         const hex = document.createElement('code'); hex.className = 'text-[10px] font-mono-code text-muted'; hex.textContent = input.value.toUpperCase();
         input.addEventListener('input', () => { hex.textContent = input.value.toUpperCase(); });
         row.append(input, hex); wrap.append(title, row); parent.appendChild(wrap);
+      }
+
+      function addInspVizColor(parent, label, colorValue, modeValue, fallbackIndex, onUpdate) {
+        const wrap = document.createElement('div');
+        wrap.className = 'space-y-1';
+        const title = document.createElement('span');
+        title.className = 'block text-[10px] font-bold uppercase text-muted';
+        title.textContent = label;
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-1.5';
+
+        let curColor = String(colorValue || '');
+        let curMode = normalizeVizColorMode(curColor, modeValue);
+
+        const sel = document.createElement('select');
+        sel.className = 'flex-1 min-w-0 bg-soft border border-obsidian rounded px-1.5 py-1 font-mono-code text-[10px]';
+        VIZ_COLOR_MODES.forEach(([v, t]) => sel.add(new Option(t, v)));
+        sel.value = curMode;
+
+        const picker = document.createElement('input');
+        picker.type = 'color';
+        picker.className = 'swatch-input shrink-0';
+        picker.title = 'Pick custom color';
+
+        const resetBtn = document.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.className = 'brutal-btn bg-cream rounded px-1.5 py-1 text-[10px] font-bold shrink-0 leading-none';
+        resetBtn.textContent = '↺';
+        resetBtn.title = 'Reset to Auto (Theme)';
+
+        const syncUi = () => {
+          sel.value = curMode;
+          picker.value = resolveVizColor(curColor, curMode, fallbackIndex, true);
+          resetBtn.disabled = curMode === 'auto';
+          resetBtn.style.opacity = curMode === 'auto' ? '0.4' : '1';
+        };
+        syncUi();
+
+        let snapBefore = null;
+        sel.addEventListener('change', () => {
+          const snap = deepClone(deck);
+          curMode = sel.value;
+          if (curMode === 'custom') curColor = picker.value.toUpperCase();
+          else if (curMode === 'auto') curColor = '';
+          onUpdate({ color: curColor, colorMode: curMode });
+          recordHistory('Edit Visual Color', snap);
+          syncUi();
+          renderArtboard();
+        });
+        picker.addEventListener('pointerdown', () => { if (!snapBefore) snapBefore = deepClone(deck); });
+        picker.addEventListener('focus', () => { if (!snapBefore) snapBefore = deepClone(deck); });
+        picker.addEventListener('input', () => {
+          curColor = picker.value.toUpperCase();
+          curMode = 'custom';
+          onUpdate({ color: curColor, colorMode: 'custom' });
+          sel.value = 'custom';
+          resetBtn.disabled = false;
+          resetBtn.style.opacity = '1';
+          renderArtboard();
+        });
+        picker.addEventListener('change', () => {
+          if (snapBefore) recordHistory('Edit Visual Color', snapBefore);
+          snapBefore = null;
+          syncUi();
+        });
+        resetBtn.addEventListener('click', () => {
+          if (curMode === 'auto') return;
+          const snap = deepClone(deck);
+          curColor = '';
+          curMode = 'auto';
+          onUpdate({ color: '', colorMode: 'auto' });
+          recordHistory('Reset Visual Color', snap);
+          syncUi();
+          renderArtboard();
+        });
+
+        row.append(sel, picker, resetBtn);
+        wrap.append(title, row);
+        parent.appendChild(wrap);
       }
 
       function addInspRange(parent, label, value, onChange, min = 0, max = 100, step = 1) {
@@ -7349,12 +7153,20 @@ function inspectQuizPollComponent(el, api) {
           addInspCheck(blockInspBody, 'Show Numeric Labels', d.showValues !== false, v => d.showValues = v);
           addInspCheck(blockInspBody, 'Show Chart-Type Switcher Buttons', d.allowSwitch !== false, v => d.allowSwitch = v);
 
+          const colHdr = document.createElement('div');
+          colHdr.className = 'pt-2 border-t border-subtle text-[10px] font-bold text-orange';
+          colHdr.textContent = 'COLORS';
+          blockInspBody.appendChild(colHdr);
+          addInspCheck(blockInspBody, 'Use Multi-Color Series Palette', !!d.useItemColors, v => d.useItemColors = v);
+          addInspVizColor(blockInspBody, 'Primary Series Color', d.seriesColor || '', d.seriesColorMode || '', 1, next => { d.seriesColor = next.color; d.seriesColorMode = next.colorMode; });
+          addInspVizColor(blockInspBody, 'Active Highlight Color', d.highlightColor || '', d.highlightColorMode || '', 0, next => { d.highlightColor = next.color; d.highlightColorMode = next.colorMode; });
+
           const hdr = document.createElement('div');
           hdr.className = 'flex items-center justify-between pt-2 border-t border-subtle';
           hdr.innerHTML = '<span class="text-[10px] font-bold text-orange">DATA POINTS (supports {{var}})</span><button class="brutal-btn-orange px-2 py-0.5 rounded text-[10px] font-bold">+ POINT</button>';
           hdr.querySelector('button').addEventListener('click', () => {
             const snap = deepClone(deck);
-            (d.items = d.items || []).push({ label: `Item ${d.items.length + 1}`, value: '50', note: 'Key insight for this item.' });
+            (d.items = d.items || []).push({ label: `Item ${d.items.length + 1}`, value: '50', note: 'Key insight for this item.', color: '', colorMode: 'auto' });
             recordHistory('Add Chart Point', snap);
             renderRightBlockInspector();
             renderArtboard();
@@ -7382,6 +7194,7 @@ function inspectQuizPollComponent(el, api) {
             addInspField(ptRow, 'Value / {{var}}', String(it.value ?? ''), v => it.value = v);
             box.appendChild(ptRow);
             addInspField(box, 'Insight Note', it.note || '', v => it.note = v);
+            addInspVizColor(box, 'Slice / Item Color', it.color || '', it.colorMode || '', idx, next => { it.color = next.color; it.colorMode = next.colorMode; });
             blockInspBody.appendChild(box);
           });
         }
@@ -7408,7 +7221,7 @@ function inspectQuizPollComponent(el, api) {
           cHdr.querySelector('button').addEventListener('click', () => {
             if ((d.curves || []).length >= 4) return;
             const snap = deepClone(deck);
-            (d.curves = d.curves || []).push({ expr: 'x', color: ['#FF5500', '#121212', '#2563EB', '#16A34A'][d.curves.length % 4] });
+            (d.curves = d.curves || []).push({ expr: 'x', color: '', colorMode: 'auto' });
             recordHistory('Add Curve', snap);
             renderRightBlockInspector();
             renderArtboard();
@@ -7430,7 +7243,7 @@ function inspectQuizPollComponent(el, api) {
             });
             box.appendChild(top);
             addInspField(box, 'y =', c.expr || '', v => c.expr = v);
-            addInspField(box, 'Color (hex, e.g. #2563EB)', c.color || '', v => c.color = v.trim());
+            addInspVizColor(box, 'Curve Color', c.color || '', c.colorMode || '', idx, next => { c.color = next.color; c.colorMode = next.colorMode; });
             blockInspBody.appendChild(box);
           });
 
@@ -7511,7 +7324,7 @@ function inspectQuizPollComponent(el, api) {
             const box = document.createElement('div');
             box.className = 'p-2 border border-obsidian rounded space-y-1.5';
             addInspField(box, `Series ${si + 1} name`, se.name, v => se.name = v);
-            addInspSelect(box, 'Color', [['#FF5500', 'Orange'], ['#121212', 'Black'], ['#2563EB', 'Blue'], ['#16A34A', 'Green'], ['#9333EA', 'Purple']], se.color, v => se.color = v);
+            addInspVizColor(box, 'Series Color', se.color || '', se.colorMode || '', si, next => { se.color = next.color; se.colorMode = next.colorMode; });
             se.points = se.points || [];
             const addRow = () => { inspEdit('Add Point', () => se.points.push({ x: '', y: '' })); blockInspBody.querySelector(`[data-x="${si}-${se.points.length - 1}"]`)?.focus(); };
             se.points.forEach((q, pi) => {
@@ -7540,7 +7353,7 @@ function inspectQuizPollComponent(el, api) {
             if (d.series.length > 1) box.appendChild(inspButton('REMOVE SERIES', () => inspEdit('Remove Series', () => d.series.splice(si, 1))));
             blockInspBody.appendChild(box);
           });
-          blockInspBody.appendChild(inspButton('+ ADD SERIES', () => inspEdit('Add Series', () => d.series.push({ name: `Series ${d.series.length + 1}`, color: '#2563EB', points: [{ x: '', y: '' }] }))));
+          blockInspBody.appendChild(inspButton('+ ADD SERIES', () => inspEdit('Add Series', () => d.series.push({ name: `Series ${d.series.length + 1}`, color: '', colorMode: 'auto', points: [{ x: '', y: '' }] }))));
         }
       }
 
@@ -7569,6 +7382,14 @@ function inspectQuizPollComponent(el, api) {
           addInspField(vRow, 'Save Selected Node Var', d.selectedVar || '', v => d.selectedVar = cleanName(v));
           addInspField(vRow, 'Save Path Cost Var', d.costVar || '', v => d.costVar = cleanName(v));
           blockInspBody.appendChild(vRow);
+
+          const nwColHdr = document.createElement('div');
+          nwColHdr.className = 'pt-2 border-t border-subtle text-[10px] font-bold text-orange';
+          nwColHdr.textContent = 'VISUAL COLORS';
+          blockInspBody.appendChild(nwColHdr);
+          addInspVizColor(blockInspBody, 'Node Fill', d.nodeColor || '', d.nodeColorMode || '', 0, next => { d.nodeColor = next.color; d.nodeColorMode = next.colorMode; });
+          addInspVizColor(blockInspBody, 'Edge Line', d.edgeColor || '', d.edgeColorMode || '', 1, next => { d.edgeColor = next.color; d.edgeColorMode = next.colorMode; });
+          addInspVizColor(blockInspBody, 'Highlight / Path', d.highlightColor || '', d.highlightColorMode || '', 0, next => { d.highlightColor = next.color; d.highlightColorMode = next.colorMode; });
 
           // Node-by-node builder
           const model = netModel(d);
@@ -8184,7 +8005,7 @@ function inspectQuizPollComponent(el, api) {
         { thumb: 'sine', name: 'Sine Wave Explorer', desc: 'Amplitude & frequency sliders', data: () => ({}) },
         { thumb: 'parabola', name: 'Parabola & Roots', desc: 'ax\u00b2 + bx + c with root markers', data: () => ({
           title: 'Parabola & Roots',
-          curves: [{ expr: 'a*x^2 + b*x + c', color: '#FF5500' }],
+          curves: [{ expr: 'a*x^2 + b*x + c', color: '', colorMode: 'auto' }],
           params: [
             { name: 'a', value: 1, min: -3, max: 3, step: 0.1, bind: '' },
             { name: 'b', value: 0, min: -6, max: 6, step: 0.1, bind: '' },
@@ -8194,12 +8015,12 @@ function inspectQuizPollComponent(el, api) {
         }) },
         { thumb: 'compare', name: 'Compare Curves', desc: 'Three curves, intersections marked', data: () => ({
           title: 'Compare Growth',
-          curves: [{ expr: 'x', color: '#121212' }, { expr: 'x^2/4', color: '#FF5500' }, { expr: 'exp(x/2)/2', color: '#2563EB' }],
+          curves: [{ expr: 'x', color: '', colorMode: 'auto' }, { expr: 'x^2/4', color: '', colorMode: 'auto' }, { expr: 'exp(x/2)/2', color: '', colorMode: 'auto' }],
           params: [], xMin: -6, xMax: 6, yMin: -4, yMax: 8
         }) },
         { thumb: 'expo', name: 'Growth & Decay', desc: 'a\u00b7e^(bx) with live sliders', data: () => ({
           title: 'Exponential Growth & Decay',
-          curves: [{ expr: 'a*exp(b*x)', color: '#FF5500' }],
+          curves: [{ expr: 'a*exp(b*x)', color: '', colorMode: 'auto' }],
           params: [
             { name: 'a', value: 1, min: 0.2, max: 3, step: 0.1, bind: '' },
             { name: 'b', value: 0.4, min: -1, max: 1.2, step: 0.05, bind: '' }
@@ -8207,7 +8028,7 @@ function inspectQuizPollComponent(el, api) {
           xMin: -5, xMax: 5, yMin: -1, yMax: 10
         }) },
         { thumb: 'blank', name: 'Blank Graph', desc: 'Start from y = x and type your own', data: () => ({
-          title: 'My Graph', curves: [{ expr: 'x', color: '#FF5500' }], params: [], xMin: -10, xMax: 10, yMin: -6, yMax: 6
+          title: 'My Graph', curves: [{ expr: 'x', color: '', colorMode: 'auto' }], params: [], xMin: -10, xMax: 10, yMin: -6, yMax: 6
         }) }
       ];
       const DATA_GRAPH_PRESETS = [
@@ -10153,7 +9974,7 @@ function inspectQuizPollComponent(el, api) {
 
       document.getElementById('btn-full-view').addEventListener('click', enterFullView);
       document.getElementById('btn-exit-fullview').addEventListener('click', exitFullView);
-      document.addEventListener('fullscreenchange', () => {
+      __lc.on(document, 'fullscreenchange', () => {
         if (!document.fullscreenElement && isFullView) exitFullView();
       });
 
@@ -10192,7 +10013,7 @@ function inspectQuizPollComponent(el, api) {
         fileDropdown.classList.toggle('hidden');
       });
 
-      document.addEventListener('click', (e) => {
+      __lc.on(document, 'click', (e) => {
         if (!fileDropdown.contains(e.target) && !document.getElementById('btn-file-menu').contains(e.target)) {
           fileDropdown.classList.add('hidden');
         }
@@ -10419,8 +10240,8 @@ function inspectQuizPollComponent(el, api) {
         if (root) root.innerHTML = '';
       }
 
-      window.addEventListener('beforeprint', () => { const r = document.getElementById('print-root'); if (!r || !r.firstChild) buildPrintRoot(); });
-      window.addEventListener('afterprint', clearPrintRoot);
+      __lc.on(window, 'beforeprint', () => { const r = document.getElementById('print-root'); if (!r || !r.firstChild) buildPrintRoot(); });
+      __lc.on(window, 'afterprint', clearPrintRoot);
 
       document.getElementById('file-print').addEventListener('click', () => {
         fileDropdown.classList.add('hidden');
@@ -10472,6 +10293,16 @@ function inspectQuizPollComponent(el, api) {
         });
       }
 
+      let timerIntervalId = null;
+      function syncTimerInterval() {
+        if (timerRunning && !timerIntervalId) {
+          timerIntervalId = __lc.setInterval(renderTimer, 250);
+        } else if (!timerRunning && timerIntervalId) {
+          __lc.clearInterval(timerIntervalId);
+          timerIntervalId = null;
+        }
+      }
+
       function toggleTimer() {
         if (timerRunning) {
           timerElapsed += Date.now() - timerStartedAt;
@@ -10480,12 +10311,14 @@ function inspectQuizPollComponent(el, api) {
           timerStartedAt = Date.now();
           timerRunning = true;
         }
+        syncTimerInterval();
         renderTimer();
       }
 
       function resetTimer() {
         timerRunning = false;
         timerElapsed = 0;
+        syncTimerInterval();
         renderTimer();
       }
 
@@ -10522,7 +10355,7 @@ function inspectQuizPollComponent(el, api) {
         resetTimer();
         timerPopover.classList.add('hidden');
       });
-      __trackedSetInterval(renderTimer, 250);
+      syncTimerInterval();
       renderTimer();
 
       // Fading Laser Pointer (L): Click-through POINT mode + DRAW TRAIL mode + Live Cursor Dot
@@ -10553,7 +10386,7 @@ function inspectQuizPollComponent(el, api) {
         laserCanvas.height = Math.round(window.innerHeight * dpr);
         laserCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
-      window.addEventListener('resize', resizeLaser);
+      __lc.on(window, 'resize', resizeLaser);
       resizeLaser();
 
       
@@ -10670,7 +10503,7 @@ function inspectQuizPollComponent(el, api) {
         if (!laserRaf) laserRaf = requestAnimationFrame(renderLaserFrame);
       }
 
-      window.addEventListener('pointermove', (e) => {
+      __lc.on(window, 'pointermove', (e) => {
         if (!laserActive) return;
         laserCursor = { x: e.clientX, y: e.clientY, visible: true };
         if (laserMode === 'point' && !laserCurrent) {
@@ -10679,7 +10512,7 @@ function inspectQuizPollComponent(el, api) {
         }
         if (!laserRaf) laserRaf = requestAnimationFrame(renderLaserFrame);
       });
-      window.addEventListener('pointerdown', (e) => {
+      __lc.on(window, 'pointerdown', (e) => {
         if (!laserActive || laserMode !== 'point') return;
         if (e.target.closest('#laser-hud')) return;
         laserPulses.push({ x: e.clientX, y: e.clientY, t: performance.now(), color: laserColor });
@@ -10914,7 +10747,7 @@ function inspectQuizPollComponent(el, api) {
         wbCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
         redrawWb();
       }
-      window.addEventListener('resize', resizeWb);
+      __lc.on(window, 'resize', resizeWb);
       resizeWb();
       syncWbToolbarUI();
 
@@ -11034,7 +10867,7 @@ function inspectQuizPollComponent(el, api) {
         blackoutEl.classList.add('on');
       }
       blackoutEl.addEventListener('click', () => setBlackout(null));
-      document.addEventListener('keydown', (e) => {
+      __lc.on(document, 'keydown', (e) => {
         if (!blackoutEl.classList.contains('on')) return;
         if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key) || /^F\d+$/.test(e.key) || e.ctrlKey || e.metaKey) return;   // keep F5/F11 and browser shortcuts working
         e.preventDefault();
@@ -11045,7 +10878,8 @@ function inspectQuizPollComponent(el, api) {
       /* ----------------------------------------------------------------------
          16. GLOBAL KEYBOARD SHORTCUTS & STUDIO BOOTSTRAP
          ---------------------------------------------------------------------- */
-      document.addEventListener('keydown', (e) => {
+      __lc.on(document, 'keydown', (e) => {
+        if (document.getElementById('kds-visual-builder-modal')?.classList.contains('open')) return;
         const active = document.activeElement;
         const tag = active?.tagName;
         const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active?.isContentEditable;
@@ -11258,7 +11092,7 @@ function inspectQuizPollComponent(el, api) {
         return insertUploadedImageFile(file, false);
       }
 
-      document.addEventListener('paste', (e) => {
+      __lc.on(document, 'paste', (e) => {
         if (!isEditMode || isFullView) return;
         const active = document.activeElement;
         if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
@@ -11357,7 +11191,7 @@ function inspectQuizPollComponent(el, api) {
           fitArtboard();
         };
         if (window.ResizeObserver) {
-          const ro = new ResizeObserver(placePanels);
+          const ro = __lc.observe(new ResizeObserver(placePanels));
           ['app-header', 'ctx-toolbar'].forEach(id => ro.observe(document.getElementById(id)));
         }
       }
@@ -11380,8 +11214,8 @@ function inspectQuizPollComponent(el, api) {
         menuEl.style.left = Math.min(x, innerWidth - menuEl.offsetWidth - 8) + 'px';
         menuEl.style.top = Math.max(8, Math.min(y, innerHeight - menuEl.offsetHeight - 8)) + 'px';
       }
-      addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
-      addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); }, true);
+      __lc.on(window, 'pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
+      __lc.on(window, 'keydown', e => { if (e.key === 'Escape') closeMenu(); }, true);
 
       function reorder(mode) {
         const slide = getCurrentSlide(), snap = deepClone(deck);
@@ -11451,7 +11285,8 @@ function inspectQuizPollComponent(el, api) {
       artboardWrapper.parentElement.style.position = 'relative';
       artboardWrapper.parentElement.appendChild(zc);
       artboardWrapper.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)); } }, { passive: false });
-      addEventListener('keydown', e => {
+      __lc.on(window, 'keydown', e => {
+        if (document.getElementById('kds-visual-builder-modal')?.classList.contains('open')) return;
         if (!(e.ctrlKey || e.metaKey) || !['0', '=', '+', '-'].includes(e.key)) return;
         const ae = document.activeElement;   // leave browser zoom alone in Present and while typing
         if (!isEditMode || (ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable))) return;
@@ -11520,7 +11355,7 @@ function inspectQuizPollComponent(el, api) {
         const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         for (let n = root.nodeType === 3 ? root : w.nextNode(); n; n = w.nextNode()) {
           const t = n.nodeValue;
-          if (!/[A-Z]{3}/.test(t) || /[a-z]/.test(t) || n.parentElement?.closest('#artboard,#print-root,.thumb,textarea,script,style,code,pre')) continue;
+          if (!/[A-Z]{3}/.test(t) || /[a-z]/.test(t) || n.parentElement?.closest('#artboard,#print-root,#kds-visual-builder-modal,.thumb,textarea,script,style,code,pre')) continue;
           n.nodeValue = t.toLowerCase().replace(/[a-z]/, c => c.toUpperCase()).replace(ACR, a => a.toUpperCase());
         }
       }
@@ -11548,13 +11383,14 @@ function inspectQuizPollComponent(el, api) {
       artboardWrapper.addEventListener('pointerup', endPan);
       artboardWrapper.addEventListener('pointercancel', endPan);
       artboardWrapper.addEventListener('wheel', e => { if (isEditMode && !e.ctrlKey && !e.metaKey) { e.preventDefault(); panX -= e.shiftKey ? e.deltaY : e.deltaX; panY -= e.shiftKey ? 0 : e.deltaY; fitArtboard(); } }, { passive: false });
-      addEventListener('keydown', e => {
+      __lc.on(window, 'keydown', e => {
+        if (document.getElementById('kds-visual-builder-modal')?.classList.contains('open')) return;
         if ((e.ctrlKey || e.metaKey) && e.key === '0') { panX = panY = 0; fitArtboard(); }
         if (e.code !== 'Space' || !isEditMode || editingTextId || e.target.closest?.('input,textarea,select,button,[contenteditable=true]')) return;
         e.preventDefault(); e.stopPropagation(); spaceDown = true; cursor();
       }, true);
-      addEventListener('keyup', e => { if (e.code === 'Space') { spaceDown = false; cursor(); } }, true);
-      addEventListener('blur', () => { spaceDown = false; cursor(); });
+      __lc.on(window, 'keyup', e => { if (e.code === 'Space') { spaceDown = false; cursor(); } }, true);
+      __lc.on(window, 'blur', () => { spaceDown = false; cursor(); });
       const hand = document.createElement('button'); hand.textContent = 'Hand'; hand.title = 'Drag anywhere to move the canvas';
       hand.setAttribute('aria-pressed', false);
       hand.onclick = () => { handOn = !handOn; hand.setAttribute('aria-pressed', handOn); hand.style.background = handOn ? '#FF5500' : ''; cursor(); };
@@ -11837,11 +11673,12 @@ function inspectQuizPollComponent(el, api) {
         /* shortcuts list */
         const dlg = Object.assign(document.createElement('dialog'), { id: 'keys-dlg' });
         dlg.setAttribute('aria-label', 'Keyboard shortcuts');
-        dlg.innerHTML = `<form method="dialog"><b>Keyboard shortcuts</b> <button autofocus style="float:right;font-weight:700">Close</button></form><table><tr><th><kbd>?</kbd></th><td>This list</td></tr><tr><th><kbd>E</kbd></th><td>Preview or edit</td></tr><tr><th><kbd>F</kbd></th><td>Full-screen present</td></tr><tr><th><kbd>Esc</kbd></th><td>Exit or deselect</td></tr><tr><th><kbd>→ / ←</kbd></th><td>Next / back (Space and Page keys when presenting)</td></tr><tr><th><kbd>Home / End</kbd></th><td>First / last slide</td></tr><tr><th><kbd>Arrows</kbd></th><td>Nudge a selected item (Shift: bigger)</td></tr><tr><th><kbd>Ctrl+Z / Ctrl+Y</kbd></th><td>Undo / redo</td></tr><tr><th><kbd>Ctrl+C, X, V</kbd></th><td>Copy, cut, paste</td></tr><tr><th><kbd>Ctrl+D</kbd></th><td>Duplicate</td></tr><tr><th><kbd>Ctrl+A</kbd></th><td>Select all</td></tr><tr><th><kbd>Ctrl+G / Ctrl+Shift+G</kbd></th><td>Group / ungroup</td></tr><tr><th><kbd>Delete</kbd></th><td>Delete selected</td></tr><tr><th><kbd>S</kbd></th><td>Speaker notes</td></tr><tr><th><kbd>T</kbd></th><td>Timer</td></tr><tr><th><kbd>L / D</kbd></th><td>Laser / whiteboard (presenting)</td></tr><tr><th><kbd>B / W</kbd></th><td>Black / white screen (presenting)</td></tr><tr><th><kbd>V</kbd></th><td>Change view in tabbed blocks</td></tr><tr><th><kbd>P, H, E, T, C, G</kbd></th><td>Whiteboard: pen, highlighter, eraser, text, clear, grid</td></tr></table><p>On a Mac, use ⌘ for Ctrl.</p>`;
+        dlg.innerHTML = `<form method="dialog"><b>Keyboard shortcuts</b> <button autofocus style="float:right;font-weight:700">Close</button></form><table><tr><th><kbd>?</kbd></th><td>This list</td></tr><tr><th><kbd>E</kbd></th><td>Preview or edit</td></tr><tr><th><kbd>F</kbd></th><td>Full-screen present</td></tr><tr><th><kbd>Esc</kbd></th><td>Exit or deselect</td></tr><tr><th><kbd>→ / ←</kbd></th><td>Next / back (Space and Page keys when presenting)</td></tr><tr><th><kbd>Home / End</kbd></th><td>First / last slide</td></tr><tr><th><kbd>Arrows</kbd></th><td>Nudge a selected item (Shift: bigger)</td></tr><tr><th><kbd>Ctrl+Z / Ctrl+Y</kbd></th><td>Undo / redo</td></tr><tr><th><kbd>Ctrl+C, X, V</kbd></th><td>Copy, cut, paste</td></tr><tr><th><kbd>Ctrl+D</kbd></th><td>Duplicate</td></tr><tr><th><kbd>Ctrl+A</kbd></th><td>Select all</td></tr><tr><th><kbd>Ctrl+G / Ctrl+Shift+G</kbd></th><td>Group / ungroup</td></tr><tr><th><kbd>Ctrl++ / - / 0</kbd></th><td>Zoom in, out, or reset (Component Builder)</td></tr><tr><th><kbd>Delete</kbd></th><td>Delete selected</td></tr><tr><th><kbd>S</kbd></th><td>Speaker notes</td></tr><tr><th><kbd>T</kbd></th><td>Timer</td></tr><tr><th><kbd>L / D</kbd></th><td>Laser / whiteboard (presenting)</td></tr><tr><th><kbd>B / W</kbd></th><td>Black / white screen (presenting)</td></tr><tr><th><kbd>V</kbd></th><td>Change view in tabbed blocks</td></tr><tr><th><kbd>P, H, E, T, C, G</kbd></th><td>Whiteboard: pen, highlighter, eraser, text, clear, grid</td></tr></table><p>On a Mac, use ⌘ for Ctrl.</p>`;
         document.body.appendChild(dlg);
         const openKeys = () => { if (!dlg.open) dlg.showModal(); };
         document.getElementById('btn-keys').onclick = openKeys;
-        addEventListener('keydown', e => {
+        __lc.on(window, 'keydown', e => {
+          if (document.getElementById('kds-visual-builder-modal')?.classList.contains('open')) return;
           if (dlg.open) return e.stopImmediatePropagation();
           if (e.key === '?' && !e.target.isContentEditable && !e.target.matches('input,textarea,select')) { e.preventDefault(); e.stopImmediatePropagation(); openKeys(); }
         }, true);
@@ -11877,30 +11714,58 @@ function inspectQuizPollComponent(el, api) {
           const text = saveFailed ? '⚠ Not saved! Back up' : (lastSaveAt ? `✓ Saved ${fmtClock(lastSaveAt)}` : '✓ Ready') + (due ? ' · Back up' : ' · Backed up');
           if (save.textContent !== text) { save.textContent = text; save.style.color = ''; save.style.fontStyle = due ? 'italic' : ''; }
         };
-        status(); __trackedSetInterval(status, 1000);
+        window.__kdsSyncHeaderSaveStatus = status;
+        __lc.add(() => { if (window.__kdsSyncHeaderSaveStatus === status) delete window.__kdsSyncHeaderSaveStatus; });
+        status();
         /* screen reader names and keyboard access */
         const NAMES = { '←': 'Previous', '→': 'Next', '▾': 'More options', '«': 'Collapse panel', '»': 'Expand panel', '+': 'Add or zoom in', '−': 'Zoom out', '⋯': 'Slide options', '···': 'Slide options' };
-        const label = () => {
-          document.querySelectorAll('button:not([aria-label])').forEach(b => {
-            const t = b.textContent.trim();
-            if (t.length > 2 && !NAMES[t]) return;
-            const n = b.title || NAMES[t];
-            if (n) b.setAttribute('aria-label', n);
+        const label = (scanButtons = true) => {
+          if (scanButtons) {
+            document.querySelectorAll('button:not([aria-label])').forEach(b => {
+              const t = b.textContent.trim();
+              if (t.length > 2 && !NAMES[t]) return;
+              const n = b.title || NAMES[t];
+              if (n && b.getAttribute('aria-label') !== n) b.setAttribute('aria-label', n);
+            });
+          }
+          [...filmstripList.children].forEach((c, i) => {
+            const want = `Slide ${i + 1}: ${deck.slides[i]?.title || ''}. Press Enter to open.`;
+            if (c.tabIndex !== 0) c.tabIndex = 0;
+            if (c.getAttribute('role') !== 'group') c.setAttribute('role', 'group');
+            if (c.getAttribute('aria-label') !== want) c.setAttribute('aria-label', want);
           });
-          [...filmstripList.children].forEach((c, i) => { c.tabIndex = 0; c.setAttribute('role', 'group'); c.setAttribute('aria-label', `Slide ${i + 1}: ${deck.slides[i]?.title || ''}. Press Enter to open.`); });
           const nodes = artboardElements.querySelectorAll('[data-el-id]');
-          const byId = new Map();   // one pass over the deck instead of findEl() per node (that was O(nodes x elements))
+          const byId = new Map();
           if (nodes.length) for (const sl of deck.slides) for (const e of sl.elements) if (!byId.has(e.id)) byId.set(e.id, e);
           nodes.forEach(n => {
             const el = byId.get(n.dataset.elId) || null;
-            if (el && isEditMode) { n.tabIndex = 0; n.setAttribute('aria-label', describeElement(el)); }
-            else if (el && (el.actions || []).some(a => (a.on || 'click') === 'click')) { n.tabIndex = 0; n.setAttribute('role', 'button'); }
+            if (el && isEditMode) {
+              const desc = describeElement(el);
+              if (n.tabIndex !== 0) n.tabIndex = 0;
+              if (n.getAttribute('aria-label') !== desc) n.setAttribute('aria-label', desc);
+            } else if (el && (el.actions || []).some(a => (a.on || 'click') === 'click')) {
+              if (n.tabIndex !== 0) n.tabIndex = 0;
+              if (n.getAttribute('role') !== 'button') n.setAttribute('role', 'button');
+            }
           });
         };
-        let queued = false;
-        registerBodyMutationTask(() => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; label(); }); } });
-        label();
-        addEventListener('keydown', e => {
+        let queued = false, pendingBtnScan = false;
+        registerBodyMutationTask(records => {
+          if (records.some(r => r.addedNodes?.length && Array.from(r.addedNodes).some(nd => nd.nodeType === 1 && (nd.tagName === 'BUTTON' || nd.querySelector?.('button'))))) {
+            pendingBtnScan = true;
+          }
+          if (!queued) {
+            queued = true;
+            __lc.raf(() => {
+              queued = false;
+              const scanBtns = pendingBtnScan;
+              pendingBtnScan = false;
+              label(scanBtns);
+            });
+          }
+        });
+        label(true);
+        __lc.on(window, 'keydown', e => {
           if (e.key !== 'Enter' && e.key !== ' ') return;
           const t = e.target;
           if (t.parentElement === filmstripList) { e.preventDefault(); e.stopImmediatePropagation(); goToSlideIndex([...filmstripList.children].indexOf(t)); }
@@ -11920,10 +11785,13 @@ function inspectQuizPollComponent(el, api) {
         if (embeddedDeckEl?.dataset.presentOnly) {
           document.body.classList.add('present-only');
           const gate = Object.assign(document.createElement('div'), { id: 'gate' });
-          const title = Object.assign(document.createElement('h1'), { textContent: JSON.parse(embeddedDeckEl.textContent).title || 'Presentation', style: 'font-size:28px;font-weight:700' });
+          let gateTitle = 'Presentation';
+          try { gateTitle = JSON.parse(embeddedDeckEl.textContent)?.title || deck?.title || 'Presentation'; }
+          catch (_) { gateTitle = deck?.title || 'Presentation'; }
+          const title = Object.assign(document.createElement('h1'), { textContent: gateTitle, style: 'font-size:28px;font-weight:700' });
           const start = Object.assign(document.createElement('button'), { type: 'button', textContent: '▶ Present', onclick: () => { start.blur(); enterFullView(); } });
           gate.append(title, start); document.body.appendChild(gate);
-          addEventListener('keydown', e => { if (!isFullView && e.key !== 'Tab') e.stopImmediatePropagation(); }, true);
+          __lc.on(window, 'keydown', e => { if (!isFullView && e.key !== 'Tab') e.stopImmediatePropagation(); }, true);
         }
       }
 
@@ -11931,12 +11799,29 @@ function inspectQuizPollComponent(el, api) {
          this observer handles text nodes created later by live widget interactions. */
       {
         let typographyQueued = false;
-        const resize = () => {
-          if (typographyQueued) return;
+        const pendingNodes = new Set();
+        const resize = (records = []) => {
+          for (const rec of records) {
+            const t = rec.target?.nodeType === 1 ? rec.target : rec.target?.parentElement;
+            const host = t?.closest?.('.el-content[data-fs]');
+            if (host && artboardElements.contains(host)) pendingNodes.add(host);
+            if (rec.addedNodes?.length) {
+              for (const nd of rec.addedNodes) {
+                if (nd.nodeType !== 1) continue;
+                if (nd.matches?.('.el-content[data-fs]') && artboardElements.contains(nd)) pendingNodes.add(nd);
+                nd.querySelectorAll?.('.el-content[data-fs]').forEach(el => {
+                  if (artboardElements.contains(el)) pendingNodes.add(el);
+                });
+              }
+            }
+          }
+          if (!pendingNodes.size || typographyQueued) return;
           typographyQueued = true;
-          requestAnimationFrame(() => {
+          __lc.raf(() => {
             typographyQueued = false;
-            document.querySelectorAll('.el-content[data-fs]').forEach(applyBlockTextStyles);
+            const batch = Array.from(pendingNodes);
+            pendingNodes.clear();
+            batch.forEach(applyBlockTextStyles);
           });
         };
         registerBodyMutationTask(resize);
@@ -11944,8 +11829,8 @@ function inspectQuizPollComponent(el, api) {
 
       /* v11-v14, v23, v24 and v32 styles are static CSS now: see #kds-layers-css and #kds-layers-css-late in <head>. Only the v15 theme generator still injects CSS at run time. */
       initStudio();
-      window.addEventListener('load', () => { try { fitArtboard(); } catch (_) {} });
-      window.addEventListener('hashchange', () => {
+      __lc.on(window, 'load', () => { try { fitArtboard(); } catch (_) {} });
+      __lc.on(window, 'hashchange', () => {
         const idx = parseInt(location.hash.replace('#', ''), 10);
         if (idx >= 1 && idx <= deck.slides.length && idx - 1 !== getSlideIndex()) goToSlideIndex(idx - 1);
       });
@@ -11963,7 +11848,7 @@ function inspectQuizPollComponent(el, api) {
         const menu = document.createElement('div'); menu.id = 'more-menu'; menu.hidden = true;
         const timer = document.getElementById('timer-group'), notes = document.getElementById('btn-script-toggle');
         btn.addEventListener('click', () => { menu.hidden = !menu.hidden; });
-        document.addEventListener('pointerdown', e => { if (!wrap.contains(e.target)) menu.hidden = true; }, true);
+        __lc.on(document, 'pointerdown', e => { if (!wrap.contains(e.target)) menu.hidden = true; }, true);
         notes.addEventListener('click', () => { menu.hidden = true; });
         wrap.append(btn, menu);
         document.getElementById('btn-full-view').before(wrap);
@@ -11999,7 +11884,8 @@ function inspectQuizPollComponent(el, api) {
         copyStyleBtn?.addEventListener('click', copySelectedStyle);
         pasteStyleBtn?.addEventListener('click', pasteSelectedStyle);
         syncStyleButtons();
-        document.addEventListener('keydown', e => {
+        __lc.on(document, 'keydown', e => {
+          if (document.getElementById('kds-visual-builder-modal')?.classList.contains('open')) return;
           const a = document.activeElement;
           const typing = a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable);
           if (!isEditMode || typing || !e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
@@ -12026,7 +11912,7 @@ function inspectQuizPollComponent(el, api) {
           mediaEmpty.textContent = assets.length && query ? 'No media matches your search.' : 'Your reusable images will appear here.';
           shown.forEach(asset => {
             const card = document.createElement('div'); card.className = 'kds-media-card space-y-1.5';
-            const img = document.createElement('img'); img.alt = asset.name || 'Library image'; img.loading = 'lazy'; img.src = safeImgSrc(asset.src);
+            const img = document.createElement('img'); img.alt = asset.name || 'Library image'; img.loading = 'lazy'; img.src = safeImgSrcOrStarter(asset.src);
             const name = document.createElement('div'); name.className = 'font-bold text-[10px] truncate'; name.textContent = asset.name || 'Untitled image'; name.title = asset.name || '';
             const actions = document.createElement('div'); actions.className = 'grid grid-cols-2 gap-1';
             const add = document.createElement('button'); add.type = 'button'; add.className = 'brutal-btn-orange rounded px-2 py-1 text-[10px] font-bold'; add.textContent = 'INSERT';
@@ -12057,8 +11943,8 @@ function inspectQuizPollComponent(el, api) {
         mediaInput?.addEventListener('change', async () => {
           const files = Array.from(mediaInput.files || []); mediaInput.value = '';
           if (!files.length) return;
-          const accepted = files.filter(f => f && (f.type.startsWith('image/') || /\.svg$/i.test(f.name || '')));
-          if (!accepted.length) { showToast('CHOOSE IMAGE FILES'); return; }
+          const accepted = files.filter(f => f && f.type.startsWith('image/') && f.type !== 'image/svg+xml');
+          if (!accepted.length) { showToast('CHOOSE PNG, JPEG, GIF, OR WEBP IMAGES'); return; }
           const snap = deepClone(deck);
           deck.mediaLibrary = Array.isArray(deck.mediaLibrary) ? deck.mediaLibrary : [];
           let added = 0;
@@ -12066,7 +11952,7 @@ function inspectQuizPollComponent(el, api) {
             if (file.size > 20 * 1024 * 1024) { showToast(`${file.name}: FILE OVER 20 MB SKIPPED`, 3000); continue; }
             try {
               const src = await compressImageFile(file);
-              if (!safeImgSrc(src)) continue;
+              if (!safeImgSrcOrStarter(src)) continue;
               deck.mediaLibrary.push({ id: uid('m'), name: (file.name || 'Image').replace(/\.[^.]+$/, '').slice(0, 160), src, type: 'image', addedAt: Date.now() });
               added++;
             } catch (_) { /* skip unreadable assets, keep successfully processed files */ }
@@ -12217,7 +12103,7 @@ function inspectQuizPollComponent(el, api) {
         diagnosticsModal.querySelector('#diagnostics-rescan').addEventListener('click', renderDiagnostics);
         diagnosticsModal.addEventListener('click', e => { if (e.target === diagnosticsModal) closeDiagnostics(); });
         document.getElementById('btn-slide-diagnostics')?.addEventListener('click', openDiagnostics);
-        document.addEventListener('keydown', e => {
+        __lc.on(document, 'keydown', e => {
           if (e.key !== 'Escape') return;
           if (overviewModal.classList.contains('open')) closeSlideOverview();
           if (diagnosticsModal.classList.contains('open')) closeDiagnostics();
@@ -12483,6 +12369,40 @@ function inspectQuizPollComponent(el, api) {
             }
             return window.KineticComponents.get(type);
           }
+          const editableCache = new Map();
+          const cloneVisualPart = (part) => {
+            if (!part || typeof part !== 'object') return part;
+            const copy = { ...part };
+            if (Array.isArray(part.actions)) copy.actions = part.actions.map(a => ({ ...a }));
+            return copy;
+          };
+          const cloneVisualModel = (m) => {
+            if (!m || typeof m !== 'object') return null;
+            return {
+              ...m,
+              variables: Array.isArray(m.variables) ? m.variables.map(v => ({ ...v })) : [],
+              elements: Array.isArray(m.elements) ? m.elements.map(cloneVisualPart) : [],
+            };
+          };
+          function getUsedComponentTypes() {
+            const used = new Set();
+            (deck.slides || []).forEach(slide => (slide.elements || []).forEach(el => { if (el?.type) used.add(el.type); }));
+            return used;
+          }
+          function isComponentEditable(type, record) {
+            if (record?.visualModel && Array.isArray(record.visualModel.elements)) return true;
+            if (editableCache.has(type)) return editableCache.get(type);
+            const definition = getComponentDefinition(type);
+            let ok = false;
+            if (definition && typeof definition.createDefaultData === 'function') {
+              try {
+                const candidate = definition.createDefaultData();
+                ok = !!(candidate && Array.isArray(candidate.elements) && Array.isArray(candidate.variables));
+              } catch (_) { ok = false; }
+            }
+            editableCache.set(type, ok);
+            return ok;
+          }
           function upsertRecord(definition, source, enabled = true, visualModel = null) {
             const old = records.find(item => item.type === definition.type);
             let model = visualModel;
@@ -12494,12 +12414,14 @@ function inspectQuizPollComponent(el, api) {
                 if (candidate && Array.isArray(candidate.elements) && Array.isArray(candidate.variables)) model = candidate;
               } catch (_) { model = null; }
             }
+            const storedModel = model && Array.isArray(model.elements) ? cloneVisualModel(model) : null;
             const record = {
               type: definition.type, name: definition.name, version: definition.version,
               enabled: !!enabled, source, kind: 'visual',
-              ...(model && Array.isArray(model.elements) ? { visualModel: deepClone(model) } : {}),
+              ...(storedModel ? { visualModel: storedModel } : {}),
               installedAt: old?.installedAt || new Date().toISOString()
             };
+            editableCache.set(definition.type, !!storedModel);
             records = records.filter(item => item.type !== definition.type);
             records.push(record); persistRecords();
             return record;
@@ -12510,17 +12432,19 @@ function inspectQuizPollComponent(el, api) {
             const query = String(searchInput?.value || '').trim().toLowerCase();
             const all = definitions();
             const shown = all.filter(item => !query || `${item.name} ${item.type} ${item.description || ''}`.toLowerCase().includes(query));
-            listHost.replaceChildren();
             countHost.textContent = String(all.length);
             if (!shown.length) {
               const empty = document.createElement('div'); empty.className = 'rounded-lg border border-dashed border-subtle p-4 text-center text-[10px] text-muted';
               empty.textContent = all.length ? 'No components match your search.' : 'No custom components yet. Create your first reusable block above.';
-              listHost.appendChild(empty); return;
+              listHost.replaceChildren(empty); return;
             }
+            const usedTypes = getUsedComponentTypes();
+            const recordMap = new Map(records.map(item => [item.type, item]));
+            const frag = document.createDocumentFragment();
             shown.forEach(definition => {
-              const record = records.find(item => item.type === definition.type);
+              const record = recordMap.get(definition.type);
               const enabled = record ? record.enabled !== false : !COMPONENT_DISABLED_TYPES.has(definition.type);
-              const inUse = componentInUse(definition.type);
+              const inUse = usedTypes.has(definition.type);
               const row = document.createElement('article');
               row.className = 'rounded-lg border border-subtle bg-soft p-2.5 grid gap-2';
               const head = document.createElement('div'); head.className = 'flex items-start gap-2';
@@ -12533,7 +12457,7 @@ function inspectQuizPollComponent(el, api) {
               head.append(icon, meta, state);
               const actions = document.createElement('div'); actions.className = 'grid grid-cols-2 gap-1.5';
               const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'brutal-btn bg-cream rounded px-2 py-1.5 text-[9px] font-bold'; edit.textContent = 'EDIT DESIGN';
-              const editable = !!(record?.visualModel && Array.isArray(record.visualModel.elements)) || !!getVisualModel(definition.type);
+              const editable = isComponentEditable(definition.type, record);
               edit.disabled = !editable; edit.title = editable ? 'Reopen this component in the visual builder' : 'This component was not created with the visual builder';
               edit.addEventListener('click', () => { try { window.KineticVisualBuilder?.edit(definition.type); } catch (error) { setStatus(error.message || String(error), true); } });
               const insert = document.createElement('button'); insert.type = 'button'; insert.className = 'brutal-btn-orange rounded px-2 py-1.5 text-[9px] font-bold'; insert.textContent = '＋ INSERT'; insert.disabled = !enabled;
@@ -12542,7 +12466,7 @@ function inspectQuizPollComponent(el, api) {
               toggle.addEventListener('click', () => {
                 const next = !enabled; updateEnabledCatalog(definition.type, next);
                 const source = window.KineticComponents.getBundle(definition.type) || record?.source || '';
-                upsertRecord(definition, source, next); renderComponentList();
+                upsertRecord(definition, source, next, record?.visualModel || null); renderComponentList();
                 setStatus(`${definition.name} ${next ? 'is available in' : 'is hidden from'} the Blocks catalog.`);
               });
               const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'brutal-btn bg-cream rounded px-2 py-1.5 text-[9px] font-bold text-[#D92626]'; remove.textContent = 'DELETE'; remove.disabled = inUse;
@@ -12550,6 +12474,7 @@ function inspectQuizPollComponent(el, api) {
               remove.addEventListener('click', () => {
                 try {
                   unregisterCustom(definition.type);
+                  editableCache.delete(definition.type);
                   records = records.filter(item => item.type !== definition.type); persistRecords();
                   renderComponentList(); setStatus(`${definition.name} deleted from your component library.`);
                 } catch (error) { setStatus(error.message || String(error), true); }
@@ -12561,8 +12486,9 @@ function inspectQuizPollComponent(el, api) {
               actions.append(edit, insert, duplicate, toggle);
               remove.classList.add('col-span-2');
               actions.append(remove);
-              row.append(head, actions, useNote); listHost.appendChild(row);
+              row.append(head, actions, useNote); frag.appendChild(row);
             });
+            listHost.replaceChildren(frag);
           }
           function exportLibrary() {
             const components = definitions().map(definition => {
@@ -12618,14 +12544,14 @@ function inspectQuizPollComponent(el, api) {
           }
           function getVisualModel(type) {
             const record = records.find(item => item.type === type);
-            if (record?.visualModel && Array.isArray(record.visualModel.elements)) return deepClone(record.visualModel);
+            if (record?.visualModel && Array.isArray(record.visualModel.elements)) return cloneVisualModel(record.visualModel);
             const definition = getComponentDefinition(type);
             if (!definition || typeof definition.createDefaultData !== 'function') return null;
             try {
               const model = definition.createDefaultData();
               // Older visual components may not have the visualTemplate marker; their
               // declarative elements + variables are enough to identify editable templates.
-              return model && Array.isArray(model.elements) && Array.isArray(model.variables) ? deepClone(model) : null;
+              return model && Array.isArray(model.elements) && Array.isArray(model.variables) ? cloneVisualModel(model) : null;
             } catch (_) { return null; }
           }
           function reconcileVisualInstances(type, nextModel, nextVersion, previousModel = null) {
@@ -12634,7 +12560,19 @@ function inspectQuizPollComponent(el, api) {
             const previousVars = new Map((previousModel?.variables || []).map(variable => [variable.name, variable]));
             const sameValue = (a, b) => {
               if (Object.is(a, b)) return true;
-              try { return JSON.stringify(a) === JSON.stringify(b); } catch (_) { return false; }
+              if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+              if (Array.isArray(a) || Array.isArray(b)) {
+                if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+                for (let i = 0; i < a.length; i++) if (!sameValue(a[i], b[i])) return false;
+                return true;
+              }
+              const ak = Object.keys(a), bk = Object.keys(b);
+              if (ak.length !== bk.length) return false;
+              for (let i = 0; i < ak.length; i++) {
+                const k = ak[i];
+                if (!Object.prototype.hasOwnProperty.call(b, k) || !sameValue(a[k], b[k])) return false;
+              }
+              return true;
             };
             let changed = 0;
             (deck.slides || []).forEach(slide => (slide.elements || []).forEach(el => {
@@ -12644,7 +12582,7 @@ function inspectQuizPollComponent(el, api) {
               const oldParts = new Map((oldData.elements || []).map(part => [part.id, part]));
               const oldVars = new Map((oldData.variables || []).map(variable => [variable.name, variable]));
               const nextElements = (nextModel.elements || []).map(template => {
-                const part = deepClone(template);
+                const part = cloneVisualPart(template);
                 const oldPart = oldParts.get(template.id);
                 const previousPart = previousParts.get(template.id);
                 if (oldPart) Object.keys(template).forEach(key => {
@@ -12652,18 +12590,20 @@ function inspectQuizPollComponent(el, api) {
                   const explicitlyOverridden = oldOverrides.has(overrideKey);
                   const differsFromPreviousTemplate = previousPart && Object.prototype.hasOwnProperty.call(oldPart, key) && Object.prototype.hasOwnProperty.call(previousPart, key) && !sameValue(oldPart[key], previousPart[key]);
                   if ((explicitlyOverridden || differsFromPreviousTemplate) && Object.prototype.hasOwnProperty.call(oldPart, key)) {
-                    part[key] = deepClone(oldPart[key]);
+                    const val = oldPart[key];
+                    part[key] = (val && typeof val === 'object') ? deepClone(val) : val;
                     oldOverrides.add(overrideKey);
                   }
                 });
                 return part;
               });
               const nextVariables = (nextModel.variables || []).map(template => {
-                const variable = deepClone(template);
+                const variable = { ...template };
                 const oldVariable = oldVars.get(template.name);
                 const previousVariable = previousVars.get(template.name);
                 if (oldVariable && (oldOverrides.has(`variable:${template.name}:value`) || (previousVariable && !sameValue(oldVariable.value, previousVariable.value)))) {
-                  variable.value = deepClone(oldVariable.value);
+                  const val = oldVariable.value;
+                  variable.value = (val && typeof val === 'object') ? deepClone(val) : val;
                   oldOverrides.add(`variable:${template.name}:value`);
                 }
                 return variable;
@@ -12729,11 +12669,12 @@ function inspectQuizPollComponent(el, api) {
             updateVisualSource(type, source, visualModel) {
               const existing = records.find(item => item.type === type);
               if (!existing) throw new Error('This saved visual component could not be found in My Blocks.');
-              const previousModel = getVisualModel(type);
-              const deckBefore = deepClone(deck);
+              const previousModel = existing.visualModel ? cloneVisualModel(existing.visualModel) : getVisualModel(type);
+              const inUse = componentInUse(type);
+              const deckBefore = inUse ? deepClone(deck) : null;
               const definition = executeVisualBundle(source, type, true);
-              const nextModel = deepClone(visualModel || definition.createDefaultData());
-              const changed = reconcileVisualInstances(type, nextModel, definition.version, previousModel);
+              const nextModel = cloneVisualModel(visualModel || definition.createDefaultData());
+              const changed = inUse ? reconcileVisualInstances(type, nextModel, definition.version, previousModel) : 0;
               if (changed) recordHistory('Update Component Template', deckBefore, {
                 componentChange: {
                   type,
@@ -12744,7 +12685,7 @@ function inspectQuizPollComponent(el, api) {
               upsertRecord(definition, source, existing.enabled !== false, nextModel);
               updateEnabledCatalog(type, existing.enabled !== false);
               renderComponentList();
-              try { renderAll(); } catch (error) { console.warn('Component update rendered with a warning:', error); }
+              if (changed) { try { renderAll(); } catch (error) { console.warn('Component update rendered with a warning:', error); } }
               setStatus(`Updated “${definition.name}”. ${changed} existing instance${changed === 1 ? '' : 's'} synchronized; per-instance customizations preserved.`);
               return type;
             }
@@ -12805,7 +12746,7 @@ function inspectQuizPollComponent(el, api) {
 
           const builderStyle = document.createElement('style');
           builderStyle.textContent = `
-            #kds-visual-builder-modal{position:fixed;inset:0;z-index:12025;display:none;align-items:center;justify-content:center;padding:10px;background:rgba(12,12,18,.72);backdrop-filter:blur(2px)}
+            #kds-visual-builder-modal{position:fixed;inset:0;z-index:12025;display:none;align-items:center;justify-content:center;padding:10px;background:rgba(12,12,18,.78)}
             #kds-visual-builder-modal.open{display:flex}
             #kds-visual-builder-modal .vb-window{width:min(1520px,98vw);height:min(95vh,1020px);display:flex;flex-direction:column;overflow:hidden;background:var(--bg-cream);color:var(--ink-black);border:1.5px solid var(--ink-black);border-radius:12px;box-shadow:8px 8px 0 rgba(0,0,0,.4)}
             #kds-visual-builder-modal .vb-header{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;padding:9px 14px;border-bottom:1px solid var(--surface-border);background:var(--bg-cream);color:var(--ink-black);overflow-x:auto}
@@ -12819,21 +12760,38 @@ function inspectQuizPollComponent(el, api) {
             #kds-visual-builder-modal .vb-btn.primary:hover:not(:disabled){filter:brightness(1.06)}
             #kds-visual-builder-modal .vb-btn:disabled{opacity:.38;cursor:not-allowed}
             #kds-visual-builder-modal .vb-main{display:grid;grid-template-columns:208px minmax(0,1fr) 316px;min-height:0;flex:1}
-            #kds-visual-builder-modal .vb-panel{min-height:0;overflow:auto;padding:12px;border-right:1px solid var(--surface-border);background:var(--bg-cream);color:var(--ink-black)}
+            #kds-visual-builder-modal .vb-panel{min-height:0;overflow:auto;padding:12px;border-right:1px solid var(--surface-border);background:var(--bg-cream);color:var(--ink-black);contain:layout style paint}
             #kds-visual-builder-modal .vb-panel:last-child{border-right:0;border-left:1px solid var(--surface-border)}
             #kds-visual-builder-modal .vb-sec-title{font-size:10px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-muted);margin:0 0 8px}
-            #kds-visual-builder-modal .vb-center{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-width:0;min-height:0;overflow:auto;padding:18px;background:color-mix(in srgb,var(--ink-black) 7%,var(--bg-cream))}
+            #kds-visual-builder-modal .vb-center{position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;overflow:hidden;padding:12px 16px;background:color-mix(in srgb,var(--ink-black) 7%,var(--bg-cream))}
+            #kds-visual-builder-modal .vb-center-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;font-size:10px;color:var(--ink-muted);font-variant-numeric:tabular-nums;flex-shrink:0}
+            #kds-visual-builder-modal .vb-zoom-bar{display:flex;align-items:center;gap:3px;flex-shrink:0}
+            #kds-visual-builder-modal .vb-zoom-bar .vb-btn{padding:3px 7px;font-size:10px;min-width:0}
             #kds-visual-builder-modal .vb-palette-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
             #kds-visual-builder-modal .vb-palette-item{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;padding:8px 9px;border:1px solid var(--surface-border);border-radius:7px;background:var(--surface-soft);color:var(--ink-black);text-align:left;font-size:10px;font-weight:700;cursor:grab;transition:border-color .14s ease,background .14s ease}
             #kds-visual-builder-modal .vb-palette-item span.ico{font-size:13px;line-height:1;opacity:.85}
             #kds-visual-builder-modal .vb-palette-item:hover{border-color:var(--accent-orange);background:color-mix(in srgb,var(--accent-orange) 12%,var(--bg-cream))}
             #kds-visual-builder-modal .vb-palette-item:active{cursor:grabbing}
-            #kds-visual-builder-modal .vb-canvas-wrap{position:relative;max-width:100%;max-height:100%;display:flex;align-items:center;justify-content:center;width:100%}
-            #kds-visual-builder-modal .vb-canvas{position:relative;width:min(820px,100%);aspect-ratio:16/9;background:var(--bg-cream);color:var(--ink-black);border:1.5px solid var(--ink-black);box-shadow:6px 6px 0 color-mix(in srgb,var(--ink-black) 24%,transparent);overflow:visible;touch-action:none}
+            #kds-visual-builder-modal .vb-canvas-wrap{position:relative;flex:1;min-height:0;min-width:0;width:100%;overflow:auto;display:flex;padding:18px;box-sizing:border-box;user-select:none}
+            #kds-visual-builder-modal .vb-canvas-stage{margin:auto;flex-shrink:0;position:relative;display:flex;align-items:center;justify-content:center}
+            #kds-visual-builder-modal .vb-canvas{position:relative;width:820px;flex-shrink:0;aspect-ratio:16/9;background:var(--bg-cream);color:var(--ink-black);border:1.5px solid var(--ink-black);box-shadow:6px 6px 0 color-mix(in srgb,var(--ink-black) 24%,transparent);overflow:visible;touch-action:none;contain:layout style}
             #kds-visual-builder-modal .vb-canvas.show-grid{background-image:radial-gradient(color-mix(in srgb,var(--ink-black) 16%,transparent) 1px,transparent 1px);background-size:18px 18px}
             #kds-visual-builder-modal .vb-part{position:absolute;display:flex;align-items:center;justify-content:center;box-sizing:border-box;overflow:hidden;cursor:move;user-select:none;word-break:break-word;font-family:inherit}
-            #kds-visual-builder-modal .vb-part.selected{outline:2px solid var(--accent-orange);outline-offset:1px;overflow:visible}
-            #kds-visual-builder-modal .vb-resize-handle{position:absolute;right:-6px;bottom:-6px;width:12px;height:12px;background:var(--accent-orange);border:1.5px solid var(--ink-black);border-radius:3px;cursor:nwse-resize;z-index:20;touch-action:none}
+            #kds-visual-builder-modal .vb-part.selected{outline:1.5px dashed color-mix(in srgb,var(--accent-orange) 72%,transparent);outline-offset:0}
+            #kds-visual-builder-modal .vb-overlay-layer{position:absolute;inset:0;pointer-events:none;z-index:990}
+            #kds-visual-builder-modal .vb-sel-box{position:absolute;display:none;pointer-events:none;border:2px solid var(--accent-orange);box-sizing:border-box;z-index:992}
+            #kds-visual-builder-modal .vb-sel-box.is-group{border-style:solid}
+            #kds-visual-builder-modal .vb-sel-badge{position:absolute;left:-2px;top:-18px;padding:1px 5px;background:var(--accent-orange);color:var(--on-accent,#fff);font:800 8px var(--font-mono);letter-spacing:.04em;border-radius:3px 3px 0 0;white-space:nowrap;pointer-events:none;display:none}
+            #kds-visual-builder-modal .vb-handle{position:absolute;width:10px;height:10px;background:var(--accent-orange);border:1.5px solid var(--ink-black);border-radius:2px;box-sizing:border-box;pointer-events:auto;touch-action:none;z-index:994}
+            #kds-visual-builder-modal .vb-handle[data-resize-dir="nw"]{left:-6px;top:-6px;cursor:nwse-resize}
+            #kds-visual-builder-modal .vb-handle[data-resize-dir="n"]{left:50%;top:-6px;transform:translateX(-50%);cursor:ns-resize}
+            #kds-visual-builder-modal .vb-handle[data-resize-dir="ne"]{right:-6px;top:-6px;cursor:nesw-resize}
+            #kds-visual-builder-modal .vb-handle[data-resize-dir="e"]{right:-6px;top:50%;transform:translateY(-50%);cursor:ew-resize}
+            #kds-visual-builder-modal .vb-handle[data-resize-dir="se"]{right:-6px;bottom:-6px;cursor:nwse-resize}
+            #kds-visual-builder-modal .vb-handle[data-resize-dir="s"]{left:50%;bottom:-6px;transform:translateX(-50%);cursor:ns-resize}
+            #kds-visual-builder-modal .vb-handle[data-resize-dir="sw"]{left:-6px;bottom:-6px;cursor:nesw-resize}
+            #kds-visual-builder-modal .vb-handle[data-resize-dir="w"]{left:-6px;top:50%;transform:translateY(-50%);cursor:ew-resize}
+            #kds-visual-builder-modal .vb-marquee{position:absolute;display:none;pointer-events:none;z-index:995;border:1.5px dashed var(--accent-orange);background:color-mix(in srgb,var(--accent-orange) 14%,transparent);box-sizing:border-box}
             #kds-visual-builder-modal .vb-guide{position:absolute;pointer-events:none;z-index:999;background:var(--accent-orange);opacity:.85}
             #kds-visual-builder-modal .vb-guide-x{top:0;bottom:0;width:1px}
             #kds-visual-builder-modal .vb-guide-y{left:0;right:0;height:1px}
@@ -12854,6 +12812,10 @@ function inspectQuizPollComponent(el, api) {
             #kds-visual-builder-modal .vb-var-chip{border:1px solid var(--surface-border);border-radius:5px;background:var(--surface-soft);color:var(--ink-black);font:700 9px var(--font-mono);padding:2px 6px;cursor:pointer}
             #kds-visual-builder-modal .vb-var-chip:hover{border-color:var(--accent-orange)}
             #kds-visual-builder-modal .vb-action-card{border:1px solid var(--surface-border);border-radius:8px;padding:8px;background:var(--surface-soft);display:grid;gap:6px;margin-bottom:8px}
+            #kds-visual-builder-modal .vb-group-banner{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;margin-bottom:10px;border:1px solid var(--surface-border);border-radius:7px;background:var(--surface-soft);font-size:10px}
+            #kds-visual-builder-modal .vb-group-tag{font:700 8px var(--font-mono);padding:1px 4px;border:1px solid var(--surface-border);border-radius:3px;color:var(--ink-muted);flex-shrink:0}
+            #kds-visual-builder-modal .vb-member-btn{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;padding:5px 7px;border:1px solid var(--surface-border);border-radius:6px;background:var(--surface-soft);color:var(--ink-black);font-size:10px;text-align:left;cursor:pointer}
+            #kds-visual-builder-modal .vb-member-btn:hover{border-color:var(--accent-orange)}
             #kds-visual-builder-modal .vb-var-input{border:1px solid var(--surface-border);border-radius:6px;background:color-mix(in srgb,var(--ink-black) 6%,var(--bg-cream));color:var(--ink-black);padding:6px;font-size:11px}
             #kds-visual-builder-modal .vb-var-row{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:10px;border:1px solid var(--surface-border);border-radius:6px;background:var(--surface-soft);color:var(--ink-black);padding:5px 7px;font-variant-numeric:tabular-nums}
             #kds-visual-builder-modal .vb-var-row button{background:transparent;border:0;color:var(--ink-muted);font-weight:700;cursor:pointer;padding:0 3px}
@@ -12880,17 +12842,19 @@ function inspectQuizPollComponent(el, api) {
                 <div style="font-size:13px;font-weight:800;line-height:1.15">Component Builder</div>
                 <div class="vb-muted" style="font-size:9px">Matches active deck theme</div>
               </div>
-              <input id="vb-name" aria-label="Component name" value="Custom Block" placeholder="Component name" style="width:170px;flex-shrink:0">
+              <input id="vb-name" aria-label="Component name" value="Custom Block" placeholder="Component name" style="width:162px;flex-shrink:0">
               <input id="vb-type" type="hidden" value="visual-custom-block">
               <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
-                <input id="vb-width" aria-label="Width" type="number" min="240" max="1280" value="800" style="width:62px" title="Width (px)">
+                <input id="vb-width" aria-label="Width" type="number" min="240" max="1280" value="800" style="width:60px" title="Width (px)">
                 <span class="vb-muted">×</span>
-                <input id="vb-height" aria-label="Height" type="number" min="160" max="720" value="450" style="width:62px" title="Height (px)">
+                <input id="vb-height" aria-label="Height" type="number" min="160" max="720" value="450" style="width:60px" title="Height (px)">
               </div>
               <div style="display:flex;align-items:center;gap:5px;margin-left:auto;flex-shrink:0">
                 <button type="button" class="vb-btn" id="vb-templates" title="Start from a ready-made template">Templates</button>
                 <button type="button" class="vb-btn" id="vb-undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
                 <button type="button" class="vb-btn" id="vb-redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
+                <button type="button" class="vb-btn" id="vb-group" title="Group selected parts (Ctrl+G)" disabled>Group</button>
+                <button type="button" class="vb-btn" id="vb-ungroup" title="Ungroup selected parts (Ctrl+Shift+G)" disabled>Ungroup</button>
                 <button type="button" class="vb-btn active" id="vb-snap" title="Toggle snap-to-guides and dot grid">Snap</button>
                 <button type="button" class="vb-btn" id="vb-preview">Preview</button>
                 <button type="button" class="vb-btn primary" id="vb-save">Save component</button>
@@ -12923,14 +12887,22 @@ function inspectQuizPollComponent(el, api) {
                 <div class="vb-muted" style="margin-top:6px">Use <span style="font-family:var(--font-mono);font-weight:700">{{name}}</span> in any text or label to show a live variable value.</div>
               </aside>
               <section class="vb-center">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:min(820px,100%);font-size:10px;color:var(--ink-muted);font-variant-numeric:tabular-nums">
+                <div class="vb-center-bar">
                   <span id="vb-canvas-label">800 × 450</span>
-                  <span id="vb-mode-label">Edit mode · Drag, resize, or use arrow keys</span>
+                  <div class="vb-zoom-bar" aria-label="Canvas zoom">
+                    <button type="button" class="vb-btn" id="vb-zoom-out" title="Zoom out (Ctrl+-)">−</button>
+                    <button type="button" class="vb-btn" id="vb-zoom-reset" title="Reset zoom to 100% (Ctrl+0)">100%</button>
+                    <button type="button" class="vb-btn" id="vb-zoom-in" title="Zoom in (Ctrl++)">+</button>
+                    <button type="button" class="vb-btn" id="vb-zoom-fit" title="Fit canvas to window">Fit</button>
+                  </div>
+                  <span id="vb-mode-label">Edit mode · Drag to select or move</span>
                 </div>
-                <div class="vb-canvas-wrap">
-                  <div id="vb-canvas" class="vb-canvas show-grid" aria-label="Component design canvas"></div>
+                <div class="vb-canvas-wrap" id="vb-canvas-wrap">
+                  <div class="vb-canvas-stage" id="vb-canvas-stage">
+                    <div id="vb-canvas" class="vb-canvas show-grid" aria-label="Component design canvas"></div>
+                  </div>
                 </div>
-                <div class="vb-muted">Shortcuts: Ctrl+Z undo · Ctrl+D duplicate · Del remove · Arrow keys nudge (Shift for 10px)</div>
+                <div class="vb-muted" style="text-align:center;flex-shrink:0">Ctrl+Z/Y undo/redo · Ctrl+C/X/V/D copy/cut/paste/dup · Ctrl+G/Shift+G group/ungroup · Ctrl+A all · Double-click group member · Ctrl+Wheel zoom</div>
               </section>
               <aside class="vb-panel">
                 <div class="vb-sec-title">Properties</div>
@@ -12948,16 +12920,295 @@ function inspectQuizPollComponent(el, api) {
           modal.appendChild(win); document.body.appendChild(modal);
 
           const $ = selector => win.querySelector(selector);
-          const canvas = $('#vb-canvas'), inspector = $('#vb-inspector'), layers = $('#vb-layers');
+          const canvas = $('#vb-canvas'), canvasWrap = $('#vb-canvas-wrap'), inspector = $('#vb-inspector'), layers = $('#vb-layers');
           const imgUploadInput = $('#vb-img-upload');
-          let model = null, selectedId = null, preview = false, previewRuntime = null, dragState = null, editingType = null;
+          let model = null, selectedIds = new Set(), primarySelectedId = null, focusedPartInGroup = false;
+          let preview = false, previewRuntime = null, dragState = null, editingType = null;
           let snapEnabled = true, activeGuides = [];
           let undoStack = [], redoStack = [], uploadTargetPartId = null, templateModal = null;
+          let vbClipboard = [], pasteCount = 0;
+          let canvasZoom = 1, canvasBaseWidth = 820;
+          let partNodes = new Map(), layerRows = new Map(), headingNode = null;
+          let overlayLayerEl = null, selectionBoxEl = null, selectionBadgeEl = null, marqueeBoxEl = null, guideLayerEl = null;
+          let guidePool = [], dragRaf = 0, pendingDragEvent = null, dragSnapSiblings = null, activeListenersBound = false;
 
-          const uidLocal = () => 'part-' + Math.random().toString(36).slice(2,9);
+          const uidLocal = (prefix = 'part') => `${prefix}-${Math.random().toString(36).slice(2,9)}`;
           const clampLocal = (v,min,max) => Math.max(min,Math.min(max,Number(v)||0));
           const status = (message, error=false) => { $('#vb-status').textContent=String(message); $('#vb-status').style.color=error?'var(--danger-ink,#D92626)':'var(--ink-muted)'; };
-          const snapshotModel = () => model ? JSON.parse(JSON.stringify(model)) : null;
+          const clonePartFast = (part) => {
+            if (!part || typeof part !== 'object') return part;
+            const copy = { ...part };
+            if (Array.isArray(part.actions)) copy.actions = part.actions.map(a => ({ ...a }));
+            return copy;
+          };
+          const cloneModelFast = (m) => {
+            if (!m || typeof m !== 'object') return null;
+            return {
+              ...m,
+              variables: Array.isArray(m.variables) ? m.variables.map(v => ({ ...v })) : [],
+              elements: Array.isArray(m.elements) ? m.elements.map(clonePartFast) : [],
+            };
+          };
+          const snapshotModel = () => model ? cloneModelFast(model) : null;
+          const getVarsMap = () => {
+            const varsMap = {};
+            (model?.variables || []).forEach(v => { varsMap[v.name] = v.value; });
+            return varsMap;
+          };
+          const getSelectedParts = () => model ? model.elements.filter(item => selectedIds.has(item.id)) : [];
+          const getSharedGroupId = (parts) => {
+            if (!parts || parts.length < 2) return null;
+            const gid = parts[0]?.groupId;
+            if (!gid) return null;
+            return parts.every(p => p.groupId === gid) ? gid : null;
+          };
+          const hasAnyGroupedSelected = (parts) => (parts || []).some(p => !!p.groupId);
+          const syncToolbarSelectionState = () => {
+            const selParts = getSelectedParts();
+            const shared = getSharedGroupId(selParts);
+            const grpBtn = $('#vb-group');
+            const ungrpBtn = $('#vb-ungroup');
+            if (grpBtn) grpBtn.disabled = preview || selParts.length < 2 || !!shared;
+            if (ungrpBtn) ungrpBtn.disabled = preview || !hasAnyGroupedSelected(selParts);
+          };
+          const ensureOverlayLayer = () => {
+            if (!overlayLayerEl) {
+              overlayLayerEl = document.createElement('div');
+              overlayLayerEl.className = 'vb-overlay-layer';
+              selectionBoxEl = document.createElement('div');
+              selectionBoxEl.className = 'vb-sel-box';
+              selectionBadgeEl = document.createElement('div');
+              selectionBadgeEl.className = 'vb-sel-badge';
+              selectionBoxEl.appendChild(selectionBadgeEl);
+              ['nw','n','ne','e','se','s','sw','w'].forEach(dir => {
+                const h = document.createElement('span');
+                h.className = 'vb-handle';
+                h.dataset.resizeDir = dir;
+                h.setAttribute('aria-label', `Resize ${dir}`);
+                selectionBoxEl.appendChild(h);
+              });
+              marqueeBoxEl = document.createElement('div');
+              marqueeBoxEl.className = 'vb-marquee';
+              guideLayerEl = document.createElement('div');
+              guideLayerEl.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:999';
+              overlayLayerEl.append(selectionBoxEl, marqueeBoxEl, guideLayerEl);
+            }
+            return overlayLayerEl;
+          };
+          const applyZoom = (nextZoom) => {
+            canvasZoom = Math.round(clampLocal(nextZoom, 0.25, 2.5) * 100) / 100;
+            const w = Math.round(canvasBaseWidth * canvasZoom);
+            canvas.style.width = `${w}px`;
+            const resetBtn = $('#vb-zoom-reset');
+            if (resetBtn) resetBtn.textContent = `${Math.round(canvasZoom * 100)}%`;
+          };
+          const fitZoom = () => {
+            if (!canvasWrap || !model) { applyZoom(1); return; }
+            const availW = Math.max(240, canvasWrap.clientWidth - 48);
+            const availH = Math.max(160, canvasWrap.clientHeight - 48);
+            const ratio = model.height / Math.max(1, model.width);
+            const fitW = Math.min(availW, availH / Math.max(0.05, ratio));
+            applyZoom(clampLocal(fitW / canvasBaseWidth, 0.25, 2.0));
+          };
+          const syncGuideElements = (guides) => {
+            if (!guideLayerEl) return;
+            const list = Array.isArray(guides) ? guides : [];
+            while (guidePool.length < list.length) {
+              const line = document.createElement('div');
+              line.className = 'vb-guide';
+              guideLayerEl.appendChild(line);
+              guidePool.push(line);
+            }
+            for (let i = 0; i < guidePool.length; i++) {
+              const line = guidePool[i];
+              if (i >= list.length) { line.style.display = 'none'; continue; }
+              const g = list[i];
+              line.style.display = 'block';
+              if (g.axis === 'x') {
+                line.className = 'vb-guide vb-guide-x';
+                line.style.left = (g.pos / model.width * 100) + '%';
+                line.style.top = '';
+              } else {
+                line.className = 'vb-guide vb-guide-y';
+                line.style.top = (g.pos / model.height * 100) + '%';
+                line.style.left = '';
+              }
+            }
+          };
+          const syncSelectionOverlay = () => {
+            ensureOverlayLayer();
+            if (!model || preview) {
+              selectionBoxEl.style.display = 'none';
+              marqueeBoxEl.style.display = 'none';
+              syncToolbarSelectionState();
+              return;
+            }
+            partNodes.forEach((node, id) => node.classList.toggle('selected', selectedIds.has(id)));
+            layerRows.forEach((entry, id) => entry.row.classList.toggle('active', selectedIds.has(id)));
+            const selParts = getSelectedParts();
+            if (!selParts.length) {
+              selectionBoxEl.style.display = 'none';
+              syncToolbarSelectionState();
+              return;
+            }
+            const bounds = VBH.computeSelectionBounds(selParts);
+            if (!bounds) {
+              selectionBoxEl.style.display = 'none';
+              syncToolbarSelectionState();
+              return;
+            }
+            selectionBoxEl.style.display = 'block';
+            selectionBoxEl.style.left = (bounds.x / model.width * 100) + '%';
+            selectionBoxEl.style.top = (bounds.y / model.height * 100) + '%';
+            selectionBoxEl.style.width = (bounds.w / model.width * 100) + '%';
+            selectionBoxEl.style.height = (bounds.h / model.height * 100) + '%';
+            const sharedGroup = getSharedGroupId(selParts);
+            selectionBoxEl.classList.toggle('is-group', !!sharedGroup);
+            if (sharedGroup) {
+              selectionBadgeEl.style.display = 'block';
+              selectionBadgeEl.textContent = `GROUP · ${selParts.length}`;
+            } else if (selParts.length > 1) {
+              selectionBadgeEl.style.display = 'block';
+              selectionBadgeEl.textContent = `${selParts.length} PARTS`;
+            } else {
+              selectionBadgeEl.style.display = 'none';
+            }
+            syncToolbarSelectionState();
+          };
+          const syncPosInputs = () => {
+            const selParts = getSelectedParts();
+            if (!selParts.length) return;
+            const target = selParts.length === 1 ? selParts[0] : VBH.computeSelectionBounds(selParts);
+            if (!target) return;
+            ['x', 'y', 'w', 'h'].forEach(k => {
+              const inp = inspector.querySelector(`[data-vb-prop="${k}"]`);
+              if (inp && document.activeElement !== inp) inp.value = String(Math.round(target[k] ?? 0));
+            });
+            if (selParts.length === 1) {
+              const fsInp = inspector.querySelector('[data-vb-prop="fontSize"]');
+              if (fsInp && document.activeElement !== fsInp) fsInp.value = String(selParts[0].fontSize ?? '');
+            }
+          };
+          const patchHeading = () => {
+            if (!model) return;
+            const varsMap = getVarsMap();
+            if (!model.title && !model.subtitle) {
+              if (headingNode) { headingNode.remove(); headingNode = null; }
+              return;
+            }
+            if (!headingNode) {
+              headingNode = document.createElement('div');
+              headingNode.style.cssText = 'position:absolute;left:2%;right:2%;top:2%;z-index:2;pointer-events:none;padding:4px 8px;background:color-mix(in srgb,var(--bg-cream) 90%,transparent);color:var(--ink-black);border-radius:6px;';
+              canvas.prepend(headingNode);
+            }
+            headingNode.replaceChildren();
+            if (model.title) { const t = document.createElement('div'); t.textContent = interpText(model.title, varsMap); t.style.cssText = 'font-size:15px;font-weight:800;line-height:1.2'; headingNode.appendChild(t); }
+            if (model.subtitle) { const s = document.createElement('div'); s.textContent = interpText(model.subtitle, varsMap); s.style.cssText = 'font-size:11px;color:var(--ink-muted)'; headingNode.appendChild(s); }
+          };
+          const patchLayerLabel = (p) => {
+            const entry = p && layerRows.get(p.id);
+            if (!entry) return;
+            const niceName = p.type[0].toUpperCase() + p.type.slice(1);
+            entry.label.textContent = `${niceName}${p.text ? ': ' + p.text : p.placeholder ? ': ' + p.placeholder : ''}`;
+          };
+          const patchPartPosition = (p) => {
+            const node = p && partNodes.get(p.id);
+            if (!node) return;
+            node.style.left = (Number(p.x || 0) / model.width * 100) + '%';
+            node.style.top = (Number(p.y || 0) / model.height * 100) + '%';
+            node.style.width = (Number(p.w || 100) / model.width * 100) + '%';
+            node.style.height = (Number(p.h || 40) / model.height * 100) + '%';
+          };
+          const patchPartPositionAndFont = (p) => {
+            const node = p && partNodes.get(p.id);
+            if (!node) return;
+            node.style.left = (Number(p.x || 0) / model.width * 100) + '%';
+            node.style.top = (Number(p.y || 0) / model.height * 100) + '%';
+            node.style.width = (Number(p.w || 100) / model.width * 100) + '%';
+            node.style.height = (Number(p.h || 40) / model.height * 100) + '%';
+            if (p.type !== 'divider' && p.type !== 'image' && Number.isFinite(Number(p.fontSize))) {
+              node.style.fontSize = `${Math.max(8, Math.min(96, Number(p.fontSize)))}px`;
+            }
+          };
+          const patchPartNode = (p) => {
+            if (preview) { renderPreview(); return; }
+            const node = p && partNodes.get(p.id);
+            if (!node) { drawCanvasOnly(); return; }
+            node.style.opacity = p.hidden ? '.45' : '1';
+            applyPartBoxStyle(node, p, model.width, model.height);
+            const varsMap = getVarsMap();
+            if (p.type === 'image') {
+              const src = String(p.src || '');
+              const ok = /^https?:\/\//i.test(src) || /^data:image\/(?:png|jpeg|jpg|gif|webp);/i.test(src);
+              const existingImg = node.querySelector('img');
+              if (ok && existingImg && existingImg.dataset.vbSrc === src) {
+                existingImg.alt = String(p.alt || '');
+                syncSelectionOverlay();
+                return;
+              }
+            }
+            node.replaceChildren();
+            renderPartInnerVisual(node, p, varsMap, false, null, null);
+            syncSelectionOverlay();
+          };
+          const setSelection = (ids, opts = {}) => {
+            const valid = new Set(model ? model.elements.map(x => x.id) : []);
+            selectedIds = new Set();
+            for (const id of (ids || [])) {
+              if (valid.has(id)) selectedIds.add(id);
+            }
+            focusedPartInGroup = !!opts.focused;
+            if (opts.primary && selectedIds.has(opts.primary)) primarySelectedId = opts.primary;
+            else primarySelectedId = selectedIds.size ? selectedIds.values().next().value : null;
+            syncSelectionOverlay();
+            if (opts.rebuildInspector !== false) renderInspector();
+          };
+          const selectPartOnly = (nextId, opts = {}) => {
+            if (!nextId) { setSelection([], opts); return; }
+            setSelection([nextId], { primary: nextId, focused: !!opts.focused, rebuildInspector: opts.rebuildInspector });
+          };
+          const unbindActiveDragListeners = () => {
+            if (!activeListenersBound) return;
+            activeListenersBound = false;
+            window.removeEventListener('pointermove', handleCanvasPointerMove);
+            window.removeEventListener('pointerup', handleCanvasPointerUp);
+            window.removeEventListener('pointercancel', handleCanvasPointerUp);
+          };
+          const bindActiveDragListeners = () => {
+            if (activeListenersBound) return;
+            activeListenersBound = true;
+            window.addEventListener('pointermove', handleCanvasPointerMove);
+            window.addEventListener('pointerup', handleCanvasPointerUp);
+            window.addEventListener('pointercancel', handleCanvasPointerUp);
+          };
+          const pruneSelection = () => {
+            if (!model) { selectedIds.clear(); primarySelectedId = null; return; }
+            const valid = new Set(model.elements.map(x => x.id));
+            selectedIds = new Set([...selectedIds].filter(id => valid.has(id)));
+            if (!primarySelectedId || !selectedIds.has(primarySelectedId)) {
+              primarySelectedId = selectedIds.size ? selectedIds.values().next().value : null;
+            }
+          };
+          const closeBuilder = () => {
+            closeTemplateModal();
+            unbindActiveDragListeners();
+            if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = 0; }
+            pendingDragEvent = null;
+            dragState = null;
+            dragSnapSiblings = null;
+            activeGuides = [];
+            syncGuideElements([]);
+            if (marqueeBoxEl) marqueeBoxEl.style.display = 'none';
+            if (selectionBoxEl) selectionBoxEl.style.display = 'none';
+            partNodes.clear();
+            layerRows.clear();
+            headingNode = null;
+            undoStack = [];
+            redoStack = [];
+            syncHistoryBtns();
+            modal.classList.remove('open');
+            editingType = null;
+          };
           const syncHistoryBtns = () => {
             $('#vb-undo').disabled = !undoStack.length;
             $('#vb-redo').disabled = !redoStack.length;
@@ -12974,7 +13225,7 @@ function inspectQuizPollComponent(el, api) {
             if (!undoStack.length) return;
             redoStack.push(snapshotModel());
             model = undoStack.pop();
-            if (selectedId && !model.elements.some(p => p.id === selectedId)) selectedId = null;
+            pruneSelection();
             $('#vb-name').value = model.name; $('#vb-width').value = model.width; $('#vb-height').value = model.height;
             syncHistoryBtns(); syncVariables(); draw(); status('Undid last change.');
           };
@@ -12982,7 +13233,7 @@ function inspectQuizPollComponent(el, api) {
             if (!redoStack.length) return;
             undoStack.push(snapshotModel());
             model = redoStack.pop();
-            if (selectedId && !model.elements.some(p => p.id === selectedId)) selectedId = null;
+            pruneSelection();
             $('#vb-name').value = model.name; $('#vb-width').value = model.width; $('#vb-height').value = model.height;
             syncHistoryBtns(); syncVariables(); draw(); status('Redid change.');
           };
@@ -13003,7 +13254,7 @@ function inspectQuizPollComponent(el, api) {
 
           const defaultPart = (type, x=260, y=170) => {
             const common = {
-              id: uidLocal(), type, x, y, w: 220, h: 60,
+              id: uidLocal('part'), type, x, y, w: 220, h: 60,
               text: 'Text', color: '#121212', bg: '#F3EDE2', border: '#121212',
               colorRole: 'ink', bgRole: 'surface-soft', borderRole: 'ink',
               fontSize: 18, bold: false, align: 'center', radius: 9, borderWidth: 1.5,
@@ -13023,12 +13274,17 @@ function inspectQuizPollComponent(el, api) {
             return common;
           };
 
-          function selectedPart() { return model?.elements.find(item => item.id === selectedId) || null; }
+          function selectedPart() {
+            if (selectedIds.size !== 1) return null;
+            const onlyId = selectedIds.values().next().value;
+            return model?.elements.find(item => item.id === onlyId) || null;
+          }
           function countVarUsage(varName) {
             let n = 0;
+            const re = new RegExp(`\\{\\{\\s*${varName}\\s*\\}\\}`);
             (model?.elements || []).forEach(p => {
               if (p.bind === varName) n++;
-              if (typeof p.text === 'string' && new RegExp(`\\{\\{\\s*${varName}\\s*\\}\\}`).test(p.text)) n++;
+              if (typeof p.text === 'string' && p.text.includes('{{') && re.test(p.text)) n++;
               normActionList(p).forEach(a => {
                 if (a.variable === varName) n++;
                 if (a.condition !== 'always' && a.conditionVariable === varName) n++;
@@ -13062,33 +13318,111 @@ function inspectQuizPollComponent(el, api) {
             const pos = (Number.isFinite(x) && Number.isFinite(y)) ? { x, y } : findFreePartPosition(p);
             p.x = Math.round(clampLocal(pos.x, 0, Math.max(0, model.width - p.w)));
             p.y = Math.round(clampLocal(pos.y, 0, Math.max(0, model.height - p.h)));
-            model.elements.push(p); selectedId = p.id; draw(); status(`Added ${type}.`);
+            model.elements.push(p);
+            selectedIds = new Set([p.id]);
+            primarySelectedId = p.id;
+            focusedPartInGroup = false;
+            draw(); status(`Added ${type}.`);
           }
 
-          function duplicateSelectedPart() {
-            const p = selectedPart();
-            if (!p) return;
-            pushUndo();
-            const copy = JSON.parse(JSON.stringify(p));
-            copy.id = uidLocal();
-            copy.x = Math.round(clampLocal(copy.x + 20, 0, Math.max(0, model.width - copy.w)));
-            copy.y = Math.round(clampLocal(copy.y + 20, 0, Math.max(0, model.height - copy.h)));
-            model.elements.push(copy); selectedId = copy.id; draw(); status('Duplicated part.');
+          function selectAllParts() {
+            if (preview || !model?.elements.length) return;
+            setSelection(model.elements.map(p => p.id), { focused: false });
+            status(`Selected all ${model.elements.length} part(s).`);
           }
 
-          function deleteSelectedPart() {
-            const p = selectedPart();
-            if (!p) return;
+          function groupSelected() {
+            const selParts = getSelectedParts();
+            if (selParts.length < 2) return;
             pushUndo();
-            model.elements = model.elements.filter(x => x.id !== p.id);
+            const gid = uidLocal('grp');
+            selParts.forEach(p => { p.groupId = gid; });
+            focusedPartInGroup = false;
+            drawLayers();
+            syncSelectionOverlay();
+            renderInspector();
+            status(`Grouped ${selParts.length} parts.`);
+          }
+
+          function ungroupSelected() {
+            const selParts = getSelectedParts();
+            const gids = new Set(selParts.map(p => p.groupId).filter(Boolean));
+            if (!gids.size) return;
+            pushUndo();
+            let count = 0;
+            model.elements.forEach(p => {
+              if (p.groupId && gids.has(p.groupId)) {
+                delete p.groupId;
+                count++;
+              }
+            });
+            focusedPartInGroup = false;
+            drawLayers();
+            syncSelectionOverlay();
+            renderInspector();
+            status(`Ungrouped ${count} parts.`);
+          }
+
+          function copySelected(silent = false) {
+            const selParts = getSelectedParts();
+            if (!selParts.length) return false;
+            vbClipboard = selParts.map(clonePartFast);
+            pasteCount = 0;
+            if (!silent) status(`Copied ${selParts.length} part${selParts.length === 1 ? '' : 's'}.`);
+            return true;
+          }
+
+          function cutSelected() {
+            if (!copySelected(true)) return;
+            const n = vbClipboard.length;
+            deleteSelectedParts(true);
+            status(`Cut ${n} part${n === 1 ? '' : 's'}.`);
+          }
+
+          function pasteClipboard() {
+            if (!vbClipboard.length || !model) return;
+            pushUndo();
+            pasteCount++;
+            const step = pasteCount * 20;
+            const clones = VBH.clonePartsWithRemap(vbClipboard, step, step, model.width, model.height, uidLocal);
+            model.elements.push(...clones);
+            selectedIds = new Set(clones.map(c => c.id));
+            primarySelectedId = clones[0]?.id || null;
+            focusedPartInGroup = false;
+            draw();
+            status(`Pasted ${clones.length} part${clones.length === 1 ? '' : 's'}.`);
+          }
+
+          function duplicateSelectedParts() {
+            const selParts = getSelectedParts();
+            if (!selParts.length) return;
+            pushUndo();
+            const clones = VBH.clonePartsWithRemap(selParts, 20, 20, model.width, model.height, uidLocal);
+            model.elements.push(...clones);
+            selectedIds = new Set(clones.map(c => c.id));
+            primarySelectedId = clones[0]?.id || null;
+            focusedPartInGroup = false;
+            draw();
+            status(`Duplicated ${clones.length} part${clones.length === 1 ? '' : 's'}.`);
+          }
+
+          function deleteSelectedParts(silent = false) {
+            if (!selectedIds.size) return;
+            const removedSet = new Set(selectedIds);
+            pushUndo();
+            model.elements = model.elements.filter(x => !removedSet.has(x.id));
             model.elements.forEach(item => {
               const acts = normActionList(item);
               if (acts.length) {
-                item.actions = acts.map(a => a.target === p.id ? { ...a, type: 'none', target: '' } : a);
+                item.actions = acts.map(a => removedSet.has(a.target) ? { ...a, type: 'none', target: '' } : a);
                 delete item.action;
               }
             });
-            selectedId = null; draw(); status('Removed part.');
+            selectedIds.clear();
+            primarySelectedId = null;
+            focusedPartInGroup = false;
+            draw();
+            if (!silent) status(`Removed ${removedSet.size} part${removedSet.size === 1 ? '' : 's'}.`);
           }
 
           function moveLayer(id, dir) {
@@ -13114,14 +13448,22 @@ function inspectQuizPollComponent(el, api) {
               model.variables = fresh.variables || [];
               model.elements = fresh.elements || [];
               if (!editingType) syncUniqueSlug();
-              selectedId = model.elements[0]?.id || null;
+              const firstGroup = model.elements[0]?.groupId;
+              if (firstGroup) {
+                selectedIds = new Set(model.elements.filter(p => p.groupId === firstGroup).map(p => p.id));
+                primarySelectedId = model.elements[0]?.id || null;
+              } else {
+                selectedIds = model.elements[0] ? new Set([model.elements[0].id]) : new Set();
+                primarySelectedId = model.elements[0]?.id || null;
+              }
+              focusedPartInGroup = false;
               $('#vb-name').value = model.name;
               $('#vb-width').value = model.width;
               $('#vb-height').value = model.height;
               preview = false; previewRuntime = null;
               $('#vb-preview').textContent = 'Preview';
-              syncVariables(); draw();
-              status(`Loaded “${tpl.name}” template.`);
+              syncVariables(); draw(); fitZoom();
+              status(`Loaded “${tpl.name}” template${firstGroup ? ' (grouped — drag or resize together, or Ungroup)' : ''}.`);
             };
             closeTemplateModal();
             if (model.elements.length && tpl.id !== 'blank') {
@@ -13143,7 +13485,7 @@ function inspectQuizPollComponent(el, api) {
             dialog.className = 'vb-tpl-dialog';
             const hdr = document.createElement('div');
             hdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px';
-            hdr.innerHTML = '<div><div style="font-size:15px;font-weight:800">Starter Templates</div><div class="vb-muted">Pick a ready-made layout that inherits your active deck theme.</div></div>';
+            hdr.innerHTML = '<div><div style="font-size:15px;font-weight:800">Starter Templates</div><div class="vb-muted">Templates load pre-grouped so you can move and scale the whole card right away.</div></div>';
             const closeBtn = document.createElement('button'); closeBtn.type = 'button'; closeBtn.className = 'vb-btn'; closeBtn.textContent = 'Close';
             closeBtn.addEventListener('click', closeTemplateModal);
             hdr.appendChild(closeBtn);
@@ -13161,29 +13503,57 @@ function inspectQuizPollComponent(el, api) {
           }
 
           function drawLayers() {
-            layers.replaceChildren();
-            $('#vb-count-info').textContent = `${model.elements.length} part${model.elements.length === 1 ? '' : 's'} · ${model.variables.length} var${model.variables.length === 1 ? '' : 's'}`;
+            layerRows.clear();
+            $('#vb-count-info').textContent = `${model.elements.length} part${model.elements.length === 1 ? '' : 's'} · ${model.variables.length} var${model.variables.length === 1 ? '' : 's'}${selectedIds.size > 1 ? ` · ${selectedIds.size} selected` : ''}`;
             if (!model.elements.length) {
               const empty = document.createElement('div'); empty.className = 'vb-muted'; empty.textContent = 'No parts yet.';
-              layers.appendChild(empty); return;
+              layers.replaceChildren(empty); return;
             }
+            const frag = document.createDocumentFragment();
             [...model.elements].reverse().forEach((item, revIdx) => {
               const realIdx = model.elements.length - 1 - revIdx;
-              const row = document.createElement('div'); row.className = 'vb-layer' + (item.id === selectedId ? ' active' : '');
+              const row = document.createElement('div'); row.className = 'vb-layer' + (selectedIds.has(item.id) ? ' active' : '');
               const label = document.createElement('span'); label.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
               const niceName = item.type[0].toUpperCase() + item.type.slice(1);
               label.textContent = `${niceName}${item.text ? ': ' + item.text : item.placeholder ? ': ' + item.placeholder : ''}`;
+              row.appendChild(label);
+              if (item.groupId) {
+                const gTag = document.createElement('span');
+                gTag.className = 'vb-group-tag';
+                gTag.textContent = 'GRP';
+                gTag.title = 'Grouped part';
+                row.appendChild(gTag);
+              }
               const upBtn = document.createElement('button'); upBtn.type = 'button'; upBtn.className = 'vb-layer-btn'; upBtn.textContent = '↑'; upBtn.title = 'Bring forward'; upBtn.disabled = realIdx === model.elements.length - 1;
               upBtn.addEventListener('click', e => { e.stopPropagation(); moveLayer(item.id, 'up'); });
               const dnBtn = document.createElement('button'); dnBtn.type = 'button'; dnBtn.className = 'vb-layer-btn'; dnBtn.textContent = '↓'; dnBtn.title = 'Send backward'; dnBtn.disabled = realIdx === 0;
               dnBtn.addEventListener('click', e => { e.stopPropagation(); moveLayer(item.id, 'down'); });
               const eye = document.createElement('button'); eye.type = 'button'; eye.className = 'vb-layer-btn'; eye.textContent = item.hidden ? '◌' : '◉';
               eye.title = item.hidden ? 'Hidden at start (click to show)' : 'Visible at start (click to hide)';
-              eye.addEventListener('click', e => { e.stopPropagation(); pushUndo(); item.hidden = !item.hidden; draw(); });
-              row.append(label, upBtn, dnBtn, eye);
-              row.addEventListener('click', () => { selectedId = item.id; draw(); });
-              layers.appendChild(row);
+              eye.addEventListener('click', e => {
+                e.stopPropagation(); pushUndo(); item.hidden = !item.hidden;
+                eye.textContent = item.hidden ? '◌' : '◉';
+                eye.title = item.hidden ? 'Hidden at start (click to show)' : 'Visible at start (click to hide)';
+                patchPartNode(item);
+                if (selectedIds.size === 1 && selectedIds.has(item.id)) renderInspector();
+              });
+              row.append(upBtn, dnBtn, eye);
+              row.addEventListener('click', e => {
+                if (preview) { selectPartOnly(item.id, { focused: true }); return; }
+                if (e.shiftKey) {
+                  const next = new Set(selectedIds);
+                  if (next.has(item.id)) next.delete(item.id);
+                  else next.add(item.id);
+                  setSelection(next, { primary: item.id, focused: true });
+                } else {
+                  selectPartOnly(item.id, { focused: true });
+                }
+                $('#vb-count-info').textContent = `${model.elements.length} part${model.elements.length === 1 ? '' : 's'} · ${model.variables.length} var${model.variables.length === 1 ? '' : 's'}${selectedIds.size > 1 ? ` · ${selectedIds.size} selected` : ''}`;
+              });
+              layerRows.set(item.id, { row, label, upBtn, dnBtn, eye });
+              frag.appendChild(row);
             });
+            layers.replaceChildren(frag);
           }
 
           function renderColorRoleControl(parent, label, roleKey, hexKey, p) {
@@ -13197,20 +13567,25 @@ function inspectQuizPollComponent(el, api) {
             const currentHex = p[roleKey] ? VBH.resolveThemeRoleHex(p[roleKey], deck.theme, p[hexKey] || '#121212') : (p[hexKey] || '#121212');
             picker.value = /^#[0-9a-f]{6}$/i.test(currentHex) ? currentHex : '#121212';
             picker.disabled = sel.value === 'transparent';
+            let colorBurstPushed = false;
             sel.addEventListener('change', () => {
               pushUndo();
               p[roleKey] = sel.value;
               if (sel.value === 'transparent') p[hexKey] = 'transparent';
               else if (sel.value === '') p[hexKey] = picker.value;
               picker.disabled = sel.value === 'transparent';
-              drawCanvasOnly(); renderInspector();
+              patchPartNode(p);
             });
+            picker.addEventListener('pointerdown', () => { colorBurstPushed = false; });
+            picker.addEventListener('focus', () => { colorBurstPushed = false; });
             picker.addEventListener('input', () => {
+              if (!colorBurstPushed) { pushUndo(); colorBurstPushed = true; }
               p[roleKey] = '';
               p[hexKey] = picker.value;
               sel.value = '';
-              drawCanvasOnly();
+              patchPartNode(p);
             });
+            picker.addEventListener('change', () => { colorBurstPushed = false; });
             row.append(sel, picker);
             wrap.append(lab, row);
             parent.appendChild(wrap);
@@ -13253,7 +13628,112 @@ function inspectQuizPollComponent(el, api) {
           });
 
           function renderInspector() {
-            const p = selectedPart(); inspector.replaceChildren();
+            const selParts = getSelectedParts();
+            const p = selParts.length === 1 ? selParts[0] : null;
+            inspector.replaceChildren();
+            if (selParts.length > 1) {
+              const sharedGroup = getSharedGroupId(selParts);
+              const bounds = VBH.computeSelectionBounds(selParts);
+              const kicker = document.createElement('div'); kicker.className = 'vb-inspector-kicker mb-2';
+              kicker.textContent = sharedGroup ? `GROUP · ${selParts.length} PARTS` : `${selParts.length} PARTS SELECTED`;
+              inspector.appendChild(kicker);
+
+              const note = document.createElement('div'); note.className = 'vb-muted mb-3';
+              note.textContent = 'Drag or resize on the canvas to move and scale positions, sizes, and text proportionally. Hold Shift on a corner to lock ratio.';
+              inspector.appendChild(note);
+
+              if (bounds) {
+                const posRow = document.createElement('div'); posRow.className = 'vb-row4';
+                let boxPush = false;
+                let originsSnap = null;
+                let fromBoundsSnap = null;
+                const captureOrigins = () => {
+                  originsSnap = selParts.map(item => ({ id: item.id, type: item.type, x: item.x, y: item.y, w: item.w, h: item.h, fontSize: item.fontSize }));
+                  fromBoundsSnap = { ...VBH.computeSelectionBounds(selParts) };
+                };
+                ['x', 'y', 'w', 'h'].forEach(k => {
+                  const wrap = document.createElement('div'); wrap.className = 'vb-field';
+                  const lab = document.createElement('label'); lab.textContent = k.toUpperCase();
+                  const inp = document.createElement('input'); inp.type = 'number'; inp.value = String(Math.round(bounds[k]));
+                  inp.setAttribute('data-vb-prop', k);
+                  if (k === 'x' || k === 'y') inp.min = '0';
+                  else inp.min = '10';
+                  inp.addEventListener('focus', () => { boxPush = false; captureOrigins(); });
+                  inp.addEventListener('blur', () => { boxPush = false; originsSnap = null; fromBoundsSnap = null; });
+                  inp.addEventListener('input', () => {
+                    if (!originsSnap) captureOrigins();
+                    if (!boxPush) { pushUndo(); boxPush = true; }
+                    const val = Number(inp.value);
+                    if (!Number.isFinite(val)) return;
+                    if (k === 'x' || k === 'y') {
+                      const delta = val - fromBoundsSnap[k];
+                      const maxD = k === 'x' ? model.width - (fromBoundsSnap.x + fromBoundsSnap.w) : model.height - (fromBoundsSnap.y + fromBoundsSnap.h);
+                      const minD = k === 'x' ? -fromBoundsSnap.x : -fromBoundsSnap.y;
+                      const clampedDelta = clampLocal(delta, minD, maxD);
+                      originsSnap.forEach(o => {
+                        const target = model.elements.find(item => item.id === o.id);
+                        if (!target) return;
+                        target[k] = Math.round(o[k] + clampedDelta);
+                        patchPartPosition(target);
+                      });
+                    } else {
+                      const minSize = 20;
+                      const maxSize = k === 'w' ? model.width - fromBoundsSnap.x : model.height - fromBoundsSnap.y;
+                      const nextTo = { ...fromBoundsSnap, [k]: clampLocal(val, minSize, maxSize) };
+                      const scaled = VBH.scalePartsProportionally(originsSnap, fromBoundsSnap, nextTo);
+                      scaled.forEach(s => {
+                        const target = model.elements.find(item => item.id === s.id);
+                        if (!target) return;
+                        target.x = s.x; target.y = s.y; target.w = s.w; target.h = s.h; target.fontSize = s.fontSize;
+                        patchPartPositionAndFont(target);
+                      });
+                    }
+                    syncSelectionOverlay();
+                  });
+                  wrap.append(lab, inp); posRow.appendChild(wrap);
+                });
+                inspector.appendChild(posRow);
+              }
+
+              const grpRow = document.createElement('div'); grpRow.className = 'vb-row2 mt-2';
+              const gBtn = document.createElement('button'); gBtn.type = 'button'; gBtn.className = 'vb-btn';
+              gBtn.textContent = sharedGroup ? 'Ungroup' : 'Group parts';
+              gBtn.addEventListener('click', sharedGroup ? ungroupSelected : groupSelected);
+              const dupBtn = document.createElement('button'); dupBtn.type = 'button'; dupBtn.className = 'vb-btn'; dupBtn.textContent = 'Duplicate';
+              dupBtn.addEventListener('click', duplicateSelectedParts);
+              grpRow.append(gBtn, dupBtn); inspector.appendChild(grpRow);
+
+              const actRow = document.createElement('div'); actRow.className = 'vb-row2 mt-2';
+              if (!sharedGroup && hasAnyGroupedSelected(selParts)) {
+                const ugBtn = document.createElement('button'); ugBtn.type = 'button'; ugBtn.className = 'vb-btn'; ugBtn.textContent = 'Ungroup all';
+                ugBtn.addEventListener('click', ungroupSelected);
+                actRow.appendChild(ugBtn);
+              } else {
+                const cpBtn = document.createElement('button'); cpBtn.type = 'button'; cpBtn.className = 'vb-btn'; cpBtn.textContent = 'Copy';
+                cpBtn.addEventListener('click', () => copySelected(false));
+                actRow.appendChild(cpBtn);
+              }
+              const delBtn = document.createElement('button'); delBtn.type = 'button'; delBtn.className = 'vb-btn'; delBtn.textContent = 'Delete all';
+              delBtn.style.color = 'var(--danger-ink,#D92626)';
+              delBtn.addEventListener('click', () => deleteSelectedParts(false));
+              actRow.appendChild(delBtn); inspector.appendChild(actRow);
+
+              const listTitle = document.createElement('div'); listTitle.className = 'vb-sec-title'; listTitle.style.marginTop = '14px';
+              listTitle.textContent = 'Parts in selection';
+              inspector.appendChild(listTitle);
+              const list = document.createElement('div'); list.className = 'grid gap-1';
+              selParts.forEach(item => {
+                const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'vb-member-btn';
+                const nice = item.type[0].toUpperCase() + item.type.slice(1);
+                btn.textContent = `${nice}${item.text ? ': ' + item.text : item.placeholder ? ': ' + item.placeholder : ''}`;
+                const hint = document.createElement('span'); hint.className = 'vb-muted'; hint.textContent = 'Edit';
+                btn.appendChild(hint);
+                btn.addEventListener('click', () => selectPartOnly(item.id, { focused: true }));
+                list.appendChild(btn);
+              });
+              inspector.appendChild(list);
+              return;
+            }
             if (!p) {
               const note = document.createElement('div'); note.className = 'vb-muted mb-3';
               note.textContent = 'Component defaults apply whenever you insert this block onto a slide.';
@@ -13262,11 +13742,18 @@ function inspectQuizPollComponent(el, api) {
                 const wrap = document.createElement('div'); wrap.className = 'vb-field';
                 const lab = document.createElement('label'); lab.textContent = label;
                 const input = document.createElement('input'); input.type = 'text'; input.value = model[key] || '';
-                input.addEventListener('input', () => { model[key] = input.value; drawCanvasOnly(); });
+                let pushed = false;
+                input.addEventListener('focus', () => { pushed = false; });
+                input.addEventListener('blur', () => { pushed = false; });
+                input.addEventListener('input', () => {
+                  if (!pushed) { pushUndo(); pushed = true; }
+                  model[key] = input.value;
+                  if (preview) renderPreview(); else patchHeading();
+                });
                 wrap.append(lab, input); inspector.appendChild(wrap);
               });
               const tip = document.createElement('div'); tip.className = 'vb-muted';
-              tip.textContent = 'Click any part on the canvas or in Layers to edit its content, theme role, size, and actions.';
+              tip.textContent = 'Click any part, Shift-click to multi-select, or drag across empty canvas to box-select.';
               inspector.appendChild(tip);
               return;
             }
@@ -13277,12 +13764,19 @@ function inspectQuizPollComponent(el, api) {
               const input = document.createElement(type === 'textarea' ? 'textarea' : 'input');
               if (type === 'textarea') input.rows = 2; else input.type = type;
               input.value = p[key] ?? '';
+              input.setAttribute('data-vb-prop', key);
               if (attrs) attrs.split('|').forEach(pair => { const [k, v] = pair.split('='); if (k) input.setAttribute(k, v ?? ''); });
+              let pushedForBurst = false;
+              input.addEventListener('focus', () => { pushedForBurst = false; });
+              input.addEventListener('blur', () => { pushedForBurst = false; });
+              input.addEventListener('change', () => { pushedForBurst = false; });
               const commit = () => {
+                if (!pushedForBurst && type !== 'color') { pushUndo(); pushedForBurst = true; }
                 p[key] = type === 'number' ? Number(input.value) : input.value;
-                drawCanvasOnly(); drawLayers();
+                if (key === 'x' || key === 'y' || key === 'w' || key === 'h') { patchPartPosition(p); syncSelectionOverlay(); }
+                else patchPartNode(p);
+                if (key === 'text' || key === 'placeholder') patchLayerLabel(p);
               };
-              input.addEventListener('focus', () => { if (type !== 'color') pushUndo(); });
               input.addEventListener('input', commit);
               wrap.append(lab, input); parent.appendChild(wrap);
               return input;
@@ -13291,6 +13785,18 @@ function inspectQuizPollComponent(el, api) {
             const kicker = document.createElement('div'); kicker.className = 'vb-inspector-kicker mb-2';
             kicker.textContent = `${p.type.toUpperCase()} PART`;
             inspector.appendChild(kicker);
+
+            if (p.groupId) {
+              const groupCount = model.elements.filter(item => item.groupId === p.groupId).length;
+              const gBar = document.createElement('div'); gBar.className = 'vb-group-banner';
+              const gTxt = document.createElement('span'); gTxt.textContent = `In group (${groupCount})`;
+              const gBtns = document.createElement('div'); gBtns.style.cssText = 'display:flex;gap:4px';
+              const selGrpBtn = document.createElement('button'); selGrpBtn.type = 'button'; selGrpBtn.className = 'vb-btn'; selGrpBtn.style.padding = '3px 6px'; selGrpBtn.textContent = 'Select group';
+              selGrpBtn.addEventListener('click', () => setSelection(VBH.expandSelectionWithGroups(model.elements, [p.id]), { primary: p.id, focused: false }));
+              const ugBtn = document.createElement('button'); ugBtn.type = 'button'; ugBtn.className = 'vb-btn'; ugBtn.style.padding = '3px 6px'; ugBtn.textContent = 'Ungroup';
+              ugBtn.addEventListener('click', ungroupSelected);
+              gBtns.append(selGrpBtn, ugBtn); gBar.append(gTxt, gBtns); inspector.appendChild(gBar);
+            }
 
             if (['text', 'button', 'card', 'badge', 'slider', 'progress', 'toggle', 'shape'].includes(p.type)) {
               const textInput = makeField(inspector, p.type === 'shape' ? 'Inside label (optional)' : 'Text / Label (supports {{var}})', 'text', 'textarea');
@@ -13302,7 +13808,7 @@ function inspectQuizPollComponent(el, api) {
                   chip.addEventListener('click', () => {
                     pushUndo();
                     p.text = (p.text ? p.text + ' ' : '') + `{{${v.name}}}`;
-                    textInput.value = p.text; drawCanvasOnly(); drawLayers();
+                    textInput.value = p.text; patchPartNode(p); patchLayerLabel(p);
                   });
                   chipRow.appendChild(chip);
                 });
@@ -13316,7 +13822,7 @@ function inspectQuizPollComponent(el, api) {
               const sel = document.createElement('select');
               [['rect', 'Rectangle'], ['rounded', 'Rounded box'], ['pill', 'Pill'], ['circle', 'Circle / Oval'], ['diamond', 'Diamond']].forEach(([v, t]) => sel.add(new Option(t, v)));
               sel.value = p.shapeKind || 'rounded';
-              sel.addEventListener('change', () => { pushUndo(); p.shapeKind = sel.value; drawCanvasOnly(); });
+              sel.addEventListener('change', () => { pushUndo(); p.shapeKind = sel.value; patchPartNode(p); });
               wrap.append(lab, sel); inspector.appendChild(wrap);
             }
             if (p.type === 'divider') {
@@ -13358,12 +13864,12 @@ function inspectQuizPollComponent(el, api) {
               const alSel = document.createElement('select');
               ['left', 'center', 'right'].forEach(v => alSel.add(new Option(v[0].toUpperCase() + v.slice(1), v)));
               alSel.value = p.align || 'center';
-              alSel.addEventListener('change', () => { pushUndo(); p.align = alSel.value; drawCanvasOnly(); });
+              alSel.addEventListener('change', () => { pushUndo(); p.align = alSel.value; patchPartNode(p); });
               alWrap.append(alLab, alSel); typRow.appendChild(alWrap);
               inspector.appendChild(typRow);
               const boldWrap = document.createElement('label'); boldWrap.className = 'flex items-center gap-2 text-[10px] font-bold mb-2';
               const bold = document.createElement('input'); bold.type = 'checkbox'; bold.checked = !!p.bold;
-              bold.addEventListener('change', () => { pushUndo(); p.bold = bold.checked; drawCanvasOnly(); });
+              bold.addEventListener('change', () => { pushUndo(); p.bold = bold.checked; patchPartNode(p); });
               boldWrap.append(bold, document.createTextNode('Bold text')); inspector.appendChild(boldWrap);
             }
 
@@ -13381,7 +13887,14 @@ function inspectQuizPollComponent(el, api) {
 
             const hiddenWrap = document.createElement('label'); hiddenWrap.className = 'flex items-center gap-2 text-[10px] font-bold mb-2';
             const hidden = document.createElement('input'); hidden.type = 'checkbox'; hidden.checked = !!p.hidden;
-            hidden.addEventListener('change', () => { pushUndo(); p.hidden = hidden.checked; drawCanvasOnly(); drawLayers(); });
+            hidden.addEventListener('change', () => {
+              pushUndo(); p.hidden = hidden.checked; patchPartNode(p);
+              const lr = layerRows.get(p.id);
+              if (lr) {
+                lr.eye.textContent = p.hidden ? '◌' : '◉';
+                lr.eye.title = p.hidden ? 'Hidden at start (click to show)' : 'Visible at start (click to hide)';
+              }
+            });
             hiddenWrap.append(hidden, document.createTextNode('Hidden at start')); inspector.appendChild(hiddenWrap);
 
             // Variable binding
@@ -13399,7 +13912,7 @@ function inspectQuizPollComponent(el, api) {
               sel.add(new Option('No variable', ''));
               (model.variables || []).forEach(v => sel.add(new Option(v.name, v.name)));
               sel.value = p.bind || '';
-              sel.addEventListener('change', () => { pushUndo(); p.bind = sel.value; drawCanvasOnly(); status(p.bind ? `Bound to ${p.bind}.` : 'Binding cleared.'); });
+              sel.addEventListener('change', () => { pushUndo(); p.bind = sel.value; patchPartNode(p); syncVariables(); status(p.bind ? `Bound to ${p.bind}.` : 'Binding cleared.'); });
               wrap.append(lab, sel); inspector.appendChild(wrap);
             }
 
@@ -13506,10 +14019,10 @@ function inspectQuizPollComponent(el, api) {
 
             const tools = document.createElement('div'); tools.className = 'vb-row2 mt-3';
             const dupBtn = document.createElement('button'); dupBtn.type = 'button'; dupBtn.className = 'vb-btn'; dupBtn.textContent = 'Duplicate';
-            dupBtn.addEventListener('click', duplicateSelectedPart);
+            dupBtn.addEventListener('click', duplicateSelectedParts);
             const delBtn = document.createElement('button'); delBtn.type = 'button'; delBtn.className = 'vb-btn'; delBtn.textContent = 'Delete';
             delBtn.style.color = 'var(--danger-ink,#D92626)';
-            delBtn.addEventListener('click', deleteSelectedPart);
+            delBtn.addEventListener('click', () => deleteSelectedParts(false));
             tools.append(dupBtn, delBtn); inspector.appendChild(tools);
           }
 
@@ -13517,9 +14030,10 @@ function inspectQuizPollComponent(el, api) {
             const labelText = interpText(p.text ?? '', vars);
             if (p.type === 'image') {
               const src = String(p.src || '');
-              const ok = /^https?:\/\//i.test(src) || /^data:image\/(?:png|jpeg|jpg|gif|webp|svg\+xml);/i.test(src);
+              const ok = /^https?:\/\//i.test(src) || /^data:image\/(?:png|jpeg|jpg|gif|webp);/i.test(src);
               if (ok) {
                 const img = document.createElement('img'); img.src = src; img.alt = String(p.alt || '');
+                img.dataset.vbSrc = src;
                 img.style.cssText = 'width:100%;height:100%;object-fit:cover;pointer-events:none';
                 img.onerror = () => { img.replaceWith(Object.assign(document.createElement('div'), { textContent: p.alt || 'Image unavailable', style: 'font-size:11px;opacity:.65;padding:8px;text-align:center' })); };
                 node.appendChild(img);
@@ -13652,19 +14166,20 @@ function inspectQuizPollComponent(el, api) {
 
           function drawCanvasOnly() {
             if (preview) { renderPreview(); return; }
-            canvas.replaceChildren();
+            partNodes.clear();
+            headingNode = null;
             canvas.style.aspectRatio = `${model.width}/${model.height}`;
             canvas.classList.toggle('show-grid', snapEnabled);
             $('#vb-canvas-label').textContent = `${model.width} × ${model.height}`;
-            const varsMap = {};
-            (model.variables || []).forEach(v => { varsMap[v.name] = v.value; });
+            const varsMap = getVarsMap();
+            const frag = document.createDocumentFragment();
 
             if (model.title || model.subtitle) {
-              const heading = document.createElement('div');
-              heading.style.cssText = 'position:absolute;left:2%;right:2%;top:2%;z-index:2;pointer-events:none;padding:4px 8px;background:color-mix(in srgb,var(--bg-cream) 90%,transparent);color:var(--ink-black);border-radius:6px;';
-              if (model.title) { const t = document.createElement('div'); t.textContent = interpText(model.title, varsMap); t.style.cssText = 'font-size:15px;font-weight:800;line-height:1.2'; heading.appendChild(t); }
-              if (model.subtitle) { const s = document.createElement('div'); s.textContent = interpText(model.subtitle, varsMap); s.style.cssText = 'font-size:11px;color:var(--ink-muted)'; heading.appendChild(s); }
-              canvas.appendChild(heading);
+              headingNode = document.createElement('div');
+              headingNode.style.cssText = 'position:absolute;left:2%;right:2%;top:2%;z-index:2;pointer-events:none;padding:4px 8px;background:color-mix(in srgb,var(--bg-cream) 90%,transparent);color:var(--ink-black);border-radius:6px;';
+              if (model.title) { const t = document.createElement('div'); t.textContent = interpText(model.title, varsMap); t.style.cssText = 'font-size:15px;font-weight:800;line-height:1.2'; headingNode.appendChild(t); }
+              if (model.subtitle) { const s = document.createElement('div'); s.textContent = interpText(model.subtitle, varsMap); s.style.cssText = 'font-size:11px;color:var(--ink-muted)'; headingNode.appendChild(s); }
+              frag.appendChild(headingNode);
             }
 
             if (!model.elements.length) {
@@ -13678,33 +14193,24 @@ function inspectQuizPollComponent(el, api) {
                 grid.appendChild(c);
               });
               empty.appendChild(grid);
-              canvas.appendChild(empty);
+              frag.appendChild(empty);
             } else {
               model.elements.forEach(p => {
                 const node = document.createElement('div');
-                node.className = 'vb-part' + (p.id === selectedId ? ' selected' : '');
+                node.className = 'vb-part' + (selectedIds.has(p.id) ? ' selected' : '');
                 node.dataset.partId = p.id;
                 node.style.opacity = p.hidden ? '.45' : '1';
                 applyPartBoxStyle(node, p, model.width, model.height);
                 renderPartInnerVisual(node, p, varsMap, false, null, null);
-                if (p.id === selectedId) {
-                  const handle = document.createElement('span');
-                  handle.className = 'vb-resize-handle';
-                  handle.dataset.resizeHandle = '1';
-                  handle.setAttribute('aria-label', 'Resize part');
-                  node.appendChild(handle);
-                }
-                canvas.appendChild(node);
+                partNodes.set(p.id, node);
+                frag.appendChild(node);
               });
             }
 
-            activeGuides.forEach(g => {
-              const line = document.createElement('div');
-              line.className = 'vb-guide ' + (g.axis === 'x' ? 'vb-guide-x' : 'vb-guide-y');
-              if (g.axis === 'x') line.style.left = (g.pos / model.width * 100) + '%';
-              else line.style.top = (g.pos / model.height * 100) + '%';
-              canvas.appendChild(line);
-            });
+            frag.appendChild(ensureOverlayLayer());
+            canvas.replaceChildren(frag);
+            syncGuideElements(activeGuides);
+            syncSelectionOverlay();
             drawLayers();
           }
 
@@ -13839,7 +14345,7 @@ function inspectQuizPollComponent(el, api) {
               });
               if (p.type === 'image') {
                 const src = String(p.src || '');
-                if (/^https?:\/\//i.test(src) || /^data:image\/(?:png|jpeg|jpg|gif|webp|svg\+xml);/i.test(src)) {
+                if (/^https?:\/\//i.test(src) || /^data:image\/(?:png|jpeg|jpg|gif|webp);/i.test(src)) {
                   const img = document.createElement('img'); img.src = src; img.alt = String(p.alt || ''); img.style.cssText = 'width:100%;height:100%;object-fit:cover';
                   img.onerror = () => { img.replaceWith(Object.assign(document.createElement('div'), { textContent: p.alt || 'Image unavailable', style: 'font-size:11px;opacity:.65;padding:8px;text-align:center' })); };
                   node.appendChild(img);
@@ -13941,7 +14447,8 @@ function inspectQuizPollComponent(el, api) {
             model = nextModel;
             model.elements = (model.elements || []).map(p => ({ ...p, ...(p.type === 'button' || p.type === 'toggle' ? { actions: normActionList(p) } : {}) }));
             if (!editingType) syncUniqueSlug();
-            selectedId = null; preview = false; previewRuntime = null; dragState = null; activeGuides = [];
+            selectedIds = new Set(); primarySelectedId = null; focusedPartInGroup = false;
+            preview = false; previewRuntime = null; dragState = null; activeGuides = [];
             undoStack = []; redoStack = []; syncHistoryBtns();
             $('#vb-name').value = model.name;
             $('#vb-type').value = model.type;
@@ -13950,6 +14457,7 @@ function inspectQuizPollComponent(el, api) {
             $('#vb-preview').textContent = 'Preview';
             $('#vb-save').textContent = editingType ? 'Save changes' : 'Save component';
             syncVariables(); draw(); modal.classList.add('open');
+            requestAnimationFrame(() => fitZoom());
           }
 
           function openBuilder(type = '') {
@@ -13964,8 +14472,8 @@ function inspectQuizPollComponent(el, api) {
                 height: Number(saved.height) || def.height || 450,
                 title: saved.title || '',
                 subtitle: saved.subtitle || '',
-                variables: Array.isArray(saved.variables) ? JSON.parse(JSON.stringify(saved.variables)) : [],
-                elements: Array.isArray(saved.elements) ? JSON.parse(JSON.stringify(saved.elements)) : [],
+                variables: Array.isArray(saved.variables) ? saved.variables.map(v => ({ ...v })) : [],
+                elements: Array.isArray(saved.elements) ? saved.elements.map(clonePartFast) : [],
                 version: def.version || 1,
               }, type);
               status(`Editing “${model.name}”.`);
@@ -13992,8 +14500,8 @@ function inspectQuizPollComponent(el, api) {
               height: Number(saved.height) || 450,
               title: saved.title || '',
               subtitle: saved.subtitle || '',
-              variables: JSON.parse(JSON.stringify(saved.variables || [])),
-              elements: JSON.parse(JSON.stringify(saved.elements || [])),
+              variables: Array.isArray(saved.variables) ? saved.variables.map(v => ({ ...v })) : [],
+              elements: Array.isArray(saved.elements) ? saved.elements.map(clonePartFast) : [],
               version: 1,
             }, null);
             status(`Editing copy of “${def.name}”. Save when ready.`);
@@ -14049,9 +14557,16 @@ function inspectQuizPollComponent(el, api) {
             preview = !!on;
             $('#vb-preview').textContent = preview ? 'Edit' : 'Preview';
             $('#vb-preview').classList.toggle('active', preview);
-            $('#vb-mode-label').textContent = preview ? 'Preview mode · Test interactions live' : 'Edit mode · Drag, resize, or use arrow keys';
-            if (preview) { previewRuntime = createVisualBlockRuntime({ data: { variables: model.variables, elements: model.elements } }); renderPreview(); }
-            else draw();
+            $('#vb-mode-label').textContent = preview ? 'Preview mode · Test interactions live' : 'Edit mode · Drag to select or move';
+            syncToolbarSelectionState();
+            if (preview) {
+              if (selectionBoxEl) selectionBoxEl.style.display = 'none';
+              if (marqueeBoxEl) marqueeBoxEl.style.display = 'none';
+              previewRuntime = createVisualBlockRuntime({ data: { variables: model.variables, elements: model.elements } });
+              renderPreview();
+            } else {
+              draw();
+            }
           }
 
           function addAtDrop(type, event) {
@@ -14062,47 +14577,235 @@ function inspectQuizPollComponent(el, api) {
           }
 
           function handleCanvasPointerDown(event) {
-            if (preview) return;
-            const handle = event.target.closest('[data-resize-handle]');
-            const node = event.target.closest('[data-part-id]');
-            if (!node) {
-              if (event.target === canvas) { selectedId = null; draw(); }
+            if (preview || !model || event.button !== 0) return;
+            if (event.target.closest('.vb-empty-overlay')) return;
+            const rect = canvas.getBoundingClientRect();
+            const handle = event.target.closest('[data-resize-dir]');
+            if (handle && selectedIds.size) {
+              const selParts = getSelectedParts();
+              const origBounds = VBH.computeSelectionBounds(selParts);
+              if (!origBounds) return;
+              dragState = {
+                mode: 'resize',
+                dir: handle.dataset.resizeDir,
+                moved: false,
+                startX: event.clientX,
+                startY: event.clientY,
+                rect,
+                origBounds,
+                origins: selParts.map(p => ({ id: p.id, type: p.type, orientation: p.orientation, x: p.x, y: p.y, w: p.w, h: p.h, fontSize: p.fontSize })),
+              };
+              bindActiveDragListeners();
+              event.preventDefault();
+              event.stopPropagation();
               return;
             }
-            const p = model.elements.find(x => x.id === node.dataset.partId); if (!p) return;
-            selectedId = p.id;
-            dragState = { id: p.id, mode: handle ? 'resize' : 'move', moved: false, startX: event.clientX, startY: event.clientY, originX: p.x, originY: p.y, originW: p.w, originH: p.h, rect: canvas.getBoundingClientRect() };
-            renderInspector(); drawCanvasOnly(); event.preventDefault();
+            const node = event.target.closest('[data-part-id]');
+            if (!node) {
+              const startModelX = (event.clientX - rect.left) / rect.width * model.width;
+              const startModelY = (event.clientY - rect.top) / rect.height * model.height;
+              const baseIds = event.shiftKey ? new Set(selectedIds) : new Set();
+              if (!event.shiftKey && selectedIds.size) setSelection([]);
+              dragState = {
+                mode: 'marquee',
+                moved: false,
+                startX: event.clientX,
+                startY: event.clientY,
+                startModelX,
+                startModelY,
+                rect,
+                baseIds,
+                additive: !!event.shiftKey,
+              };
+              bindActiveDragListeners();
+              event.preventDefault();
+              return;
+            }
+            const p = model.elements.find(x => x.id === node.dataset.partId);
+            if (!p) return;
+            if (event.shiftKey) {
+              const memberIds = (p.groupId && !focusedPartInGroup) ? VBH.expandSelectionWithGroups(model.elements, [p.id]) : [p.id];
+              const next = new Set(selectedIds);
+              const allIn = memberIds.every(id => next.has(id));
+              if (allIn) memberIds.forEach(id => next.delete(id));
+              else memberIds.forEach(id => next.add(id));
+              setSelection(next, { primary: p.id, focused: focusedPartInGroup });
+            } else {
+              const alreadySelectedSingle = selectedIds.size === 1 && selectedIds.has(p.id);
+              const alreadyInSelectedGroup = p.groupId && selectedIds.has(p.id);
+              if (!alreadySelectedSingle && !alreadyInSelectedGroup) {
+                const targetIds = p.groupId ? VBH.expandSelectionWithGroups(model.elements, [p.id]) : [p.id];
+                setSelection(targetIds, { primary: p.id, focused: false });
+              }
+            }
+            const selParts = getSelectedParts();
+            if (!selParts.length) return;
+            const origBounds = VBH.computeSelectionBounds(selParts);
+            dragSnapSiblings = model.elements.filter(x => !selectedIds.has(x.id)).map(x => ({ x: x.x, y: x.y, w: x.w, h: x.h }));
+            dragState = {
+              mode: 'move',
+              moved: false,
+              startX: event.clientX,
+              startY: event.clientY,
+              rect,
+              origBounds,
+              origins: selParts.map(item => ({ id: item.id, x: item.x, y: item.y, w: item.w, h: item.h })),
+            };
+            bindActiveDragListeners();
+            event.preventDefault();
           }
 
-          function handleCanvasPointerMove(event) {
-            if (!dragState) return;
-            const p = model.elements.find(x => x.id === dragState.id); if (!p) return;
+          function handleCanvasDblClick(event) {
+            if (preview || !model) return;
+            const node = event.target.closest('[data-part-id]');
+            if (!node) return;
+            const p = model.elements.find(x => x.id === node.dataset.partId);
+            if (!p || !p.groupId) return;
+            selectPartOnly(p.id, { focused: true });
+            status('Editing single part inside group. Click outside or press Escape to exit.');
+          }
+
+          function flushDragFrame() {
+            dragRaf = 0;
+            const event = pendingDragEvent;
+            pendingDragEvent = null;
+            if (!dragState || !event || !model) return;
+            const dxPx = event.clientX - dragState.startX;
+            const dyPx = event.clientY - dragState.startY;
+            if (dragState.mode === 'marquee') {
+              if (!dragState.moved && Math.hypot(dxPx, dyPx) < 3) return;
+              dragState.moved = true;
+              const curModelX = clampLocal((event.clientX - dragState.rect.left) / dragState.rect.width * model.width, 0, model.width);
+              const curModelY = clampLocal((event.clientY - dragState.rect.top) / dragState.rect.height * model.height, 0, model.height);
+              const x1 = clampLocal(dragState.startModelX, 0, model.width);
+              const y1 = clampLocal(dragState.startModelY, 0, model.height);
+              const rx = Math.min(x1, curModelX), ry = Math.min(y1, curModelY);
+              const rw = Math.abs(curModelX - x1), rh = Math.abs(curModelY - y1);
+              if (marqueeBoxEl) {
+                marqueeBoxEl.style.display = 'block';
+                marqueeBoxEl.style.left = (rx / model.width * 100) + '%';
+                marqueeBoxEl.style.top = (ry / model.height * 100) + '%';
+                marqueeBoxEl.style.width = (rw / model.width * 100) + '%';
+                marqueeBoxEl.style.height = (rh / model.height * 100) + '%';
+              }
+              const hits = VBH.computeMarqueeHits(model.elements, { x: rx, y: ry, w: rw, h: rh }, true);
+              selectedIds = new Set([...dragState.baseIds, ...hits]);
+              primarySelectedId = selectedIds.size ? selectedIds.values().next().value : null;
+              syncSelectionOverlay();
+              return;
+            }
+            if (!dragState.moved && Math.hypot(dxPx, dyPx) < 1) return;
             if (!dragState.moved) { pushUndo(); dragState.moved = true; }
-            const scaleX = model.width / dragState.rect.width, scaleY = model.height / dragState.rect.height;
+            const scaleX = model.width / dragState.rect.width;
+            const scaleY = model.height / dragState.rect.height;
+            const dx = dxPx * scaleX;
+            const dy = dyPx * scaleY;
             if (dragState.mode === 'resize') {
-              p.w = Math.round(clampLocal(dragState.originW + (event.clientX - dragState.startX) * scaleX, 16, model.width - dragState.originX));
-              p.h = Math.round(clampLocal(dragState.originH + (event.clientY - dragState.startY) * scaleY, p.type === 'divider' ? 2 : 16, model.height - dragState.originY));
+              const ob = dragState.origBounds;
+              const isSingle = dragState.origins.length === 1;
+              const single = isSingle ? dragState.origins[0] : null;
+              const minW = (single && single.type === 'divider' && single.orientation === 'vertical') ? 2 : (isSingle ? 16 : 20);
+              const minH = (single && single.type === 'divider' && single.orientation !== 'vertical') ? 2 : (isSingle ? 16 : 16);
+              let left = ob.x, top = ob.y, right = ob.x + ob.w, bottom = ob.y + ob.h;
+              const dir = dragState.dir || 'se';
+              if (dir.includes('w')) left = clampLocal(ob.x + dx, 0, right - minW);
+              if (dir.includes('e')) right = clampLocal(ob.x + ob.w + dx, left + minW, model.width);
+              if (dir.includes('n')) top = clampLocal(ob.y + dy, 0, bottom - minH);
+              if (dir.includes('s')) bottom = clampLocal(ob.y + ob.h + dy, top + minH, model.height);
+              if (event.shiftKey && dir.length === 2 && ob.h > 0 && ob.w > 0) {
+                const ratio = ob.w / ob.h;
+                let nw = right - left, nh = bottom - top;
+                if (nw / nh > ratio) nh = nw / ratio;
+                else nw = nh * ratio;
+                nw = Math.max(minW, nw);
+                nh = Math.max(minH, nh);
+                if (dir.includes('w')) left = Math.max(0, right - nw);
+                else right = Math.min(model.width, left + nw);
+                if (dir.includes('n')) top = Math.max(0, bottom - nh);
+                else bottom = Math.min(model.height, top + nh);
+                const actualW = right - left, actualH = bottom - top;
+                const lockedScale = Math.min(actualW / ob.w, actualH / ob.h);
+                const lw = Math.max(minW, ob.w * lockedScale);
+                const lh = Math.max(minH, ob.h * lockedScale);
+                if (dir.includes('w')) left = right - lw; else right = left + lw;
+                if (dir.includes('n')) top = bottom - lh; else bottom = top + lh;
+              }
+              const toBounds = { x: left, y: top, w: right - left, h: bottom - top };
+              if (isSingle) {
+                const p = model.elements.find(item => item.id === single.id);
+                if (p) {
+                  p.x = Math.round(toBounds.x);
+                  p.y = Math.round(toBounds.y);
+                  p.w = Math.round(toBounds.w);
+                  p.h = Math.round(toBounds.h);
+                  patchPartPosition(p);
+                }
+              } else {
+                const scaled = VBH.scalePartsProportionally(dragState.origins, ob, toBounds);
+                scaled.forEach(s => {
+                  const p = model.elements.find(item => item.id === s.id);
+                  if (!p) return;
+                  p.x = s.x; p.y = s.y; p.w = s.w; p.h = s.h; p.fontSize = s.fontSize;
+                  patchPartPositionAndFont(p);
+                });
+              }
               activeGuides = [];
+              syncSelectionOverlay();
+              syncGuideElements(activeGuides);
+              syncPosInputs();
             } else {
-              let nx = clampLocal(dragState.originX + (event.clientX - dragState.startX) * scaleX, 0, model.width - p.w);
-              let ny = clampLocal(dragState.originY + (event.clientY - dragState.startY) * scaleY, 0, model.height - p.h);
+              const ob = dragState.origBounds;
+              let nx = clampLocal(ob.x + dx, 0, model.width - ob.w);
+              let ny = clampLocal(ob.y + dy, 0, model.height - ob.h);
               if (snapEnabled && !event.shiftKey) {
-                const siblings = model.elements.filter(x => x.id !== p.id);
-                const snap = VBH.computeSnapGuides({ x: nx, y: ny, w: p.w, h: p.h }, siblings, model.width, model.height, 6);
+                const snap = VBH.computeSnapGuides({ x: nx, y: ny, w: ob.w, h: ob.h }, dragSnapSiblings || [], model.width, model.height, 6);
                 nx = snap.x; ny = snap.y; activeGuides = snap.guides;
               } else {
                 nx = Math.round(nx); ny = Math.round(ny); activeGuides = [];
               }
-              p.x = nx; p.y = ny;
+              const moveDx = nx - ob.x;
+              const moveDy = ny - ob.y;
+              dragState.origins.forEach(o => {
+                const p = model.elements.find(item => item.id === o.id);
+                if (!p) return;
+                p.x = Math.round(o.x + moveDx);
+                p.y = Math.round(o.y + moveDy);
+                patchPartPosition(p);
+              });
+              syncSelectionOverlay();
+              syncGuideElements(activeGuides);
+              syncPosInputs();
             }
-            drawCanvasOnly();
+          }
+
+          function handleCanvasPointerMove(event) {
+            if (!dragState) return;
+            pendingDragEvent = event;
+            if (!dragRaf) dragRaf = requestAnimationFrame(flushDragFrame);
           }
 
           function handleCanvasPointerUp() {
             if (!dragState) return;
-            const mode = dragState.mode; dragState = null; activeGuides = [];
-            draw(); status(mode === 'resize' ? 'Updated size.' : 'Updated position.');
+            if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = 0; }
+            if (pendingDragEvent) flushDragFrame();
+            const mode = dragState.mode;
+            const moved = dragState.moved;
+            dragState = null;
+            dragSnapSiblings = null;
+            activeGuides = [];
+            syncGuideElements([]);
+            if (marqueeBoxEl) marqueeBoxEl.style.display = 'none';
+            unbindActiveDragListeners();
+            if (mode === 'marquee') {
+              renderInspector();
+              $('#vb-count-info').textContent = `${model.elements.length} part${model.elements.length === 1 ? '' : 's'} · ${model.variables.length} var${model.variables.length === 1 ? '' : 's'}${selectedIds.size > 1 ? ` · ${selectedIds.size} selected` : ''}`;
+              if (moved && selectedIds.size) status(`Selected ${selectedIds.size} part${selectedIds.size === 1 ? '' : 's'}.`);
+              return;
+            }
+            if (moved) {
+              syncPosInputs();
+              status(mode === 'resize' ? 'Updated size.' : 'Updated position.');
+            }
           }
 
           function normalizeModel() {
@@ -14192,7 +14895,7 @@ function inspectQuizPollComponent(el, api) {
               const payload = { name: m.name, title: m.title, subtitle: m.subtitle, width: m.width, height: m.height, elements: m.elements, variables: m.variables, version: m.version };
               const type = editingType ? window.KineticComponentManager.updateVisualSource(editingType, source, payload) : window.KineticComponentManager.installVisualSource(source, payload);
               status(`${editingType ? 'Updated' : 'Saved'} “${m.name}” (${type}).`);
-              modal.classList.remove('open'); window.KineticComponentManager.refresh(); editingType = null;
+              closeBuilder(); window.KineticComponentManager.refresh();
             } catch (error) { status(error.message || String(error), true); }
           }
 
@@ -14202,50 +14905,87 @@ function inspectQuizPollComponent(el, api) {
           });
           canvas.addEventListener('dragover', event => { if (!preview) { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; } });
           canvas.addEventListener('drop', event => { if (preview) return; const type = event.dataTransfer?.getData('text/plain'); if (type) { event.preventDefault(); addAtDrop(type, event); } });
-          canvas.addEventListener('pointerdown', handleCanvasPointerDown);
-          window.addEventListener('pointermove', handleCanvasPointerMove);
-          window.addEventListener('pointerup', handleCanvasPointerUp);
-          window.addEventListener('pointercancel', handleCanvasPointerUp);
+          canvasWrap.addEventListener('pointerdown', handleCanvasPointerDown);
+          canvas.addEventListener('dblclick', handleCanvasDblClick);
+          canvasWrap.addEventListener('wheel', event => {
+            if (event.ctrlKey || event.metaKey) {
+              event.preventDefault();
+              const factor = event.deltaY < 0 ? 1.1 : (1 / 1.1);
+              applyZoom(canvasZoom * factor);
+            }
+          }, { passive: false });
           $('#vb-add-var').addEventListener('click', addVariable);
           $('#vb-templates').addEventListener('click', openTemplateModal);
           $('#vb-undo').addEventListener('click', undo);
           $('#vb-redo').addEventListener('click', redo);
-          $('#vb-snap').addEventListener('click', () => { snapEnabled = !snapEnabled; $('#vb-snap').classList.toggle('active', snapEnabled); drawCanvasOnly(); });
+          $('#vb-group').addEventListener('click', groupSelected);
+          $('#vb-ungroup').addEventListener('click', ungroupSelected);
+          $('#vb-zoom-in').addEventListener('click', () => applyZoom(canvasZoom * 1.15));
+          $('#vb-zoom-out').addEventListener('click', () => applyZoom(canvasZoom / 1.15));
+          $('#vb-zoom-reset').addEventListener('click', () => applyZoom(1));
+          $('#vb-zoom-fit').addEventListener('click', fitZoom);
+          $('#vb-snap').addEventListener('click', () => { snapEnabled = !snapEnabled; $('#vb-snap').classList.toggle('active', snapEnabled); canvas.classList.toggle('show-grid', snapEnabled && !preview); });
           $('#vb-preview').addEventListener('click', () => setPreview(!preview));
           $('#vb-save').addEventListener('click', saveComponent);
-          $('#vb-close').addEventListener('click', () => { closeTemplateModal(); modal.classList.remove('open'); });
-          $('#vb-width').addEventListener('change', () => { pushUndo(); model.width = clampLocal($('#vb-width').value, 240, 1280); $('#vb-width').value = model.width; draw(); });
-          $('#vb-height').addEventListener('change', () => { pushUndo(); model.height = clampLocal($('#vb-height').value, 160, 720); $('#vb-height').value = model.height; draw(); });
+          $('#vb-close').addEventListener('click', closeBuilder);
+          $('#vb-width').addEventListener('change', () => { pushUndo(); model.width = clampLocal($('#vb-width').value, 240, 1280); $('#vb-width').value = model.width; draw(); fitZoom(); });
+          $('#vb-height').addEventListener('change', () => { pushUndo(); model.height = clampLocal($('#vb-height').value, 160, 720); $('#vb-height').value = model.height; draw(); fitZoom(); });
           $('#vb-name').addEventListener('input', () => { model.name = $('#vb-name').value; if (!editingType) syncUniqueSlug(); });
-          modal.addEventListener('click', event => { if (event.target === modal) { closeTemplateModal(); modal.classList.remove('open'); } });
-          document.addEventListener('keydown', event => {
+          modal.addEventListener('click', event => { if (event.target === modal) closeBuilder(); });
+          __lc.on(document, 'keydown', event => {
             if (!modal.classList.contains('open')) return;
+            const k = event.key.toLowerCase();
             if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
               if (templateModal) { closeTemplateModal(); return; }
-              modal.classList.remove('open'); return;
+              if (selectedIds.size) { setSelection([]); status('Deselected.'); return; }
+              closeBuilder(); return;
             }
             const tag = document.activeElement?.tagName;
-            if (tag && /^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return;
+            const inInput = !!(tag && /^(INPUT|TEXTAREA|SELECT)$/.test(tag));
             const mod = event.ctrlKey || event.metaKey;
-            if (mod && event.key.toLowerCase() === 'z' && !event.shiftKey) { event.preventDefault(); undo(); return; }
-            if (mod && (event.key.toLowerCase() === 'y' || (event.key.toLowerCase() === 'z' && event.shiftKey))) { event.preventDefault(); redo(); return; }
-            if (mod && event.key.toLowerCase() === 'd') { event.preventDefault(); duplicateSelectedPart(); return; }
-            if ((event.key === 'Delete' || event.key === 'Backspace') && selectedPart()) { event.preventDefault(); deleteSelectedPart(); return; }
-            if (selectedPart() && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
-              event.preventDefault(); pushUndo();
-              const step = event.shiftKey ? 10 : 1, p = selectedPart();
-              if (event.key === 'ArrowLeft') p.x = Math.max(0, p.x - step);
-              if (event.key === 'ArrowRight') p.x = Math.min(model.width - p.w, p.x + step);
-              if (event.key === 'ArrowUp') p.y = Math.max(0, p.y - step);
-              if (event.key === 'ArrowDown') p.y = Math.min(model.height - p.h, p.y + step);
-              drawCanvasOnly(); renderInspector();
+            if (mod && (k === '=' || k === '+')) { event.preventDefault(); event.stopPropagation(); applyZoom(canvasZoom * 1.15); return; }
+            if (mod && k === '-') { event.preventDefault(); event.stopPropagation(); applyZoom(canvasZoom / 1.15); return; }
+            if (mod && k === '0') { event.preventDefault(); event.stopPropagation(); applyZoom(1); return; }
+            if (inInput) return;
+            if (mod && k === 'z' && !event.shiftKey) { event.preventDefault(); event.stopPropagation(); undo(); return; }
+            if (mod && (k === 'y' || (k === 'z' && event.shiftKey))) { event.preventDefault(); event.stopPropagation(); redo(); return; }
+            if (mod && k === 'a') { event.preventDefault(); event.stopPropagation(); selectAllParts(); return; }
+            if (mod && k === 'g' && !event.shiftKey) { event.preventDefault(); event.stopPropagation(); groupSelected(); return; }
+            if (mod && k === 'g' && event.shiftKey) { event.preventDefault(); event.stopPropagation(); ungroupSelected(); return; }
+            if (mod && k === 'c') { event.preventDefault(); event.stopPropagation(); copySelected(false); return; }
+            if (mod && k === 'x') { event.preventDefault(); event.stopPropagation(); cutSelected(); return; }
+            if (mod && k === 'v') { event.preventDefault(); event.stopPropagation(); pasteClipboard(); return; }
+            if (mod && k === 'd') { event.preventDefault(); event.stopPropagation(); duplicateSelectedParts(); return; }
+            if ((event.key === 'Delete' || event.key === 'Backspace') && selectedIds.size) { event.preventDefault(); event.stopPropagation(); deleteSelectedParts(false); return; }
+            if (selectedIds.size && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+              event.preventDefault();
+              event.stopPropagation();
+              const selParts = getSelectedParts();
+              const bounds = VBH.computeSelectionBounds(selParts);
+              if (!bounds) return;
+              if (!event.repeat) pushUndo();
+              const step = event.shiftKey ? 10 : 1;
+              let dx = 0, dy = 0;
+              if (event.key === 'ArrowLeft') dx = -Math.min(step, bounds.x);
+              if (event.key === 'ArrowRight') dx = Math.min(step, model.width - (bounds.x + bounds.w));
+              if (event.key === 'ArrowUp') dy = -Math.min(step, bounds.y);
+              if (event.key === 'ArrowDown') dy = Math.min(step, model.height - (bounds.y + bounds.h));
+              selParts.forEach(p => {
+                p.x = Math.round(p.x + dx);
+                p.y = Math.round(p.y + dy);
+                patchPartPosition(p);
+              });
+              syncSelectionOverlay();
+              syncPosInputs();
             }
           });
           window.KineticVisualBuilder = Object.freeze({
             create: () => openBuilder(''),
             edit: type => openBuilder(String(type || '')),
             duplicate: type => duplicateComponent(String(type || '')),
-            openFromModel: m => openBuilderWithModel({ ...JSON.parse(JSON.stringify(m)), version: 1 }, null),
+            openFromModel: m => openBuilderWithModel({ ...cloneModelFast(m), version: 1 }, null),
           });
         })();
 
@@ -14267,7 +15007,8 @@ function inspectQuizPollComponent(el, api) {
   return () => {
     if (__disposed) return;
     __disposed = true;
-    __intervals.forEach(id => clearInterval(id));
+    __intervals.forEach(id => __lc.clearInterval(id));
     __intervals.length = 0;
+    try { __lc.dispose(); } catch (_) {}
   };
 }

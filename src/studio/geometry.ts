@@ -110,15 +110,20 @@ export function computeConnectorPts(
   const s2 = d.toSide && d.toSide !== 'auto' ? d.toSide : horiz ? (cx2 >= cx1 ? 'left' : 'right') : cy2 >= cy1 ? 'top' : 'bottom';
   const p1 = edgePointForBox(a, s1);
   const p2 = edgePointForBox(b, s2);
-  const pad = 22;
+  const len = Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+  const bend =
+    d.curve === 'curved'
+      ? Math.abs(Number.isFinite(Number(d.bend)) ? Number(d.bend) : -clamp(len * 0.18, 24, 96))
+      : 0;
+  const pad = Math.max(22, Math.ceil(bend + 12));
   const minX = Math.min(p1.x, p2.x);
   const maxX = Math.max(p1.x, p2.x);
   const minY = Math.min(p1.y, p2.y);
   const maxY = Math.max(p1.y, p2.y);
   arrow.x = Math.round(minX - pad);
   arrow.y = Math.round(minY - pad);
-  arrow.w = Math.max(36, Math.round(maxX - minX + pad * 2));
-  arrow.h = Math.max(36, Math.round(maxY - minY + pad * 2));
+  arrow.w = Math.max(44, Math.round(maxX - minX + pad * 2));
+  arrow.h = Math.max(44, Math.round(maxY - minY + pad * 2));
   arrow.rot = 0;
   return {
     x1: Math.round(p1.x - arrow.x),

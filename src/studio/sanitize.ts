@@ -57,7 +57,7 @@ export function hexToRgba(hex: string, alphaPct: number): string {
 export function safeImgSrc(raw: unknown): string {
   const s = String(raw || '').trim();
   if (!s) return '';
-  if (s.startsWith('data:image/')) return s;
+  if (/^data:image\/(?:png|jpeg|jpg|gif|webp);/i.test(s)) return s;
   if (s.startsWith('blob:')) return s;
   try {
     const u = new URL(s);
@@ -101,12 +101,12 @@ export function embedSandbox(url: unknown): string {
   try {
     host = new URL(String(url || '')).hostname.toLowerCase();
   } catch {
-    return 'allow-scripts allow-same-origin';
+    return 'allow-scripts';
   }
   if (/(^|\.)(youtube\.com|youtube-nocookie\.com|vimeo\.com)$/.test(host)) {
-    return 'allow-scripts allow-same-origin allow-presentation';
+    return 'allow-scripts allow-presentation';
   }
-  return 'allow-scripts allow-same-origin';
+  return 'allow-scripts';
 }
 
 const INLINE_MAP: Record<string, string> = {

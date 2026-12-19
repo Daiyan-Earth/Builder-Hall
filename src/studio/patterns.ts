@@ -28,16 +28,22 @@ export interface CustomPatternConfig {
 
 const HEX6 = /^#[0-9a-fA-F]{6}$/;
 
+const numOr = (v: unknown, fb: number): number => {
+  if (v === '' || v == null || typeof v === 'boolean') return fb;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fb;
+};
+
 export function normalizeCustomPattern(raw: unknown): CustomPatternConfig {
   const c = (raw && typeof raw === 'object' ? raw : {}) as Partial<CustomPatternConfig>;
   const kind = CUSTOM_PATTERN_KINDS.includes(c.kind as CustomPatternKind) ? (c.kind as CustomPatternKind) : 'dots';
   return {
     kind,
     color: typeof c.color === 'string' && HEX6.test(c.color) ? c.color : '#121212',
-    size: clamp(Number(c.size) || 28, 12, 80),
-    weight: clamp(Number(c.weight) || 1.5, 1, 8),
-    opacity: clamp(Number(c.opacity) || 18, 4, 50),
-    angle: clamp(Number(c.angle) || 0, 0, 180),
+    size: clamp(numOr(c.size, 28), 12, 80),
+    weight: clamp(numOr(c.weight, 1.5), 1, 8),
+    opacity: clamp(numOr(c.opacity, 18), 4, 50),
+    angle: clamp(numOr(c.angle, 0), 0, 180),
   };
 }
 

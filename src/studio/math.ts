@@ -209,6 +209,7 @@ export function parseGraphExpr(raw: unknown): { ast: GNode; vars: string[] } | {
 
   type Tok = { t: 'num'; v: number } | { t: 'id'; v: string } | { t: 'op'; v: string };
   const rawToks: Tok[] = [];
+  let openBars = 0;
   let i = 0;
   while (i < src.length) {
     const ch = src[i];
@@ -238,14 +239,30 @@ export function parseGraphExpr(raw: unknown): { ast: GNode; vars: string[] } | {
       continue;
     }
     if ('+-*/^(),|'.includes(ch)) {
-      rawToks.push({ t: 'op', v: ch });
+      if (ch === '|') {
+        const prev = rawToks[rawToks.length - 1];
+        const prevEndsVal =
+          !!prev &&
+          (prev.t === 'num' ||
+            (prev.t === 'op' && (prev.v === ')' || prev.v === '|close')) ||
+            (prev.t === 'id' && !GRAPH_FNS[prev.v.toLowerCase()]));
+        if (openBars > 0 && prevEndsVal) {
+          rawToks.push({ t: 'op', v: '|close' });
+          openBars--;
+        } else {
+          rawToks.push({ t: 'op', v: '|open' });
+          openBars++;
+        }
+      } else {
+        rawToks.push({ t: 'op', v: ch });
+      }
       i++;
       continue;
     }
     return { error: `Unexpected "${ch}"` };
   }
 
-  // Insert implicit multiplication: 2x, 2(x), )x, )(, x(, pi x
+  // Insert implicit multiplication: 2x, 2(x), )x, )(, x(, pi x, 2|x|, |x|2, |x||y|
   const toks: Tok[] = [];
   for (let k = 0; k < rawToks.length; k++) {
     const cur = rawToks[k];
@@ -253,10 +270,13 @@ export function parseGraphExpr(raw: unknown): { ast: GNode; vars: string[] } | {
     if (prev) {
       const prevEndsVal =
         prev.t === 'num' ||
-        (prev.t === 'op' && prev.v === ')') ||
+        (prev.t === 'op' && (prev.v === ')' || prev.v === '|close')) ||
         (prev.t === 'id' && !GRAPH_FNS[prev.v.toLowerCase()]);
       const prevIsFn = prev.t === 'id' && !!GRAPH_FNS[prev.v.toLowerCase()];
-      const curStartsVal = cur.t === 'num' || cur.t === 'id' || (cur.t === 'op' && cur.v === '(');
+      const curStartsVal =
+        cur.t === 'num' ||
+        cur.t === 'id' ||
+        (cur.t === 'op' && (cur.v === '(' || cur.v === '|open'));
       if (
         (prevEndsVal && curStartsVal && !(prev.t === 'id' && cur.t === 'op' && cur.v === '(')) ||
         (prevIsFn && cur.t === 'num')
@@ -271,7 +291,7 @@ export function parseGraphExpr(raw: unknown): { ast: GNode; vars: string[] } | {
   const peek = () => toks[pos];
   const next = () => toks[pos++];
   const vars = new Set<string>();
-  let absOpen = false;
+  const dispTok = (v: string | number) => (v === '|open' || v === '|close' ? '|' : String(v));
 
   const parseExpr = (): GNode => {
     let a = parseTerm();
@@ -347,21 +367,19 @@ export function parseGraphExpr(raw: unknown): { ast: GNode; vars: string[] } | {
       next();
       return a;
     }
-    if (t.t === 'op' && t.v === '|' && !absOpen) {
+    if (t.t === 'op' && t.v === '|open') {
       next();
-      absOpen = true;
       const a = parseExpr();
-      absOpen = false;
-      if (!(peek()?.t === 'op' && peek().v === '|')) throw new Error('Missing "|"');
+      if (!(peek()?.t === 'op' && peek().v === '|close')) throw new Error('Missing "|"');
       next();
       return { k: 'call', fn: Math.abs, args: [a] };
     }
-    throw new Error(`Unexpected "${t.v}"`);
+    throw new Error(`Unexpected "${dispTok(t.v)}"`);
   };
 
   try {
     const ast = parseExpr();
-    if (pos !== toks.length) return { error: `Unexpected "${toks[pos].v}"` };
+    if (pos !== toks.length) return { error: `Unexpected "${dispTok(toks[pos].v)}"` };
     return { ast, vars: [...vars] };
   } catch (err) {
     return { error: err instanceof Error ? err.message : 'Invalid expression' };
@@ -519,9 +537,10 @@ export function netShortestPath(
   model: NetModel,
   from: number,
   to: number,
-): { path: number[]; cost: number } | null {
+): { path: number[]; cost: number; hasNegativeWeights: boolean } | null {
   const n = model.nodes.length;
   if (from < 0 || to < 0 || from >= n || to >= n) return null;
+  const hasNegativeWeights = model.edges.some(e => e.w < 0);
   const dist = Array<number>(n).fill(Infinity);
   const prev = Array<number>(n).fill(-1);
   const done = Array<boolean>(n).fill(false);
@@ -548,7 +567,7 @@ export function netShortestPath(
   if (dist[to] === Infinity) return null;
   const path: number[] = [];
   for (let c = to; c !== -1; c = prev[c]) path.unshift(c);
-  return { path, cost: dist[to] };
+  return { path, cost: dist[to], hasNegativeWeights };
 }
 
 export function highlightCodeLine(raw: string): string {
