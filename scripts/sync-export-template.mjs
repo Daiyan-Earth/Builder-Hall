@@ -54,7 +54,18 @@ import {
   evaluateDeclarativeAction,
 } from './src/studio/declarativeComponents.ts';
 import { edgePointForBox, computeConnectorPts, syncArrowBoxFromPts } from './src/studio/geometry.ts';
-import { normalizeCustomPattern, buildCustomPatternCss } from './src/studio/patterns.ts';
+import {
+  CUSTOM_PATTERN_KINDS,
+  PATTERN_LABELS,
+  LAYOUT_GRID_KINDS,
+  normalizeCustomPattern,
+  legacyPatternToCustomConfig,
+  buildCustomPatternCss,
+  normalizeLayoutGrid,
+  buildLayoutGridCss,
+} from './src/studio/patterns.ts';
+import * as themeStudioHelpers from './src/studio/themeStudio.ts';
+import { mountThemeStudioUI } from './src/studio/themeStudioUI.js';
 import {
   THEME_ROLE_CSS,
   STARTER_TEMPLATES,
@@ -207,6 +218,7 @@ async function buildStandaloneHtml(opts) {
       const n = docBody.querySelector(sel);
       if (n) n.innerHTML = '';
     });
+    docBody.querySelectorAll('#kds-theme-studio-modal, .kds-ts-grid-layer').forEach(n => n.remove());
     ['#artboard', '#artboard-scale-box', '#progress-bar', '#mode-dot'].forEach(sel => {
       const n = docBody.querySelector(sel);
       if (n) n.removeAttribute('style');
@@ -236,6 +248,11 @@ async function buildStandaloneHtml(opts) {
     ...safePayload,
     currentSlideId: (safePayload.slides && safePayload.slides[0]?.id) || safePayload.currentSlideId,
   };
+  if (finalPayload.theme && typeof finalPayload.theme === 'object') {
+    const exportedTheme = { ...finalPayload.theme };
+    delete exportedTheme.layoutGrid;
+    finalPayload.theme = exportedTheme;
+  }
   if (opts.mode === 'present' && Array.isArray(finalPayload.slides)) {
     finalPayload.slides = finalPayload.slides.map(sl => ({ ...sl, script: '' }));
   }
@@ -283,6 +300,18 @@ if (!window.__kdsStudioMounted) {
     syncArrowBoxFromPts,
     normalizeCustomPattern,
     buildCustomPatternCss,
+    patternHelpers: {
+      CUSTOM_PATTERN_KINDS,
+      PATTERN_LABELS,
+      LAYOUT_GRID_KINDS,
+      normalizeCustomPattern,
+      legacyPatternToCustomConfig,
+      buildCustomPatternCss,
+      normalizeLayoutGrid,
+      buildLayoutGridCss,
+    },
+    themeStudioHelpers,
+    mountThemeStudioUI,
     graphNiceStep,
     graphFmt,
     mulberry32,
@@ -448,6 +477,11 @@ async function syncExportTemplate() {
     'kinetic-declarative-component-library',
     'LIME_GROVE_THEME',
     '--theme-surface-elevated',
+    'renderDecorationsSvg',
+    'buildMotionLayerData',
+    'validateThemeImportJson',
+    'kds-theme-studio-modal',
+    'builder-hall-theme',
     `script-src 'sha256-${scriptHash}'`,
   ];
   const forbiddenChecks = [

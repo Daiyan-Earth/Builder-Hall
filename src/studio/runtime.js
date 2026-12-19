@@ -46,6 +46,9 @@ export function mountStudioRuntime(deps) {
     syncArrowBoxFromPts,
     normalizeCustomPattern,
     buildCustomPatternCss,
+    patternHelpers,
+    themeStudioHelpers,
+    mountThemeStudioUI,
     graphNiceStep,
     graphFmt,
     mulberry32,
@@ -3659,21 +3662,180 @@ function renderQuizPollComponent(el, container, context = {}) {
 
 
 
-      function applyArtboardPattern(targetEl, theme) {
-        if (!targetEl || !theme) return;
+      function ensureThemeLayer(parent, cls) {
+        let el = parent.querySelector(`:scope > .${cls}`);
+        if (!el) {
+          el = document.createElement('div');
+          el.className = cls;
+          el.setAttribute('aria-hidden', 'true');
+          parent.insertBefore(el, parent.firstChild);
+        }
+        return el;
+      }
+
+      /**
+       * Single authoritative presentation theme layer renderer shared by
+       * #artboard, filmstrip thumbnails, print pages, Theme Studio preview,
+       * presentation mode, and standalone HTML exports.
+       */
+      function applyPresentationThemeLayers(targetEl, rawTheme, opts = {}) {
+        if (!targetEl || !rawTheme) return;
+        const cfg = themeHelpers.resolveThemeConfig(rawTheme);
+        const t = { ...rawTheme, ...cfg };
+        const scopeId = String(opts.scopeId || targetEl.id || 'kds').replace(/[^a-zA-Z0-9_-]/g, '');
+        const includeLayoutGrid = !!opts.includeLayoutGrid && !isPlayerOnly && !isFullView;
+        const prefersReduced = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        const allowMotion = opts.allowMotion !== false && !prefersReduced;
+        const motionPaused = !!opts.motionPaused;
+
+        // Clear legacy pattern classes so patterns.ts is the sole authoritative generator.
         BUILTIN_PATTERNS.forEach(p => targetEl.classList.remove(`pattern-${p}`));
         targetEl.classList.remove('pattern-custom');
         targetEl.style.backgroundImage = '';
         targetEl.style.backgroundSize = '';
-        const pat = theme.pattern || 'dots';
-        if (pat === 'custom') {
-          targetEl.classList.add('pattern-custom');
-          const css = buildCustomPatternCss(theme.customPattern);
-          targetEl.style.backgroundImage = css.backgroundImage;
-          targetEl.style.backgroundSize = css.backgroundSize;
-        } else {
-          targetEl.classList.add(`pattern-${BUILTIN_PATTERNS.includes(pat) ? pat : 'dots'}`);
+
+        // Apply semantic, legacy, typography & geometry CSS vars scoped to this presentation stage.
+        const themeVars = themeHelpers.themeToCssVars(cfg);
+        Object.entries(themeVars).forEach(([k, val]) => targetEl.style.setProperty(k, val));
+        if (themeStudioHelpers?.buildTypographyGeometryCssVars) {
+          const tgVars = themeStudioHelpers.buildTypographyGeometryCssVars(t.typography, t.geometry, cfg);
+          Object.entries(tgVars).forEach(([k, val]) => targetEl.style.setProperty(k, val));
         }
+        targetEl.dataset.themeDark = themeVars['--theme-is-dark'] || '0';
+        targetEl.dataset.themeId = cfg.id || '';
+        targetEl.dataset.themeStudio = t.themeStudio ? '1' : '0';
+        if (t.geometry) {
+          targetEl.dataset.cardStyle = t.geometry.cardStyle || 'bordered';
+          targetEl.dataset.buttonStyle = t.geometry.buttonStyle || 'brutal';
+          targetEl.dataset.inputStyle = t.geometry.inputStyle || 'bordered';
+          targetEl.dataset.dividerStyle = t.geometry.dividerStyle || 'solid';
+        } else {
+          delete targetEl.dataset.cardStyle;
+          delete targetEl.dataset.buttonStyle;
+          delete targetEl.dataset.inputStyle;
+          delete targetEl.dataset.dividerStyle;
+        }
+
+        // Order layers back-to-front behind foreground slide elements (z-index: 0 vs 1).
+        const gridEl = ensureThemeLayer(targetEl, 'kds-ts-grid-layer');
+        const motionEl = ensureThemeLayer(targetEl, 'kds-ts-motion-layer');
+        const decorEl = ensureThemeLayer(targetEl, 'kds-ts-decor-layer');
+        const patEl = ensureThemeLayer(targetEl, 'kds-ts-pat-layer');
+        const ovEl = ensureThemeLayer(targetEl, 'kds-ts-ov-layer');
+        const bgEl = ensureThemeLayer(targetEl, 'kds-ts-bg-layer');
+
+        // 1. Canvas background (solid / gradient / optimized raster image + blur + overlay)
+        const slideBg = opts.slideBgOverride ? String(opts.slideBgOverride).trim() : '';
+        if (themeStudioHelpers?.buildCanvasBackgroundStyles && (t.canvas || t.themeStudio)) {
+          const bs = themeStudioHelpers.buildCanvasBackgroundStyles(t.canvas, cfg);
+          targetEl.style.backgroundColor = slideBg || bs.baseColor;
+          bgEl.style.backgroundColor = slideBg || bs.baseColor;
+          bgEl.style.backgroundImage = bs.baseImage;
+          bgEl.style.backgroundSize = bs.baseSize;
+          bgEl.style.backgroundPosition = bs.basePosition;
+          bgEl.style.backgroundRepeat = bs.baseRepeat;
+          bgEl.style.filter = bs.blurPx > 0 ? `blur(${bs.blurPx}px)` : '';
+          bgEl.style.transform = bs.blurPx > 0 ? 'scale(1.06)' : '';
+          ovEl.style.background = bs.overlayBg;
+        } else {
+          targetEl.style.backgroundColor = slideBg || cfg.tokens.surface;
+          bgEl.style.backgroundColor = '';
+          bgEl.style.backgroundImage = '';
+          bgEl.style.backgroundSize = '';
+          bgEl.style.backgroundPosition = '';
+          bgEl.style.backgroundRepeat = '';
+          bgEl.style.filter = '';
+          bgEl.style.transform = '';
+          ovEl.style.background = '';
+        }
+
+        // 2. Single authoritative pattern layer (supports all 15 kinds + legacy pattern names)
+        const patName = t.pattern || 'dots';
+        if (patName === 'custom') {
+          targetEl.classList.add('pattern-custom');
+          const css = buildCustomPatternCss(t.customPattern);
+          patEl.style.backgroundImage = css.backgroundImage;
+          patEl.style.backgroundSize = css.backgroundSize;
+          patEl.style.backgroundPosition = '';
+          patEl.style.backgroundRepeat = css.backgroundImage === 'none' ? '' : 'repeat';
+        } else if (patName === 'solid') {
+          targetEl.classList.add('pattern-solid');
+          patEl.style.backgroundImage = 'none';
+          patEl.style.backgroundSize = '';
+          patEl.style.backgroundPosition = '';
+          patEl.style.backgroundRepeat = '';
+        } else if (patName === 'halo') {
+          targetEl.classList.add('pattern-halo');
+          patEl.style.backgroundImage =
+            `radial-gradient(circle at 82% 18%, color-mix(in srgb, ${cfg.tokens.accent} 14%, transparent) 0%, transparent 45%),` +
+            `radial-gradient(circle at 18% 84%, color-mix(in srgb, ${cfg.tokens.ink} 8%, transparent) 0%, transparent 48%)`;
+          patEl.style.backgroundSize = '100% 100%';
+          patEl.style.backgroundPosition = '0 0';
+          patEl.style.backgroundRepeat = 'no-repeat';
+        } else if (patternHelpers?.legacyPatternToCustomConfig) {
+          const legacyCfg = patternHelpers.legacyPatternToCustomConfig(patName, cfg.tokens.ink, cfg.tokens.accent);
+          const css = buildCustomPatternCss(legacyCfg);
+          patEl.style.backgroundImage = css.backgroundImage;
+          patEl.style.backgroundSize = css.backgroundSize;
+          patEl.style.backgroundPosition = '';
+          patEl.style.backgroundRepeat = css.backgroundImage === 'none' ? '' : 'repeat';
+        } else {
+          targetEl.classList.add(`pattern-${BUILTIN_PATTERNS.includes(patName) ? patName : 'dots'}`);
+          patEl.style.backgroundImage = '';
+          patEl.style.backgroundSize = '';
+        }
+
+        // 3. Resolution-independent 1280×720 decorative SVG layer
+        if (themeStudioHelpers?.renderDecorationsSvg && Array.isArray(t.decorations) && t.decorations.length) {
+          decorEl.innerHTML = themeStudioHelpers.renderDecorationsSvg(t.decorations, cfg, { scopeId });
+        } else {
+          decorEl.innerHTML = '';
+        }
+
+        // 4. Safe declarative motion layer (reduced-motion & pause aware)
+        if (themeStudioHelpers?.buildMotionLayerData && t.motion && t.motion.enabled && t.motion.preset !== 'none') {
+          const md = themeStudioHelpers.buildMotionLayerData(t.motion, cfg);
+          if (md.active) {
+            motionEl.dataset.motionPreset = md.preset;
+            motionEl.dataset.staticPreview = allowMotion ? '0' : '1';
+            motionEl.dataset.motionPaused = motionPaused ? '1' : '0';
+            Object.entries(md.vars).forEach(([k, v]) => motionEl.style.setProperty(k, v));
+            motionEl.innerHTML = md.html;
+          } else {
+            delete motionEl.dataset.motionPreset;
+            motionEl.innerHTML = '';
+          }
+        } else {
+          delete motionEl.dataset.motionPreset;
+          delete motionEl.dataset.staticPreview;
+          delete motionEl.dataset.motionPaused;
+          motionEl.innerHTML = '';
+        }
+
+        // 5. Editor-only Layout Grid overlay (never rendered in present/full-view/player-only/export)
+        if (includeLayoutGrid && patternHelpers?.buildLayoutGridCss && t.layoutGrid?.enabled) {
+          const lg = patternHelpers.buildLayoutGridCss(t.layoutGrid);
+          gridEl.style.backgroundImage = lg.backgroundImage;
+          gridEl.style.backgroundSize = lg.backgroundSize;
+          gridEl.style.backgroundRepeat = lg.backgroundRepeat || 'repeat';
+          gridEl.style.backgroundPosition = '';
+          gridEl.classList.remove('hidden');
+        } else {
+          gridEl.style.backgroundImage = '';
+          gridEl.style.backgroundSize = '';
+          gridEl.style.backgroundRepeat = '';
+          gridEl.style.backgroundPosition = '';
+          gridEl.classList.add('hidden');
+        }
+      }
+
+      function applyArtboardPattern(targetEl, theme) {
+        if (!targetEl || !theme) return;
+        applyPresentationThemeLayers(targetEl, theme, {
+          scopeId: targetEl.id || 'ab',
+          includeLayoutGrid: targetEl === artboard && isEditMode && !isFullView && !isPlayerOnly,
+          allowMotion: true,
+        });
       }
 
       let themeFx = () => '', markThemeCards = () => {};   // filled in where the theme presets are built
@@ -3797,14 +3959,27 @@ function renderQuizPollComponent(el, container, context = {}) {
         deck.theme = { ...deck.theme, ...cfg, ...(deck.theme?.fx ? { fx: deck.theme.fx } : {}) };
         const t = deck.theme;
         const root = document.documentElement;
-        const vars = themeHelpers.themeToCssVars(cfg);
-        Object.entries(vars).forEach(([k, val]) => {
+        // Workspace isolation: Theme Studio custom presentation themes style the presentation
+        // stage (#artboard, thumbnails, previews, print, present mode) without hijacking editor chrome.
+        const workspaceCfg = (t.themeStudio && !isPlayerOnly)
+          ? themeHelpers.resolveThemeConfig(themeHelpers.LIME_GROVE_THEME)
+          : cfg;
+        const rootVars = themeHelpers.themeToCssVars(workspaceCfg);
+        Object.entries(rootVars).forEach(([k, val]) => {
           root.style.setProperty(k, val);
         });
-        root.dataset.themeDark = vars['--theme-is-dark'] || '0';
-        root.dataset.themeId = cfg.id || '';
+        root.dataset.themeDark = rootVars['--theme-is-dark'] || '0';
+        root.dataset.themeId = workspaceCfg.id || '';
 
-        applyArtboardPattern(artboard, t);
+        const curSlideBg = (() => {
+          try { return getCurrentSlide()?.bg || ''; } catch (_) { return ''; }
+        })();
+        applyPresentationThemeLayers(artboard, t, {
+          scopeId: 'ab',
+          includeLayoutGrid: isEditMode && !isFullView && !isPlayerOnly,
+          allowMotion: true,
+          slideBgOverride: curSlideBg,
+        });
 
         // Sync core and semantic token inputs
         const setInput = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
@@ -4863,7 +5038,12 @@ function renderQuizPollComponent(el, container, context = {}) {
         const slide = getCurrentSlide();
         if (!slide) return;
 
-        artboard.style.backgroundColor = slide.bg || 'var(--bg-cream)';
+        applyPresentationThemeLayers(artboard, deck.theme, {
+          scopeId: 'ab',
+          includeLayoutGrid: isEditMode && !isFullView && !isPlayerOnly,
+          allowMotion: true,
+          slideBgOverride: slide.bg || '',
+        });
         artboardElements.replaceChildren();
         renderedElementNodes.clear();
 
@@ -9626,6 +9806,7 @@ function inspectQuizPollComponent(el, api) {
         deck.theme = {
           ...nextEntry,
           ...(nextCfg.fx || preset.fx ? { fx: nextCfg.fx || preset.fx } : {}),
+          ...(preset.themeStudio ? { themeStudio: true } : {}),
         };
         applyThemeToDOM();
         renderAll();
@@ -9692,6 +9873,14 @@ function inspectQuizPollComponent(el, api) {
               <span class="w-3 h-3 rounded-sm border border-obsidian" style="background:${escHtml(th.orange)}"></span>
             </span>`;
           applyBtn.addEventListener('click', () => applyThemePreset(rawTh));
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'px-2 py-1.5 rounded-lg border border-obsidian bg-cream hover:bg-soft text-obsidian font-bold text-[10px] cursor-pointer';
+          editBtn.title = 'Edit theme in Theme Studio';
+          editBtn.textContent = 'Edit';
+          editBtn.addEventListener('click', () => {
+            window.KineticThemeStudio?.openWithTheme(rawTh);
+          });
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
           delBtn.className = 'px-2 py-1.5 rounded-lg border border-obsidian bg-cream hover:bg-soft text-[#D92626] font-bold text-[11px] cursor-pointer';
@@ -9704,11 +9893,35 @@ function inspectQuizPollComponent(el, api) {
             renderCustomThemes();
             showToast('REMOVED CUSTOM THEME');
           });
-          row.append(applyBtn, delBtn);
+          row.append(applyBtn, editBtn, delBtn);
           listHost.appendChild(row);
         });
       }
       renderCustomThemes();
+
+      // Mount dedicated Builder Hall Theme Studio
+      if (typeof mountThemeStudioUI === 'function' && themeStudioHelpers) {
+        try {
+          mountThemeStudioUI({
+            lifecycle: __lc,
+            themeHelpers,
+            patternHelpers,
+            themeStudioHelpers,
+            getActiveTheme: () => deck.theme,
+            applyThemeToPresentation: (entry) => applyThemePreset(entry),
+            applyPresentationLayers: applyPresentationThemeLayers,
+            loadCustomThemes,
+            saveCustomThemes,
+            renderCustomThemesRail: renderCustomThemes,
+            showToast,
+          });
+        } catch (err) {
+          console.warn('Theme Studio failed to initialize:', err);
+        }
+      }
+      document.getElementById('btn-open-theme-studio')?.addEventListener('click', () => {
+        window.KineticThemeStudio?.open();
+      });
 
       const customThemeNameInput = document.getElementById('custom-theme-name');
       const saveActiveCustomTheme = () => {
@@ -10217,8 +10430,12 @@ function inspectQuizPollComponent(el, api) {
           renderSlideOverride = slide;
           const page = document.createElement('div');
           page.className = 'print-slide';
-          applyArtboardPattern(page, deck.theme);
-          page.style.backgroundColor = slide.bg || 'var(--bg-cream)';
+          applyPresentationThemeLayers(page, deck.theme, {
+            scopeId: 'pr-' + String(slide.id || 's').replace(/[^a-zA-Z0-9_-]/g, ''),
+            includeLayoutGrid: false,
+            allowMotion: false,
+            slideBgOverride: slide.bg || '',
+          });
           [...slide.elements].sort((a, b) => (a.z || 0) - (b.z || 0)).forEach(el => {
             if (!isShownNow(el)) return;
             const node = document.createElement('div');
@@ -11300,15 +11517,21 @@ function inspectQuizPollComponent(el, api) {
       /* 11: real thumbnails */
       function thumbOf(slide) {
         const t = document.createElement('div'); t.className = 'thumb'; t.inert = true;
-        t.style.background = slide.bg || 'var(--bg-cream)';
+        applyPresentationThemeLayers(t, deck.theme, {
+          scopeId: 'th-' + String(slide.id || 's').replace(/[^a-zA-Z0-9_-]/g, ''),
+          includeLayoutGrid: false,
+          allowMotion: false,
+          slideBgOverride: slide.bg || '',
+        });
         t.dataset.fx = themeFx(deck.theme);
         t.dataset.themeId = deck.theme.id || '';
         const prevOverride = renderSlideOverride; renderSlideOverride = slide;   // connectors resolve on their own slide
         try { [...slide.elements].sort((a, b) => (a.z || 0) - (b.z || 0)).forEach(src => {
           const el = deepClone(src); el.id = 'thumb-' + el.id;
           const n = document.createElement('div'), c = document.createElement('div');
-          applyElementBoxStyle(n, el, slide); c.style.cssText = 'width:100%;height:100%';
+          applyElementBoxStyle(n, el, slide); c.style.cssText = 'width:100%;height:100%;position:relative;z-index:1';
           try { buildElementContent(el, c); } catch (_) { c.style.background = '#8883'; }
+          n.style.zIndex = String((el.z || 0) + 1);
           n.appendChild(c); t.appendChild(n);
         }); } finally { renderSlideOverride = prevOverride; }
         return t;
@@ -15089,6 +15312,7 @@ function inspectQuizPollComponent(el, api) {
     __disposed = true;
     __intervals.forEach(id => __lc.clearInterval(id));
     __intervals.length = 0;
+    try { delete window.KineticThemeStudio; } catch (_) {}
     try { __lc.dispose(); } catch (_) {}
   };
 }

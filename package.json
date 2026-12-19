@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/studio/logic.test.ts src/studio/security.test.ts src/studio/theme.test.ts",
+    "test": "tsx --test src/studio/logic.test.ts src/studio/security.test.ts src/studio/theme.test.ts src/studio/themeStudio.test.ts",
     "test:security": "tsx --test src/studio/security.test.ts",
     "test:e2e": "playwright test"
   },

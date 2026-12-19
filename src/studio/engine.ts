@@ -40,7 +40,18 @@ import {
   evaluateDeclarativeAction,
 } from './declarativeComponents.ts';
 import { edgePointForBox, computeConnectorPts, syncArrowBoxFromPts } from './geometry.ts';
-import { normalizeCustomPattern, buildCustomPatternCss } from './patterns.ts';
+import {
+  CUSTOM_PATTERN_KINDS,
+  PATTERN_LABELS,
+  LAYOUT_GRID_KINDS,
+  normalizeCustomPattern,
+  legacyPatternToCustomConfig,
+  buildCustomPatternCss,
+  normalizeLayoutGrid,
+  buildLayoutGridCss,
+} from './patterns.ts';
+import * as themeStudioHelpers from './themeStudio.ts';
+import { mountThemeStudioUI } from './themeStudioUI.js';
 import { buildStandaloneHtml } from './exportStandalone.ts';
 import htmlToImage from './vendor/htmlToImage.js';
 import {
@@ -126,6 +137,18 @@ export function mountStudio(root: HTMLElement): () => void {
     syncArrowBoxFromPts,
     normalizeCustomPattern,
     buildCustomPatternCss,
+    patternHelpers: {
+      CUSTOM_PATTERN_KINDS,
+      PATTERN_LABELS,
+      LAYOUT_GRID_KINDS,
+      normalizeCustomPattern,
+      legacyPatternToCustomConfig,
+      buildCustomPatternCss,
+      normalizeLayoutGrid,
+      buildLayoutGridCss,
+    },
+    themeStudioHelpers,
+    mountThemeStudioUI,
     graphNiceStep,
     graphFmt,
     mulberry32,

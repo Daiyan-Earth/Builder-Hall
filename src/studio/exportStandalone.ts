@@ -177,6 +177,7 @@ export async function buildStandaloneHtml(opts: ExportStandaloneOptions): Promis
     const n = cloneBody.querySelector(sel);
     if (n) n.innerHTML = '';
   });
+  cloneBody.querySelectorAll('#kds-theme-studio-modal, .kds-ts-grid-layer').forEach(n => n.remove());
   ['#artboard', '#artboard-scale-box', '#progress-bar', '#mode-dot'].forEach(sel => {
     const n = cloneBody.querySelector(sel);
     if (n) n.removeAttribute('style');
@@ -201,10 +202,16 @@ export async function buildStandaloneHtml(opts: ExportStandaloneOptions): Promis
     spkTa.setAttribute('readonly', 'true');
   }
 
-  const finalPayload = {
+  const firstSlideId = typeof safePayload.slides?.[0]?.id === 'string' ? safePayload.slides[0].id : undefined;
+  const finalPayload: Record<string, unknown> & { slides?: Array<Record<string, unknown>>; currentSlideId?: string; theme?: Record<string, unknown> } = {
     ...safePayload,
-    currentSlideId: (safePayload.slides && safePayload.slides[0]?.id) || safePayload.currentSlideId,
+    currentSlideId: firstSlideId || safePayload.currentSlideId,
   };
+  if (finalPayload.theme && typeof finalPayload.theme === 'object') {
+    const exportedTheme = { ...(finalPayload.theme as Record<string, unknown>) };
+    delete exportedTheme.layoutGrid;
+    finalPayload.theme = exportedTheme;
+  }
   if (opts.mode === 'present' && Array.isArray(finalPayload.slides)) {
     finalPayload.slides = finalPayload.slides.map(sl => ({ ...sl, script: '' }));
   }

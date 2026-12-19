@@ -11,7 +11,14 @@
  *   role `'fixed'` always preserve user-defined manual colors across theme switches.
  */
 
-import { normalizeCustomPattern, type CustomPatternConfig } from './patterns.ts';
+import { normalizeCustomPattern, normalizeLayoutGrid, type CustomPatternConfig, type LayoutGridConfig } from './patterns.ts';
+import type {
+  CanvasBackgroundConfig,
+  DecorationLayerConfig,
+  GeometryConfig,
+  MotionConfig,
+  TypographyConfig,
+} from './themeStudio.ts';
 
 export type PatternName =
   | 'dots'
@@ -117,6 +124,16 @@ export interface ThemeConfig {
   tokens: SemanticThemeTokens;
   /** Optional curated 6-color data-visualization palette for this theme. */
   vizPalette?: string[];
+  /** Optional Theme Studio extensions (all safely validated, zero executable code). */
+  lockedTokens?: SemanticTokenKey[];
+  canvas?: CanvasBackgroundConfig;
+  layoutGrid?: LayoutGridConfig;
+  decorations?: DecorationLayerConfig[];
+  motion?: MotionConfig;
+  typography?: TypographyConfig;
+  geometry?: GeometryConfig;
+  /** Marks a presentation-scoped Theme Studio theme (keeps editor workspace isolated). */
+  themeStudio?: boolean;
 }
 
 export type PartialThemeInput = Partial<Omit<ThemeConfig, 'tokens' | 'pattern'>> & {
@@ -546,6 +563,32 @@ export function resolveThemeConfig(
     out.vizPalette = [...LIME_GROVE_THEME.vizPalette];
   }
 
+  if (Array.isArray(src.lockedTokens)) {
+    const validLocks = src.lockedTokens.filter((k): k is SemanticTokenKey => SEMANTIC_TOKEN_KEYS.includes(k as SemanticTokenKey));
+    if (validLocks.length) out.lockedTokens = Array.from(new Set(validLocks));
+  }
+  if (src.canvas && typeof src.canvas === 'object') {
+    out.canvas = JSON.parse(JSON.stringify(src.canvas)) as CanvasBackgroundConfig;
+  }
+  if (src.layoutGrid && typeof src.layoutGrid === 'object') {
+    out.layoutGrid = normalizeLayoutGrid(src.layoutGrid);
+  }
+  if (Array.isArray(src.decorations)) {
+    out.decorations = JSON.parse(JSON.stringify(src.decorations)) as DecorationLayerConfig[];
+  }
+  if (src.motion && typeof src.motion === 'object') {
+    out.motion = JSON.parse(JSON.stringify(src.motion)) as MotionConfig;
+  }
+  if (src.typography && typeof src.typography === 'object') {
+    out.typography = JSON.parse(JSON.stringify(src.typography)) as TypographyConfig;
+  }
+  if (src.geometry && typeof src.geometry === 'object') {
+    out.geometry = JSON.parse(JSON.stringify(src.geometry)) as GeometryConfig;
+  }
+  if (src.themeStudio) {
+    out.themeStudio = true;
+  }
+
   return out;
 }
 
@@ -803,5 +846,14 @@ export function serializeCustomThemeEntry(name: string, theme: PartialThemeInput
       ? { customPattern: normalizeCustomPattern(cfg.customPattern) }
       : {}),
     ...(cfg.vizPalette ? { vizPalette: [...cfg.vizPalette] } : {}),
+    ...(cfg.lockedTokens?.length ? { lockedTokens: [...cfg.lockedTokens] } : {}),
+    ...(cfg.canvas ? { canvas: JSON.parse(JSON.stringify(cfg.canvas)) as CanvasBackgroundConfig } : {}),
+    ...(cfg.layoutGrid ? { layoutGrid: normalizeLayoutGrid(cfg.layoutGrid) } : {}),
+    ...(cfg.decorations ? { decorations: JSON.parse(JSON.stringify(cfg.decorations)) as DecorationLayerConfig[] } : {}),
+    ...(cfg.motion ? { motion: JSON.parse(JSON.stringify(cfg.motion)) as MotionConfig } : {}),
+    ...(cfg.typography ? { typography: JSON.parse(JSON.stringify(cfg.typography)) as TypographyConfig } : {}),
+    ...(cfg.geometry ? { geometry: JSON.parse(JSON.stringify(cfg.geometry)) as GeometryConfig } : {}),
+    ...(cfg.fx ? { fx: cfg.fx } : {}),
+    ...(cfg.themeStudio ? { themeStudio: true } : {}),
   };
 }
