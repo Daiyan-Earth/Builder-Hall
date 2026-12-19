@@ -277,4 +277,61 @@ describe('motion, typography, geometry, and strict theme import/export', () => {
     );
     assert.equal(validateThemeImportJson('{"name":"X","pad":"' + 'a'.repeat(2_300_000) + '"}').ok, false);
   });
+
+  it('resets locked core tokens by regenerating coherently, preserving other locks, and syncing legacy aliases', () => {
+    const initial = resolveThemeConfig(LIME_GROVE_THEME);
+    const withDerivedLock = applyTokenWithLock(initial, 'muted', '#6B21A8');
+    const withCoreLock = applyTokenWithLock(withDerivedLock, 'accent', '#B91C1C');
+    assert.ok(withCoreLock.lockedTokens?.includes('accent'));
+    assert.ok(withCoreLock.lockedTokens?.includes('muted'));
+
+    const reset = resetTokenLock(withCoreLock, 'accent', initial);
+    assert.ok(!reset.lockedTokens?.includes('accent'), 'accent lock should be removed');
+    assert.ok(reset.lockedTokens?.includes('muted'), 'unrelated lock must be preserved');
+    assert.equal(reset.tokens.muted, '#6B21A8', 'unrelated locked value must be preserved');
+    assert.notEqual(reset.tokens.accent, '#B91C1C', 'core token accent should regenerate');
+    assert.equal(reset.orange, reset.tokens.accent, 'legacy alias orange must sync with regenerated accent');
+
+    // Resetting locked derived token also unlocks and regenerates it.
+    const resetDerived = resetTokenLock(reset, 'muted', initial);
+    assert.ok(!resetDerived.lockedTokens?.includes('muted'));
+    assert.notEqual(resetDerived.tokens.muted, '#6B21A8');
+  });
+
+  it('renders nested per-layer decoration animations preserving static rotation and clamping duration/delay', () => {
+    const layer = normalizeDecorationLayer(
+      {
+        ...createDecorationLayer('circle', LIME_GROVE_THEME),
+        rotation: 27,
+        animation: { preset: 'float', duration: 99, delay: -5 },
+      },
+      0,
+    );
+    const svg = renderDecorationsSvg([layer], LIME_GROVE_THEME, { scopeId: 'anim-test' });
+    assert.ok(svg.includes('rotate(27'), 'outer static rotation must be preserved');
+    assert.ok(svg.includes('class="kds-decor-anim-float"'), 'nested animation class must be present');
+    assert.ok(svg.includes('data-layer-anim="float"'), 'animation preset attribute must be present');
+    assert.ok(svg.includes('--kds-da-dur:30s'), 'duration must clamp to <=30s');
+    assert.ok(svg.includes('--kds-da-delay:0s'), 'delay must clamp to >=0s');
+
+    const badLayer = normalizeDecorationLayer(
+      {
+        ...createDecorationLayer('circle', LIME_GROVE_THEME),
+        animation: { preset: 'javascript:evil', duration: 1, delay: 42 },
+      },
+      1,
+    );
+    const badSvg = renderDecorationsSvg([badLayer], LIME_GROVE_THEME, { scopeId: 'anim-bad' });
+    assert.ok(!badSvg.includes('kds-decor-anim-'), 'invalid preset must fall back to none');
+  });
+
+  it('emits --ts-border-width (not --ts-border-w) and --ts-spacing-scale', () => {
+    const ty = normalizeTypography({});
+    const geo = normalizeGeometry({ borderWidth: 3, spacingScale: 1.25 });
+    const vars = buildTypographyGeometryCssVars(ty, geo, LIME_GROVE_THEME);
+    assert.equal(vars['--ts-border-width'], '3px');
+    assert.equal((vars as Record<string, string>)['--ts-border-w'], undefined);
+    assert.equal(vars['--ts-spacing-scale'], '1.25');
+  });
 });
+

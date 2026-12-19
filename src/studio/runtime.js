@@ -3785,7 +3785,9 @@ function renderQuizPollComponent(el, container, context = {}) {
           patEl.style.backgroundSize = '';
         }
 
-        // 3. Resolution-independent 1280×720 decorative SVG layer
+        // 3. Resolution-independent 1280×720 decorative SVG layer (respects global motion/pause/reduced-motion)
+        decorEl.dataset.layerMotionAllowed = allowMotion ? '1' : '0';
+        decorEl.dataset.motionPaused = motionPaused ? '1' : '0';
         if (themeStudioHelpers?.renderDecorationsSvg && Array.isArray(t.decorations) && t.decorations.length) {
           decorEl.innerHTML = themeStudioHelpers.renderDecorationsSvg(t.decorations, cfg, { scopeId });
         } else {
@@ -4973,8 +4975,10 @@ function renderQuizPollComponent(el, container, context = {}) {
 
         if (el.type === 'divider') {
           const bar = document.createElement('div');
-          bar.className = 'w-full h-full flex items-center';
-          bar.innerHTML = `<div class="w-full rounded-full" style="height:max(4px, 45%); background:${escHtml(el.style.bg || 'var(--accent-orange)')}"></div>`;
+          bar.className = 'w-full h-full flex items-center kds-el-divider-wrap';
+          const divCol = escHtml(el.style.bg || 'var(--accent-orange)');
+          bar.style.setProperty('--kds-div-color', divCol);
+          bar.innerHTML = `<div class="kds-el-divider-line w-full rounded-full" style="height:max(4px, 45%); background:${divCol}"></div>`;
           container.appendChild(bar);
           return;
         }
@@ -5113,39 +5117,85 @@ function renderQuizPollComponent(el, container, context = {}) {
         node.style.transform = `rotate(${el.rot || 0}deg)`;
         node.style.opacity = String(st.opacity ?? 1);
 
+        const useTs = !!deck.theme?.themeStudio;
+        const baseFs = Number(st.fontSize) || 16;
+        const isMonoRole = st.fontFamily === 'JetBrains Mono' || el.type === 'pill' || el.type === 'code-walk';
+        const isHeadingRole = !isMonoRole && el.type === 'text' && (baseFs >= 28 || (Number(st.fontWeight || 500) >= 700 && baseFs >= 22));
+        const typoRole = isMonoRole ? 'mono' : isHeadingRole ? 'heading' : 'body';
+        if (useTs) node.dataset.typoRole = typoRole;
+        else delete node.dataset.typoRole;
+
+        const tsFontFamily = (st.fontFixed || !useTs)
+          ? `'${st.fontFamily || 'Space Grotesk'}', sans-serif`
+          : (typoRole === 'mono'
+              ? 'var(--ts-mono-font, \'JetBrains Mono\', ui-monospace, monospace)'
+              : typoRole === 'heading'
+                ? 'var(--ts-heading-font, \'Space Grotesk\', system-ui, sans-serif)'
+                : 'var(--ts-body-font, \'Space Grotesk\', system-ui, sans-serif)');
+        const tsFontSize = (st.fontFixed || !useTs || typoRole === 'mono')
+          ? `${baseFs}px`
+          : (typoRole === 'heading'
+              ? `calc(${baseFs}px * var(--ts-heading-scale, 1))`
+              : `calc(${baseFs}px * var(--ts-body-scale, 1))`);
+        const tsFontWeight = (defaultW) => (st.weightFixed || !useTs || typoRole === 'mono')
+          ? String(st.fontWeight || defaultW)
+          : (typoRole === 'heading'
+              ? `var(--ts-heading-weight, ${st.fontWeight || defaultW})`
+              : `var(--ts-body-weight, ${st.fontWeight || defaultW})`);
+        const tsLineHeight = (defaultLh) => (st.lineHeightFixed || !useTs)
+          ? String(st.lineHeight || defaultLh)
+          : `var(--ts-line-height, ${st.lineHeight || defaultLh})`;
+
         if (el.type === 'triangle' || el.type === 'arrow' || el.type === 'divider' || el.type === 'shape') {
           node.style.backgroundColor = 'transparent';
           node.style.border = 'none';
           node.style.boxShadow = 'none';
-          node.style.filter = st.shadow ? 'drop-shadow(var(--card-shadow) var(--card-shadow) 0px var(--ink-black))' : 'none';
+          node.style.filter = st.shadow ? (useTs ? 'drop-shadow(var(--card-shadow) var(--card-shadow) 0px var(--ink-black))' : 'drop-shadow(var(--card-shadow) var(--card-shadow) 0px var(--ink-black))') : 'none';
           node.style.padding = '0';
           node.style.color = st.color || 'var(--ink-black)';
-          node.style.fontFamily = `'${st.fontFamily || 'Space Grotesk'}', sans-serif`;
-          node.style.fontSize = `${st.fontSize || 16}px`;
-          node.style.fontWeight = String(st.fontWeight || 700);
+          node.style.fontFamily = tsFontFamily;
+          node.style.fontSize = tsFontSize;
+          node.style.fontWeight = tsFontWeight(700);
           node.style.fontStyle = st.italic ? 'italic' : 'normal';
           node.style.textDecoration = st.underline ? 'underline' : 'none';
-          node.style.lineHeight = String(st.lineHeight || 1.25);
+          node.style.lineHeight = tsLineHeight(1.25);
         } else {
           node.style.filter = 'none';
           node.style.backgroundColor = st.bg || 'transparent';
           node.style.color = st.color || 'var(--ink-black)';
-          node.style.borderRadius = el.type === 'circle' ? '9999px' : `${st.radius ?? 0}px`;
-          node.style.border = (st.borderWidth > 0) ? `${st.borderWidth}px solid ${st.border || 'var(--ink-black)'}` : 'none';
-          node.style.boxShadow = st.shadow ? 'var(--card-shadow) var(--card-shadow) 0px var(--ink-black)' : 'none';
-          node.style.padding = `${st.padding ?? 0}px`;
-          node.style.fontFamily = `'${st.fontFamily || 'Space Grotesk'}', sans-serif`;
-          node.style.fontSize = `${st.fontSize || 16}px`;
-          node.style.fontWeight = String(st.fontWeight || 500);
+          const isExplicitShapeRadius = el.type === 'circle' || Number(st.radius) >= 900;
+          node.style.borderRadius = el.type === 'circle'
+            ? '9999px'
+            : (useTs && !st.geometryFixed && !isExplicitShapeRadius && Number(st.radius ?? 0) > 0)
+              ? 'var(--ts-radius, ' + `${st.radius ?? 0}px)`
+              : `${st.radius ?? 0}px`;
+          node.style.border = (st.borderWidth > 0)
+            ? (useTs && !st.geometryFixed
+                ? `var(--ts-border-width, ${st.borderWidth}px) solid ${st.border || 'var(--ink-black)'}`
+                : `${st.borderWidth}px solid ${st.border || 'var(--ink-black)'}`)
+            : 'none';
+          node.style.boxShadow = st.shadow
+            ? (useTs && !st.geometryFixed
+                ? 'var(--ts-shadow, var(--card-shadow) var(--card-shadow) 0px var(--ink-black))'
+                : 'var(--card-shadow) var(--card-shadow) 0px var(--ink-black)')
+            : 'none';
+          node.style.padding = (useTs && !st.geometryFixed && Number(st.padding ?? 0) > 0)
+            ? `calc(${st.padding ?? 0}px * var(--ts-spacing-scale, 1))`
+            : `${st.padding ?? 0}px`;
+          node.style.fontFamily = tsFontFamily;
+          node.style.fontSize = tsFontSize;
+          node.style.fontWeight = tsFontWeight(500);
           node.style.fontStyle = st.italic ? 'italic' : 'normal';
           node.style.textDecoration = st.underline ? 'underline' : 'none';
-          node.style.lineHeight = String(st.lineHeight || 1.3);
+          node.style.lineHeight = tsLineHeight(1.3);
         }
 
         // text styling and effects
         node.style.textDecoration = [s.underline && 'underline', s.strike && 'line-through'].filter(Boolean).join(' ') || 'none';
         node.style.textTransform = s.textCase || '';
-        node.style.letterSpacing = s.letterSpacing ? s.letterSpacing + 'em' : '';
+        node.style.letterSpacing = s.letterSpacing
+          ? s.letterSpacing + 'em'
+          : (useTs && typoRole === 'heading' && !st.letterSpacingFixed ? 'var(--ts-letter-spacing, -0.02em)' : '');
         const c = s.color || '#121212';
         node.style.textShadow = { shadow: '3px 3px 0 #0005', lift: '0 8px 18px #0006', glow: `0 0 14px ${c}` }[s.effect] || '';
         node.style.webkitTextStroke = s.effect === 'outline' ? `1.5px ${c}` : '';
@@ -9001,7 +9051,7 @@ function inspectQuizPollComponent(el, api) {
         }, isTextEl);
       };
 
-      ctxFont.addEventListener('change', () => mutateSelectedStyle('Font Family', el => { el.style.fontFamily = ctxFont.value; }, isTextEl));
+      ctxFont.addEventListener('change', () => mutateSelectedStyle('Font Family', el => { el.style.fontFamily = ctxFont.value; el.style.fontFixed = true; }, isTextEl));
       ctxFsInput.addEventListener('change', () => applyFontSizeChange(ctxFsInput.value, true));
       document.getElementById('ctx-fs-dec').addEventListener('click', () => applyFontSizeChange(-2, false));
       document.getElementById('ctx-fs-inc').addEventListener('click', () => applyFontSizeChange(2, false));
@@ -9095,7 +9145,7 @@ function inspectQuizPollComponent(el, api) {
 
       ctxBold.addEventListener('click', () => {
         if (editingTextId) { execInlineRichCmd('bold'); return; }
-        mutateSelectedStyle('Bold', el => { el.style.fontWeight = Number(el.style.fontWeight) >= 700 ? 500 : 700; });
+        mutateSelectedStyle('Bold', el => { el.style.fontWeight = Number(el.style.fontWeight) >= 700 ? 500 : 700; el.style.weightFixed = true; });
       });
       ctxItalic.addEventListener('click', () => {
         if (editingTextId) { execInlineRichCmd('italic'); return; }

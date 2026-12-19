@@ -16,6 +16,7 @@ import {
   contrastRatio,
   deriveSemanticTokens,
   isValidHex,
+  LIME_GROVE_THEME,
   mixHex,
   normalizeHex,
   pickAccessibleForeground,
@@ -177,6 +178,7 @@ export interface DecorShapeConfig {
 /** Extensible optional per-layer animation metadata (validated, declarative only). */
 export interface DecorLayerAnimation {
   preset?: 'none' | 'float' | 'pulse' | 'spin' | 'twinkle' | 'drift';
+  duration?: number;
   speed?: number;
   intensity?: number;
   delay?: number;
@@ -611,13 +613,48 @@ export function regenerateUnlockedTokens(
   };
 }
 
-export function resetTokenLock(theme: ThemeConfig, key: SemanticTokenKey): ThemeConfig {
+export function resetTokenLock(
+  theme: ThemeConfig,
+  key: SemanticTokenKey,
+  baseline?: PartialThemeInput | ThemeConfig,
+): ThemeConfig {
   const locked = (Array.isArray(theme.lockedTokens) ? theme.lockedTokens : []).filter(k => k !== key);
-  const derived = deriveSemanticTokens(theme.cream, theme.black, theme.orange, theme.border);
-  const nextTokens = { ...theme.tokens };
-  if (key !== 'surface' && key !== 'ink' && key !== 'accent' && key !== 'border') {
-    nextTokens[key] = derived[key];
+  const nextTokens: SemanticThemeTokens = { ...theme.tokens };
+  const isCore = key === 'surface' || key === 'ink' || key === 'accent' || key === 'border';
+  if (isCore) {
+    const baseCfg = resolveThemeConfig(baseline || LIME_GROVE_THEME);
+    const harmonyAnchor =
+      key === 'accent'
+        ? (baseCfg.tokens.accent.toUpperCase() === theme.tokens.accent.toUpperCase()
+            ? '#2563EB'
+            : baseCfg.tokens.accent)
+        : theme.tokens.accent;
+    const surfaceHint = key === 'surface' ? undefined : theme.tokens.surface;
+    const generated = generateColorHarmony(harmonyAnchor, 'auto', surfaceHint).tokens;
+    nextTokens[key] = generated[key];
+    // Re-derive unlocked dependent contrast tokens so the palette stays coherent.
+    const nextCream = key === 'surface' ? nextTokens.surface : theme.cream;
+    const nextBlack = key === 'ink' ? nextTokens.ink : theme.black;
+    const nextOrange = key === 'accent' ? nextTokens.accent : theme.orange;
+    const nextBorder = key === 'border' ? nextTokens.border : theme.border;
+    const derived = deriveSemanticTokens(nextCream, nextBlack, nextOrange, nextBorder);
+    const lockedSet = new Set<SemanticTokenKey>(locked);
+    if (!lockedSet.has('onAccent')) nextTokens.onAccent = derived.onAccent;
+    if (!lockedSet.has('accentHover') && key === 'accent') nextTokens.accentHover = derived.accentHover;
+    if (!lockedSet.has('muted') && (key === 'surface' || key === 'ink')) nextTokens.muted = derived.muted;
+    if (!lockedSet.has('focusRing') && key === 'accent') nextTokens.focusRing = derived.focusRing;
+    return {
+      ...theme,
+      cream: nextCream,
+      black: nextBlack,
+      orange: nextOrange,
+      border: nextBorder,
+      tokens: nextTokens,
+      lockedTokens: locked,
+    };
   }
+  const derived = deriveSemanticTokens(theme.cream, theme.black, theme.orange, theme.border);
+  nextTokens[key] = derived[key];
   return { ...theme, tokens: nextTokens, lockedTokens: locked };
 }
 
@@ -838,6 +875,7 @@ export function normalizeDecorationLayer(raw: unknown, idx = 0): DecorationLayer
       : 'none';
     out.animation = {
       preset: p,
+      duration: clamp(numOr(animRaw.duration, 8), 2, 30),
       speed: clamp(numOr(animRaw.speed, 1), 0.25, 3),
       intensity: clamp(numOr(animRaw.intensity, 50), 0, 100),
       delay: clamp(numOr(animRaw.delay, 0), 0, 10),
@@ -1011,10 +1049,10 @@ export function renderDecorationsSvg(
     const x0 = cx - rx;
     const y0 = cy - ry;
 
-    const animClass =
-      layer.animation?.preset && layer.animation.preset !== 'none'
-        ? ` class="kds-decor-anim-${strEsc(layer.animation.preset)}"`
-        : '';
+    const rawPreset = layer.animation?.preset;
+    const animPreset = rawPreset && LAYER_ANIM_PRESETS.has(rawPreset) && rawPreset !== 'none' ? rawPreset : 'none';
+    const animDur = Number(clamp(numOr(layer.animation?.duration, 8), 2, 30).toFixed(2));
+    const animDelay = Number(clamp(numOr(layer.animation?.delay, 0), 0, 10).toFixed(2));
     const op = (clamp(layer.opacity, 0, 100) / 100).toFixed(3);
     const tf = layer.rotation ? ` transform="rotate(${layer.rotation.toFixed(1)} ${cx.toFixed(1)} ${cy.toFixed(1)})"` : '';
 
@@ -1126,7 +1164,10 @@ export function renderDecorationsSvg(
     }
 
     if (el) {
-      shapes.push(`<g data-decor-id="${strEsc(layer.id)}" opacity="${op}"${tf}${filterAttr}${animClass}>${el}</g>`);
+      const innerBody = animPreset !== 'none'
+        ? `<g class="kds-decor-anim-${strEsc(animPreset)}" data-layer-anim="${strEsc(animPreset)}" style="--kds-da-dur:${animDur}s;--kds-da-delay:${animDelay}s;transform-box:fill-box;transform-origin:center;">${el}</g>`
+        : el;
+      shapes.push(`<g data-decor-id="${strEsc(layer.id)}" opacity="${op}"${tf}${filterAttr}>${innerBody}</g>`);
     }
   });
 

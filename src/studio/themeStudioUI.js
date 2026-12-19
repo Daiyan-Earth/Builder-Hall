@@ -201,12 +201,15 @@ export function mountThemeStudioUI(ctx) {
             <button type="button" id="ts-btn-new" class="ts-btn" title="Start new theme from current presentation theme">New</button>
             <button type="button" id="ts-btn-blank" class="ts-btn" title="Start from clean blank theme">Blank</button>
             <button type="button" id="ts-btn-dup" class="ts-btn" title="Duplicate current draft">Duplicate</button>
+            <span class="ts-hdr-sep" aria-hidden="true"></span>
             <button type="button" id="ts-btn-undo" class="ts-btn" title="Undo draft edit">Undo</button>
             <button type="button" id="ts-btn-redo" class="ts-btn" title="Redo draft edit">Redo</button>
             <button type="button" id="ts-btn-reset" class="ts-btn" title="Reset draft to initial state">Reset</button>
+            <span class="ts-hdr-sep" aria-hidden="true"></span>
             <button type="button" id="ts-btn-preview-expand" class="ts-btn" title="Toggle large preview mode">Preview</button>
             <button type="button" id="ts-btn-import" class="ts-btn" title="Import theme JSON">Import</button>
             <button type="button" id="ts-btn-export" class="ts-btn" title="Export theme JSON">Export</button>
+            <span class="ts-hdr-sep" aria-hidden="true"></span>
             <button type="button" id="ts-btn-save" class="ts-btn" title="Save theme to library">Save</button>
             <button type="button" id="ts-btn-apply" class="ts-btn ts-btn-primary" title="Apply theme to presentation">Apply to Presentation</button>
             <button type="button" id="ts-btn-close" class="ts-btn" aria-label="Close Theme Studio">Close</button>
@@ -274,6 +277,7 @@ export function mountThemeStudioUI(ctx) {
     expandedPreview: false,
     selectedDecorId: null,
     decorCategory: 'geometric',
+    shapeAnimOpen: false,
     harmonyMode: 'auto',
     draft: null,
     initialDraft: null,
@@ -652,7 +656,7 @@ export function mountThemeStudioUI(ctx) {
       <details class="ts-details">
         <summary>All 16 Semantic Tokens</summary>
         <div class="ts-token-grid" style="margin-top:8px">
-          ${TOKEN_META.map(([k, lbl, desc]) => renderTokenRow(t, k, lbl, desc, lockedSet.has(k))).join('')}
+          ${TOKEN_META.map(([k, lbl, desc]) => renderTokenRow(t, k, lbl, desc, lockedSet.has(k), 'ts-tok-all-')).join('')}
         </div>
       </details>
 
@@ -660,7 +664,7 @@ export function mountThemeStudioUI(ctx) {
         <div class="ts-sec-label">Contrast &amp; Readability ${failing.length ? `(${failing.length} to review)` : '(All Pass)'}</div>
         <div class="ts-contrast-list">
           ${contrast.slice(0, 5).map((c) => `
-            <div class="ts-contrast-row${c.ratio < c.target ? ' is-low' : ''}">
+            <div class="ts-contrast-row ${c.ratio < c.target ? 'is-fail is-low' : 'is-pass'}">
               <div class="ts-contrast-top">
                 <span>${esc(c.label)}</span>
                 <b class="ts-mono">${c.ratio.toFixed(2)}:1 · ${c.grade}</b>
@@ -672,7 +676,7 @@ export function mountThemeStudioUI(ctx) {
           <summary>Show all contrast checks</summary>
           <div class="ts-contrast-list" style="margin-top:6px">
             ${contrast.slice(5).map((c) => `
-              <div class="ts-contrast-row${c.ratio < c.target ? ' is-low' : ''}">
+              <div class="ts-contrast-row ${c.ratio < c.target ? 'is-fail is-low' : 'is-pass'}">
                 <div class="ts-contrast-top"><span>${esc(c.label)}</span><b class="ts-mono">${c.ratio.toFixed(2)}:1 · ${c.grade}</b></div>
                 ${c.ratio < c.target ? `<div class="ts-contrast-tip">${esc(c.recommendation)}</div>` : ''}
               </div>`).join('')}
@@ -704,15 +708,16 @@ export function mountThemeStudioUI(ctx) {
     `;
   }
 
-  function renderTokenRow(t, key, label, desc, locked) {
+  function renderTokenRow(t, key, label, desc, locked, idPrefix = 'ts-tok-') {
+    const inputId = `${idPrefix}${key}`;
     return `
-      <div class="ts-token-row">
-        <label class="ts-token-info" for="ts-tok-${key}">
+      <div class="ts-token-row${locked ? ' is-locked' : ''}">
+        <label class="ts-token-info" for="${inputId}">
           <span class="ts-token-name">${esc(label)}${locked ? ' <em class="ts-lock-tag">Locked</em>' : ''}</span>
           <span class="ts-token-desc">${esc(desc)}</span>
         </label>
         <div class="ts-token-ctrl">
-          <input type="color" id="ts-tok-${key}" data-ts-token="${key}" value="${esc(t.tokens[key])}" />
+          <input type="color" id="${inputId}" data-ts-token="${key}" value="${esc(t.tokens[key])}" />
           ${locked ? `<button type="button" class="ts-mini-btn" data-ts-unlock="${key}" title="Reset ${esc(label)} to auto">↺</button>` : ''}
         </div>
       </div>`;
@@ -731,12 +736,15 @@ export function mountThemeStudioUI(ctx) {
       </div>
 
       ${c.mode === 'solid' ? `
-        <div class="ts-sec">
+        <div class="ts-sec ts-sec-divider">
           <div class="ts-sec-label">Solid Background</div>
           <label class="ts-field"><span>Color Link</span>${buildRoleSelect('data-cv-solid-role', c.solidRole || 'surface')}</label>
-          <div class="ts-row" style="margin-top:8px">
+          <div class="ts-row ts-row-between">
             <label class="ts-field-lbl" for="ts-cv-solid">Custom Color</label>
-            <input type="color" id="ts-cv-solid" value="${esc(c.solidColor)}" />
+            <div class="ts-color-chip">
+              <input type="color" id="ts-cv-solid" value="${esc(c.solidColor)}" />
+              <span class="ts-mono">${esc(c.solidColor)}</span>
+            </div>
           </div>
         </div>` : ''}
 
@@ -783,9 +791,12 @@ export function mountThemeStudioUI(ctx) {
           ${renderSlider('ts-cv-img-y', 'Position Y', c.imagePosY, 0, 100, 1, '%')}
           <details class="ts-details" open style="margin-top:8px">
             <summary>Overlay &amp; Blur</summary>
-            <div class="ts-row" style="margin-top:6px">
+            <div class="ts-row ts-row-between" style="margin-top:6px">
               <label class="ts-field-lbl" for="ts-cv-ov-col">Overlay Color</label>
-              <input type="color" id="ts-cv-ov-col" value="${esc(c.overlayColor)}" />
+              <div class="ts-color-chip">
+                <input type="color" id="ts-cv-ov-col" value="${esc(c.overlayColor)}" />
+                <span class="ts-mono">${esc(c.overlayColor)}</span>
+              </div>
             </div>
             ${renderSlider('ts-cv-ov-op', 'Overlay Opacity', c.overlayOpacity, 0, 100, 1, '%')}
             ${renderSlider('ts-cv-blur', 'Image Blur', c.blur, 0, 24, 1, 'px')}
@@ -808,8 +819,9 @@ export function mountThemeStudioUI(ctx) {
             <span>None</span>
           </button>
           ${PH.CUSTOM_PATTERN_KINDS.map((kind) => {
-            const css = PH.buildCustomPatternCss({ kind, color: t.tokens.ink, opacity: 26, size: 18, weight: 1.4, angle: kind === 'stripes' ? 45 : 0 });
-            const bgCss = `background-color:${esc(t.tokens.surface)};background-image:${css.backgroundImage};background-size:${css.backgroundSize};`;
+            const css = PH.buildCustomPatternCss({ kind, color: t.tokens.ink, opacity: 44, size: 16, weight: 1.4, angle: kind === 'stripes' ? 45 : 0 });
+            const safeBgImg = esc(css.backgroundImage);
+            const bgCss = `background-color:${esc(t.tokens.surface)};background-image:${safeBgImg};background-size:${esc(css.backgroundSize)};`;
             return `<button type="button" class="ts-pat-card${activeKind === kind ? ' is-active' : ''}" data-pat-kind="${kind}">
               <span class="ts-pat-thumb" style="${bgCss}"></span>
               <span>${esc(PH.PATTERN_LABELS[kind] || kind)}</span>
@@ -819,11 +831,14 @@ export function mountThemeStudioUI(ctx) {
       </div>
 
       ${activeKind !== 'none' ? `
-        <div class="ts-sec">
+        <div class="ts-sec ts-sec-divider">
           <div class="ts-sec-label">Pattern Customization</div>
-          <div class="ts-row">
+          <div class="ts-row ts-row-between">
             <label class="ts-field-lbl" for="ts-pat-color">Color</label>
-            <input type="color" id="ts-pat-color" value="${esc(p.color)}" />
+            <div class="ts-color-chip">
+              <input type="color" id="ts-pat-color" value="${esc(p.color)}" />
+              <span class="ts-mono">${esc(p.color)}</span>
+            </div>
           </div>
           ${renderSlider('ts-pat-opacity', 'Opacity', p.opacity, 4, 50, 1, '%')}
           ${renderSlider('ts-pat-size', 'Size', p.size, 12, 80, 1, 'px')}
@@ -845,9 +860,12 @@ export function mountThemeStudioUI(ctx) {
         ${g.kind === 'columns' ? renderSlider('ts-grid-cols', 'Columns', g.columns, 2, 24, 1, '') : ''}
         <details class="ts-details" style="margin-top:6px">
           <summary>Guide Appearance</summary>
-          <div class="ts-row" style="margin-top:6px">
+          <div class="ts-row ts-row-between" style="margin-top:6px">
             <label class="ts-field-lbl" for="ts-grid-color">Guide Color</label>
-            <input type="color" id="ts-grid-color" value="${esc(g.color)}" />
+            <div class="ts-color-chip">
+              <input type="color" id="ts-grid-color" value="${esc(g.color)}" />
+              <span class="ts-mono">${esc(g.color)}</span>
+            </div>
           </div>
           ${renderSlider('ts-grid-opacity', 'Opacity', g.opacity, 4, 80, 2, '%')}
         </details>
@@ -944,20 +962,25 @@ export function mountThemeStudioUI(ctx) {
               </div>
               ${sel.gradient.stops.length < 4 ? '<button type="button" id="ts-dl-stop-add" class="ts-btn" style="width:100%;margin-top:4px">Add Gradient Stop</button>' : ''}
             `}
-            <details class="ts-details" style="margin-top:8px">
-              <summary>Shape &amp; Layer Animation Metadata</summary>
-              ${['polygon', 'star'].includes(sel.shape) ? renderSlider('ts-dl-points', 'Points', sel.shapeConfig.points || 5, 3, 12, 1, '') : ''}
-              ${sel.shape === 'star' ? renderSlider('ts-dl-inner', 'Inner Ratio', Math.round((sel.shapeConfig.innerRatio || 0.46) * 100), 15, 85, 1, '%') : ''}
-              ${['ring', 'arc', 'line', 'corner-ornament', 'border-frame'].includes(sel.shape) ? renderSlider('ts-dl-stroke', 'Stroke Width', sel.shapeConfig.strokeWidth || 4, 1, 28, 1, 'px') : ''}
-              ${sel.shape === 'arc' ? renderSlider('ts-dl-sweep', 'Arc Sweep', sel.shapeConfig.sweep || 220, 30, 350, 5, '°') : ''}
-              ${['particles', 'constellation'].includes(sel.shape) ? renderSlider('ts-dl-count', 'Count', sel.shapeConfig.count || 16, 4, 48, 1, '') : ''}
-              <label class="ts-field" style="margin-top:6px">
-                <span>Future Layer Motion Slot</span>
-                <select id="ts-dl-anim" class="ts-input">
-                  ${['none', 'float', 'pulse', 'spin', 'twinkle', 'drift'].map((p) => `<option value="${p}"${(sel.animation?.preset || 'none') === p ? ' selected' : ''}>${p}</option>`).join('')}
-                </select>
-              </label>
-            </details>
+              <details class="ts-details" id="ts-details-shape-anim" style="margin-top:8px"${state.shapeAnimOpen || (sel.animation?.preset && sel.animation.preset !== 'none') ? ' open' : ''}>
+                <summary>Shape &amp; Layer Animation</summary>
+                ${['polygon', 'star'].includes(sel.shape) ? renderSlider('ts-dl-points', 'Points', sel.shapeConfig.points || 5, 3, 12, 1, '') : ''}
+                ${sel.shape === 'star' ? renderSlider('ts-dl-inner', 'Inner Ratio', Math.round((sel.shapeConfig.innerRatio || 0.46) * 100), 15, 85, 1, '%') : ''}
+                ${['ring', 'arc', 'line', 'corner-ornament', 'border-frame'].includes(sel.shape) ? renderSlider('ts-dl-stroke', 'Stroke Width', sel.shapeConfig.strokeWidth || 4, 1, 28, 1, 'px') : ''}
+                ${sel.shape === 'arc' ? renderSlider('ts-dl-sweep', 'Arc Sweep', sel.shapeConfig.sweep || 220, 30, 350, 5, '°') : ''}
+                ${['particles', 'constellation'].includes(sel.shape) ? renderSlider('ts-dl-count', 'Count', sel.shapeConfig.count || 16, 4, 48, 1, '') : ''}
+                <label class="ts-field" style="margin-top:6px">
+                  <span>Layer Animation</span>
+                  <select id="ts-dl-anim" class="ts-input">
+                    ${['none', 'float', 'pulse', 'spin', 'twinkle', 'drift'].map((p) => `<option value="${p}"${(sel.animation?.preset || 'none') === p ? ' selected' : ''}>${p.charAt(0).toUpperCase() + p.slice(1)}</option>`).join('')}
+                  </select>
+                </label>
+                ${(sel.animation?.preset && sel.animation.preset !== 'none') ? `
+                  ${renderSlider('ts-dl-anim-dur', 'Duration', Math.round(sel.animation?.duration || 8), 2, 30, 1, 's')}
+                  ${renderSlider('ts-dl-anim-delay', 'Delay', Math.round(sel.animation?.delay || 0), 0, 10, 1, 's')}
+                ` : ''}
+                <p class="ts-hint" style="margin-top:4px">Respects Static/Animated preview, Pause, and reduced-motion preferences.</p>
+              </details>
           `}
         </div>` : ''}
     `;
@@ -994,15 +1017,15 @@ export function mountThemeStudioUI(ctx) {
         ${renderSlider('ts-mot-speed', 'Speed', m.speed, 0.25, 3, 0.05, '×')}
         ${renderSlider('ts-mot-intensity', 'Intensity', m.intensity, 0, 100, 1, '%')}
         ${renderSlider('ts-mot-duration', 'Cycle Duration', m.duration, 2, 40, 1, 's')}
-        <div class="ts-row-2" style="margin-top:8px">
+        <div class="ts-row-2" style="margin-top:4px">
           <label class="ts-field"><span>Direction</span>
             <select id="ts-mot-dir" class="ts-input">
-              ${['normal', 'reverse', 'alternate'].map((d) => `<option value="${d}"${m.direction === d ? ' selected' : ''}>${d}</option>`).join('')}
+              ${['normal', 'reverse', 'alternate'].map((d) => `<option value="${d}"${m.direction === d ? ' selected' : ''}>${d.charAt(0).toUpperCase() + d.slice(1)}</option>`).join('')}
             </select>
           </label>
           <label class="ts-field"><span>Style</span>
             <select id="ts-mot-style" class="ts-input">
-              ${['smooth', 'linear', 'stepped'].map((s) => `<option value="${s}"${m.style === s ? ' selected' : ''}>${s}</option>`).join('')}
+              ${['smooth', 'linear', 'stepped'].map((s) => `<option value="${s}"${m.style === s ? ' selected' : ''}>${s.charAt(0).toUpperCase() + s.slice(1)}</option>`).join('')}
             </select>
           </label>
         </div>
@@ -1070,26 +1093,26 @@ export function mountThemeStudioUI(ctx) {
         ${g.shadowStyle !== 'none' ? renderSlider('ts-geo-si', 'Shadow Intensity', g.shadowIntensity, 0, 100, 5, '%') : ''}
       </div>
 
-      <div class="ts-sec">
+      <div class="ts-sec ts-sec-divider">
         <div class="ts-sec-label">Component Defaults</div>
         <label class="ts-field"><span>Card Appearance</span>
           <select id="ts-geo-card" class="ts-input">
-            ${['bordered', 'elevated', 'soft', 'flat'].map((v) => `<option value="${v}"${g.cardStyle === v ? ' selected' : ''}>${v}</option>`).join('')}
+            ${['bordered', 'elevated', 'soft', 'flat'].map((v) => `<option value="${v}"${g.cardStyle === v ? ' selected' : ''}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join('')}
           </select>
         </label>
         <label class="ts-field"><span>Button Appearance</span>
           <select id="ts-geo-btn" class="ts-input">
-            ${['brutal', 'solid', 'outline', 'soft'].map((v) => `<option value="${v}"${g.buttonStyle === v ? ' selected' : ''}>${v}</option>`).join('')}
+            ${['brutal', 'solid', 'outline', 'soft'].map((v) => `<option value="${v}"${g.buttonStyle === v ? ' selected' : ''}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join('')}
           </select>
         </label>
         <label class="ts-field"><span>Input Appearance</span>
           <select id="ts-geo-inp" class="ts-input">
-            ${['bordered', 'filled', 'underline'].map((v) => `<option value="${v}"${g.inputStyle === v ? ' selected' : ''}>${v}</option>`).join('')}
+            ${['bordered', 'filled', 'underline'].map((v) => `<option value="${v}"${g.inputStyle === v ? ' selected' : ''}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join('')}
           </select>
         </label>
         <label class="ts-field"><span>Divider Style</span>
           <select id="ts-geo-div" class="ts-input">
-            ${['solid', 'dashed', 'dotted', 'none'].map((v) => `<option value="${v}"${g.dividerStyle === v ? ' selected' : ''}>${v}</option>`).join('')}
+            ${['solid', 'dashed', 'dotted', 'none'].map((v) => `<option value="${v}"${g.dividerStyle === v ? ' selected' : ''}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join('')}
           </select>
         </label>
         ${renderSlider('ts-geo-sp', 'Spacing Scale', g.spacingScale, 0.75, 1.4, 0.05, '×')}
@@ -1450,9 +1473,23 @@ export function mountThemeStudioUI(ctx) {
     bindRange('ts-dl-stroke', 'px', (v) => editSel((l) => { l.shapeConfig.strokeWidth = v; }, false, false), (v) => editSel((l) => { l.shapeConfig.strokeWidth = v; }));
     bindRange('ts-dl-sweep', '°', (v) => editSel((l) => { l.shapeConfig.sweep = v; }, false, false), (v) => editSel((l) => { l.shapeConfig.sweep = v; }));
     bindRange('ts-dl-count', '', (v) => editSel((l) => { l.shapeConfig.count = v; }, false, false), (v) => editSel((l) => { l.shapeConfig.count = v; }));
-    document.getElementById('ts-dl-anim')?.addEventListener('change', (e) => {
-      editSel((l) => { l.animation = { ...(l.animation || {}), preset: e.target.value }; });
+    document.getElementById('ts-details-shape-anim')?.addEventListener('toggle', (e) => {
+      state.shapeAnimOpen = !!e.currentTarget.open;
     });
+    document.getElementById('ts-dl-anim')?.addEventListener('change', (e) => {
+      state.shapeAnimOpen = true;
+      editSel((l) => {
+        const nextPreset = e.target.value;
+        l.animation = {
+          duration: l.animation?.duration ?? 8,
+          delay: l.animation?.delay ?? 0,
+          ...l.animation,
+          preset: nextPreset,
+        };
+      });
+    });
+    bindRange('ts-dl-anim-dur', 's', (v) => editSel((l) => { l.animation = { ...(l.animation || { preset: 'float', delay: 0 }), duration: v }; }, false, false), (v) => editSel((l) => { l.animation = { ...(l.animation || { preset: 'float', delay: 0 }), duration: v }; }));
+    bindRange('ts-dl-anim-delay', 's', (v) => editSel((l) => { l.animation = { ...(l.animation || { preset: 'float', duration: 8 }), delay: v }; }, false, false), (v) => editSel((l) => { l.animation = { ...(l.animation || { preset: 'float', duration: 8 }), delay: v }; }));
 
     // MOTION
     document.getElementById('ts-mot-enabled')?.addEventListener('change', (e) => {
@@ -1552,11 +1589,34 @@ export function mountThemeStudioUI(ctx) {
     modal.classList.remove('is-expanded-preview');
   }
 
-  // Header controls
+  // Header controls — route theme renaming through the existing pendingSnap/pushUndo history
+  // mechanism so typing creates a single undo/redo step on commit (change/blur/Save/Apply).
+  let nameStartSnap = null;
+  const commitPendingRename = () => {
+    if (!state.draft || !nameStartSnap) return;
+    if (nameStartSnap.name !== state.draft.name) {
+      pushUndo(nameStartSnap);
+    }
+    nameStartSnap = null;
+  };
+  listen(nameInput, 'focus', () => {
+    if (!state.draft) return;
+    if (!nameStartSnap) nameStartSnap = clone(state.draft);
+  });
   listen(nameInput, 'input', () => {
     if (!state.draft) return;
+    if (!nameStartSnap) nameStartSnap = clone(state.draft);
     state.draft.name = String(nameInput.value || '').slice(0, 80);
     if (state.previewSlide === 'title') renderPreview();
+  });
+  listen(nameInput, 'change', commitPendingRename);
+  listen(nameInput, 'blur', commitPendingRename);
+  listen(nameInput, 'keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitPendingRename();
+      nameInput?.blur();
+    }
   });
   listen(document.getElementById('ts-btn-new'), 'click', () => {
     pushUndo(state.draft);
@@ -1621,6 +1681,7 @@ export function mountThemeStudioUI(ctx) {
 
   listen(document.getElementById('ts-btn-save'), 'click', () => {
     if (!state.draft) return;
+    commitPendingRename();
     const rawName = String(nameInput?.value || state.draft.name || '').trim() || 'Custom Theme';
     state.draft.name = rawName;
     if (!state.draft.id) state.draft.id = `custom-${Date.now().toString(36)}`;
@@ -1639,6 +1700,7 @@ export function mountThemeStudioUI(ctx) {
 
   listen(document.getElementById('ts-btn-apply'), 'click', () => {
     if (!state.draft) return;
+    commitPendingRename();
     const entry = TH.serializeCustomThemeEntry(nameInput?.value || state.draft.name || 'Custom Theme', state.draft);
     entry.themeStudio = true;
     applyThemeToPresentation(entry);

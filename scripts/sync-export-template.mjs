@@ -481,6 +481,7 @@ async function syncExportTemplate() {
     'buildMotionLayerData',
     'validateThemeImportJson',
     'kds-theme-studio-modal',
+    'id="btn-open-theme-studio"',
     'builder-hall-theme',
     `script-src 'sha256-${scriptHash}'`,
   ];

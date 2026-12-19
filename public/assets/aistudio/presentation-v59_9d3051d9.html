@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-R5e680PgjDbU5xYwYAZ7A1eWwvqpCZJ3KoB7rHd1Zow='; style-src 'unsafe-inline'; font-src data:; img-src data: blob: https: http:; media-src data: blob: https: http:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com; base-uri 'none'; form-action 'none'; object-src 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-V0UWWzkJb0WPi0Go5ZbDC56ocIYIL08p5IB72moSj8I='; style-src 'unsafe-inline'; font-src data:; img-src data: blob: https: http:; media-src data: blob: https: http:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com; base-uri 'none'; form-action 'none'; object-src 'none';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kinetic Deck Studio — Interactive Presentation Builder</title>
 
@@ -1953,9 +1953,9 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       --danger-ink: #B91C1C;
       --success-ink: #15803D;
       --warning-ink: #92400E;
-      --accent-fill-bg: #B84105;
+      --accent-fill-bg: #FF5500;
       --accent-fill-fg: #FFFFFF;
-      --accent-fill-hover: #9C3604;
+      --accent-fill-hover: #E04B00;
       /* 16-token semantic theme defaults (Swiss Brutalist baseline) */
       --theme-bg: #F1ECE1;
       --theme-surface: #FBF7F0;
@@ -2650,13 +2650,185 @@ body.player-only .kds-ts-grid-layer {
   to { background-position: 0 34px; }
 }
 
+/* Safe declarative per-layer decoration animations (nested inside static rotated <g>) */
+.kds-decor-anim-float {
+  animation: kdsDecorFloat var(--kds-da-dur, 8s) ease-in-out var(--kds-da-delay, 0s) infinite alternate;
+}
+@keyframes kdsDecorFloat {
+  0% { transform: translate(0, 0); }
+  100% { transform: translate(0, -14px); }
+}
+.kds-decor-anim-pulse {
+  animation: kdsDecorPulse var(--kds-da-dur, 6s) ease-in-out var(--kds-da-delay, 0s) infinite alternate;
+}
+@keyframes kdsDecorPulse {
+  0% { transform: scale(1); opacity: 0.88; }
+  100% { transform: scale(1.07); opacity: 1; }
+}
+.kds-decor-anim-spin {
+  animation: kdsDecorSpin var(--kds-da-dur, 18s) linear var(--kds-da-delay, 0s) infinite;
+}
+@keyframes kdsDecorSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.kds-decor-anim-twinkle {
+  animation: kdsDecorTwinkle var(--kds-da-dur, 5s) ease-in-out var(--kds-da-delay, 0s) infinite alternate;
+}
+@keyframes kdsDecorTwinkle {
+  0% { opacity: 0.35; transform: scale(0.94); }
+  100% { opacity: 1; transform: scale(1.04); }
+}
+.kds-decor-anim-drift {
+  animation: kdsDecorDrift var(--kds-da-dur, 14s) ease-in-out var(--kds-da-delay, 0s) infinite alternate;
+}
+@keyframes kdsDecorDrift {
+  0% { transform: translate(-12px, 6px); }
+  100% { transform: translate(12px, -8px); }
+}
+.kds-ts-decor-layer[data-layer-motion-allowed="0"] [data-layer-anim] {
+  animation: none !important;
+}
+.kds-ts-decor-layer[data-motion-paused="1"] [data-layer-anim] {
+  animation-play-state: paused !important;
+}
+
 /* Reduced motion honors user preference across editor, preview, and standalone exports */
 @media (prefers-reduced-motion: reduce) {
   .kds-ts-motion-layer *,
+  .kds-ts-decor-layer [data-layer-anim],
   #artboard[data-fx] {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ==========================================================================
+   SCOPED PRESENTATION TYPOGRAPHY, GEOMETRY & COMPONENT STYLES (NO EDITOR CHROME)
+   ========================================================================== */
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"] {
+  font-family: var(--ts-body-font, 'Inter', 'Space Grotesk', system-ui, sans-serif);
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"] [data-typo-role="heading"],
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"] :is(h1, h2, h3, .font-display) {
+  font-family: var(--ts-heading-font, 'Space Grotesk', system-ui, sans-serif);
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"] [data-typo-role="body"],
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"] :is(p, li, td, th, label) {
+  font-family: var(--ts-body-font, 'Inter', system-ui, sans-serif);
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"] [data-typo-role="mono"],
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"] .font-mono-code {
+  font-family: var(--ts-mono-font, 'JetBrains Mono', ui-monospace, monospace);
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"] :is(h1, h2, h3) {
+  font-weight: var(--ts-heading-weight, 700);
+  letter-spacing: var(--ts-letter-spacing, -0.02em);
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"] :is(p, li) {
+  line-height: var(--ts-line-height, 1.45);
+}
+
+/* Component spacing scale */
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"] .brutal-card {
+  border-radius: var(--ts-radius, 12px);
+  padding: calc(14px * var(--ts-spacing-scale, 1));
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"] :is(.brutal-btn, .brutal-btn-orange) {
+  border-radius: var(--ts-radius, 10px);
+  padding: calc(7px * var(--ts-spacing-scale, 1)) calc(14px * var(--ts-spacing-scale, 1));
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"] :is(table th, table td) {
+  padding: calc(8px * var(--ts-spacing-scale, 1)) calc(10px * var(--ts-spacing-scale, 1));
+}
+
+/* Card appearance presets */
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"][data-card-style="bordered"] .brutal-card {
+  background: var(--theme-surface-elevated, #FFFFFF);
+  border: var(--ts-border-width, 1.5px) solid var(--theme-border-strong, #17301C);
+  box-shadow: var(--ts-shadow, none);
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"][data-card-style="elevated"] .brutal-card {
+  background: var(--theme-surface-elevated, #FFFFFF);
+  border: 1px solid var(--theme-border, #D2DDD3);
+  box-shadow: var(--ts-shadow, 0 8px 24px rgba(15, 23, 42, 0.12));
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"][data-card-style="soft"] .brutal-card {
+  background: var(--theme-surface-soft, #EDF3EE);
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"][data-card-style="flat"] .brutal-card {
+  background: var(--theme-surface-elevated, #FFFFFF);
+  border: 1px solid var(--theme-border, #D2DDD3);
+  box-shadow: none;
+}
+
+/* Button appearance presets */
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"][data-button-style="brutal"] :is(.brutal-btn, .brutal-btn-orange) {
+  border: var(--ts-border-width, 1.5px) solid var(--theme-border-strong, #17301C);
+  box-shadow: var(--ts-shadow, none);
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"][data-button-style="solid"] :is(.brutal-btn, .brutal-btn-orange) {
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"][data-button-style="solid"] .brutal-btn-orange {
+  background: var(--theme-accent, #1F7A3E);
+  color: var(--theme-on-accent, #FFFFFF);
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"][data-button-style="outline"] :is(.brutal-btn, .brutal-btn-orange) {
+  background: transparent;
+  color: var(--theme-ink, #121212);
+  border: var(--ts-border-width, 1.5px) solid var(--theme-border-strong, #17301C);
+  box-shadow: none;
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"][data-button-style="soft"] :is(.brutal-btn, .brutal-btn-orange) {
+  background: var(--theme-surface-soft, #EDF3EE);
+  color: var(--theme-ink, #121212);
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+
+/* Input appearance presets */
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"] :is(input[type="text"], input[type="search"], input[type="number"], textarea, select) {
+  border-radius: var(--ts-radius, 8px);
+  color: var(--theme-ink, #121212);
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"][data-input-style="bordered"] :is(input[type="text"], input[type="search"], input[type="number"], textarea, select) {
+  background: var(--theme-surface-elevated, #FFFFFF);
+  border: var(--ts-border-width, 1.5px) solid var(--theme-border-strong, #8CA391);
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"][data-input-style="filled"] :is(input[type="text"], input[type="search"], input[type="number"], textarea, select) {
+  background: var(--theme-surface-soft, #EDF3EE);
+  border: 1px solid transparent;
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"][data-input-style="underline"] :is(input[type="text"], input[type="search"], input[type="number"], textarea, select) {
+  background: transparent;
+  border-width: 0 0 max(1.5px, var(--ts-border-width, 1.5px)) 0;
+  border-style: solid;
+  border-color: var(--theme-border-strong, #8CA391);
+  border-radius: 0;
+}
+
+/* Divider appearance presets */
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"] [data-el-type="divider"] .kds-el-divider-line {
+  width: 100%;
+  height: 100%;
+  background: var(--kds-div-color, var(--theme-border-strong, #17301C));
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"][data-divider-style="dashed"] [data-el-type="divider"] .kds-el-divider-line {
+  background: transparent;
+  height: 0;
+  border-top: max(1.5px, var(--ts-border-width, 1.5px)) dashed var(--kds-div-color, var(--theme-border-strong, #17301C));
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"][data-divider-style="dotted"] [data-el-type="divider"] .kds-el-divider-line {
+  background: transparent;
+  height: 0;
+  border-top: max(2px, var(--ts-border-width, 2px)) dotted var(--kds-div-color, var(--theme-border-strong, #17301C));
+}
+:is(#artboard, .thumb, .print-slide)[data-theme-studio="1"][data-divider-style="none"] [data-el-type="divider"] .kds-el-divider-line {
+  display: none;
 }
 
 /* ==========================================================================
@@ -2737,8 +2909,15 @@ body.player-only .kds-ts-grid-layer {
 .ts-header-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
+}
+.ts-hdr-sep {
+  width: 1px;
+  height: 18px;
+  background: #DCE2D9;
+  margin: 0 3px;
+  flex-shrink: 0;
 }
 
 /* Buttons & inputs */
@@ -2803,14 +2982,15 @@ body.player-only .kds-ts-grid-layer {
 
 .ts-input {
   width: 100%;
-  height: 30px;
-  padding: 0 8px;
+  height: 32px;
+  padding: 0 9px;
   border: 1px solid #CFD6CC;
   border-radius: 6px;
   background: #FFFFFF;
   color: #142218;
   font-size: 12px;
   font-weight: 500;
+  box-sizing: border-box;
 }
 .ts-input:focus {
   outline: 2px solid #1F7A3E;
@@ -2818,12 +2998,30 @@ body.player-only .kds-ts-grid-layer {
 }
 .ts-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 
+/* Compact native color swatches across all Theme Studio panels */
+#kds-theme-studio-modal input[type="color"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 28px;
+  height: 22px;
+  padding: 1px;
+  border: 1px solid #C8D0C5;
+  border-radius: 5px;
+  background: #FFFFFF;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+#kds-theme-studio-modal input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+#kds-theme-studio-modal input[type="color"]::-webkit-color-swatch { border: none; border-radius: 3px; }
+#kds-theme-studio-modal input[type="color"]::-moz-color-swatch { border: none; border-radius: 3px; }
+
 /* 3-column body */
 .ts-body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 204px minmax(0, 1fr) 324px;
+  grid-template-columns: 204px minmax(0, 1fr) 340px;
 }
 #kds-theme-studio-modal.is-preview-expanded .ts-body {
   grid-template-columns: 0 minmax(0, 1fr) 0;
@@ -2967,6 +3165,7 @@ body.player-only .kds-ts-grid-layer {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  padding: 6px 4px 12px;
 }
 .ts-preview-stage {
   position: relative;
@@ -3002,46 +3201,71 @@ body.player-only .kds-ts-grid-layer {
   overflow-y: auto;
 }
 .ts-inspector-body {
-  padding: 14px;
+  padding: 14px 16px 22px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
-.ts-sect {
+.ts-sec, .ts-sect {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 .ts-sec-label {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.055em;
   text-transform: uppercase;
   color: #4D5E51;
 }
 .ts-sec-divider {
   border-top: 1px solid #E6EAE4;
-  padding-top: 12px;
+  padding-top: 14px;
 }
 .ts-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
+.ts-field > span,
 .ts-field-lbl {
   font-size: 11px;
   font-weight: 600;
   color: #36453A;
+  line-height: 1.25;
+}
+.ts-color-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 3px;
+  border: 1px solid #CFD6CC;
+  border-radius: 6px;
+  background: #FAFBF9;
+  color: #1B281E;
+  font-size: 11px;
+  font-weight: 600;
 }
 .ts-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+}
+.ts-row-between {
+  justify-content: space-between;
 }
 .ts-row-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 10px;
+}
+.ts-specimen {
+  padding: 12px 14px;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: hidden;
 }
 .ts-toggle {
   display: flex;
@@ -3137,8 +3361,9 @@ body.player-only .kds-ts-grid-layer {
   font-size: 11px;
 }
 .ts-contrast-row.is-pass { border-color: #B7DEC2; background: #F2FAF4; }
-.ts-contrast-row.is-fail { border-color: #FECACA; background: #FEF2F2; }
-.ts-contrast-top { display: flex; justify-content: space-between; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ts-contrast-row.is-fail,
+.ts-contrast-row.is-low { border-color: #FECACA; background: #FEF2F2; }
+.ts-contrast-top { display: flex; justify-content: space-between; font-weight: 700; font-variant-numeric: tabular-nums; gap: 6px; }
 .ts-contrast-tip { font-size: 10px; color: #7F1D1D; margin-top: 2px; }
 
 /* Pattern thumbnail grid */
@@ -3167,11 +3392,17 @@ body.player-only .kds-ts-grid-layer {
   background: #E8F3EC;
   color: #14542A;
 }
+.ts-pat-card span:last-child {
+  font-size: 10px;
+  line-height: 1.2;
+  text-align: center;
+}
 .ts-pat-thumb {
   width: 100%;
-  height: 36px;
+  height: 38px;
   border-radius: 4px;
   border: 1px solid rgba(20, 34, 24, 0.14);
+  background-repeat: repeat;
 }
 
 /* Stops, shapes, layers, compositions & motion grids */
@@ -3189,24 +3420,28 @@ body.player-only .kds-ts-grid-layer {
   gap: 5px;
 }
 .ts-comp-btn, .ts-shape-btn {
-  padding: 6px 8px;
+  padding: 7px 9px;
   border: 1px solid #DCE2D9;
   border-radius: 6px;
   background: #FAFBF9;
   color: #1E2C22;
   font-size: 11px;
   font-weight: 600;
+  line-height: 1.25;
   text-align: left;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  min-height: 32px;
 }
 .ts-comp-btn:hover, .ts-shape-btn:hover { background: #EEF3EC; }
 .ts-comp-btn.is-active { background: #E8F3EC; border-color: #1F7A3E; color: #14542A; }
 .ts-shape-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
+  gap: 5px;
 }
-.ts-shape-btn { text-align: center; font-size: 10px; padding: 5px 4px; }
+.ts-shape-btn { justify-content: center; text-align: center; font-size: 10.5px; padding: 6px 4px; min-height: 30px; }
 .ts-layer-list { display: flex; flex-direction: column; gap: 5px; }
 .ts-layer-row {
   display: flex;
@@ -3219,9 +3454,10 @@ body.player-only .kds-ts-grid-layer {
   background: #FAFBF9;
   cursor: pointer;
 }
-.ts-layer-row.is-selected { border-color: #1F7A3E; background: #E8F3EC; }
+.ts-layer-row.is-selected,
+.ts-layer-row.is-active { border-color: #1F7A3E; background: #E8F3EC; }
 .ts-layer-row.is-hidden { opacity: 0.52; }
-.ts-layer-name { font-size: 11px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-layer-name { font-size: 11px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: transparent; border: none; color: inherit; cursor: pointer; flex: 1; }
 .ts-layer-acts { display: flex; gap: 2px; flex-shrink: 0; }
 .ts-pal-list { display: flex; flex-direction: column; gap: 5px; }
 .ts-details {
@@ -3231,21 +3467,26 @@ body.player-only .kds-ts-grid-layer {
   background: #FAFBF9;
 }
 .ts-details > summary {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   color: #1B281E;
   cursor: pointer;
 }
-.ts-details[open] > summary { margin-bottom: 8px; }
+.ts-details[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.ts-details[open] > summary { margin-bottom: 2px; }
 
 /* 7 live slide preview layouts inside #kds-ts-preview-stage */
 .ts-pv-pad {
   height: 100%;
-  padding: 7% 7.5%;
+  padding: calc(7% * var(--ts-spacing-scale, 1)) calc(7.5% * var(--ts-spacing-scale, 1));
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4%;
+  gap: calc(4% * var(--ts-spacing-scale, 1));
   font-family: var(--ts-body-font, 'Inter', system-ui, sans-serif);
   line-height: var(--ts-line-height, 1.45);
 }
@@ -3298,7 +3539,7 @@ body.player-only .kds-ts-grid-layer {
   font-size: clamp(9px, 1vw, 12px);
   font-family: var(--ts-mono-font, 'JetBrains Mono', ui-monospace, monospace);
   color: var(--theme-muted, #55665A);
-  border-top: var(--ts-border-w, 1.5px) var(--ts-divider-style, solid) var(--theme-border, #D2DDD3);
+  border-top: var(--ts-border-width, 1.5px) var(--ts-divider-style, solid) var(--theme-border, #D2DDD3);
   padding-top: 12px;
 }
 .ts-pv-row-actions {
@@ -3308,28 +3549,28 @@ body.player-only .kds-ts-grid-layer {
   flex-wrap: wrap;
 }
 .ts-pv-btn {
-  padding: 7px 14px;
+  padding: calc(8px * var(--ts-spacing-scale, 1)) calc(16px * var(--ts-spacing-scale, 1));
   font-size: clamp(10px, 1vw, 13px);
   font-weight: 700;
-  border-radius: var(--ts-radius, 10px);
+  border-radius: min(var(--ts-radius, 10px), 10px);
   background: var(--theme-accent, #1F7A3E);
   color: var(--theme-on-accent, #FFFFFF);
-  border: var(--ts-border-w, 1.5px) solid var(--theme-border-strong, #17301C);
-  box-shadow: var(--ts-shadow, none);
+  border: var(--ts-border-width, 1.5px) solid var(--theme-border-strong, #17301C);
+  box-shadow: 2px 2px 0 color-mix(in srgb, var(--theme-ink, #121212) 85%, transparent);
 }
-.ts-pv-btn-outline { background: transparent; color: var(--theme-ink, #121212); }
-.ts-pv-btn-soft { background: var(--theme-surface-soft, #EDF3EE); color: var(--theme-ink, #121212); border-color: transparent; }
+.ts-pv-btn-outline { background: transparent; color: var(--theme-ink, #121212); box-shadow: none; }
+.ts-pv-btn-soft { background: var(--theme-surface-soft, #EDF3EE); color: var(--theme-ink, #121212); border-color: transparent; box-shadow: none; }
 .ts-pv-btn-solid { border-color: transparent; box-shadow: none; }
 .ts-pv-input {
-  padding: 7px 12px;
+  padding: calc(7px * var(--ts-spacing-scale, 1)) calc(12px * var(--ts-spacing-scale, 1));
   font-size: clamp(10px, 1vw, 13px);
   border-radius: var(--ts-radius, 8px);
-  border: var(--ts-border-w, 1.5px) solid var(--theme-border-strong, #8CA391);
+  border: var(--ts-border-width, 1.5px) solid var(--theme-border-strong, #8CA391);
   background: var(--theme-surface-elevated, #FFFFFF);
   color: var(--theme-ink, #121212);
 }
 .ts-pv-input-filled { background: var(--theme-surface-soft, #EDF3EE); border-color: transparent; }
-.ts-pv-input-underline { background: transparent; border-width: 0 0 2px 0; border-radius: 0; }
+.ts-pv-input-underline { background: transparent; border-width: 0 0 max(1.5px, var(--ts-border-width, 1.5px)) 0; border-radius: 0; }
 .ts-pv-cols {
   display: grid;
   grid-template-columns: 1.25fr 0.9fr;
@@ -3348,15 +3589,16 @@ body.player-only .kds-ts-grid-layer {
   gap: 3%;
 }
 .ts-pv-card {
-  padding: 16px;
+  padding: calc(16px * var(--ts-spacing-scale, 1));
   border-radius: var(--ts-radius, 12px);
   background: var(--theme-surface-elevated, #FFFFFF);
-  border: var(--ts-border-w, 1.5px) solid var(--theme-border-strong, #CBD5C9);
+  border: var(--ts-border-width, 1.5px) solid var(--theme-border-strong, #CBD5C9);
   box-shadow: var(--ts-shadow, none);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: calc(8px * var(--ts-spacing-scale, 1));
 }
+.ts-pv-card-elevated { border: 1px solid var(--theme-border, #D2DDD3); }
 .ts-pv-card-soft { background: var(--theme-surface-soft, #EDF3EE); border-color: transparent; box-shadow: none; }
 .ts-pv-card-flat { background: var(--theme-surface-elevated, #FFFFFF); border: 1px solid var(--theme-border, #D2DDD3); box-shadow: none; }
 .ts-pv-card-idx {
@@ -3372,7 +3614,7 @@ body.player-only .kds-ts-grid-layer {
   aspect-ratio: 4 / 3;
   border-radius: var(--ts-radius, 12px);
   overflow: hidden;
-  border: var(--ts-border-w, 1.5px) solid var(--theme-border-strong, #CBD5C9);
+  border: var(--ts-border-width, 1.5px) solid var(--theme-border-strong, #CBD5C9);
   background: var(--theme-surface-soft, #EDF3EE);
 }
 .ts-pv-media-art { position: relative; width: 100%; height: 100%; }
@@ -3420,9 +3662,9 @@ body.player-only .kds-ts-grid-layer {
   font-size: clamp(11px, 1.1vw, 15px);
 }
 .ts-pv-table th, .ts-pv-table td {
-  padding: 10px 12px;
+  padding: calc(10px * var(--ts-spacing-scale, 1)) calc(12px * var(--ts-spacing-scale, 1));
   text-align: left;
-  border-bottom: var(--ts-border-w, 1px) var(--ts-divider-style, solid) var(--theme-border, #D2DDD3);
+  border-bottom: var(--ts-border-width, 1px) var(--ts-divider-style, solid) var(--theme-border, #D2DDD3);
 }
 .ts-pv-table th { font-weight: 700; color: var(--theme-muted, #55665A); font-size: 0.88em; text-transform: uppercase; letter-spacing: 0.04em; }
 .ts-pv-mono { font-family: var(--ts-mono-font, 'JetBrains Mono', ui-monospace, monospace); font-variant-numeric: tabular-nums; }
@@ -4122,6 +4364,7 @@ body.player-only .kds-ts-grid-layer {
 
         <!-- TAB 5: GLOBAL THEME & DESIGN TOKENS -->
         <div data-rail-panel="theme" class="hidden space-y-3 font-mono-code text-[11px]">
+          <button id="btn-open-theme-studio" type="button" class="w-full brutal-btn-orange px-3 py-2.5 rounded-lg flex items-center justify-between gap-2 text-left text-xs font-bold"><span>Open Theme Studio</span><span class="text-[10px] opacity-90">FULL EDITOR &rarr;</span></button>
           <div class="flex items-center justify-between border-b border-subtle pb-1.5">
             <span class="text-[10px] font-bold uppercase tracking-wider text-orange">THEME PRESETS</span>
             <button id="btn-theme-reset" class="text-[10px] text-orange font-bold hover:underline cursor-pointer">RESET</button>
@@ -7376,7 +7619,7 @@ body.player-only .kds-ts-grid-layer {
     radius: 12,
     shadow: 4,
     pattern: "dots",
-    tokens: deriveSemanticTokens("#FBF7F0", "#121212", "#FF5500", "#EAE3D5")
+    tokens: deriveSemanticTokens("#FBF7F0", "#121212", "#FF5500", "#EAE3D5", { onAccent: "#FFFFFF" })
   });
   var BUILTIN_THEME_PRESETS = [
     SWISS_BRUTALIST_THEME,
@@ -7444,7 +7687,8 @@ body.player-only .kds-ts-grid-layer {
     const orange = isValidHex(src.orange) ? normalizeHex(src.orange) : isValidHex(rawTokens?.accent) ? normalizeHex(rawTokens.accent) : matchedPreset?.orange ?? baseOrange;
     const border = isValidHex(src.border) ? normalizeHex(src.border) : isValidHex(rawTokens?.border) ? normalizeHex(rawTokens.border) : matchedPreset?.border ?? baseBorder;
     const matchesLimePalette = cream === LIME_GROVE_THEME.cream && black === LIME_GROVE_THEME.black && orange === LIME_GROVE_THEME.orange && border === LIME_GROVE_THEME.border;
-    const baseTokenOverrides = matchesLimePalette ? { ...LIME_GROVE_THEME.tokens, ...rawTokens || {} } : rawTokens;
+    const matchesOrangeAccent = orange === "#FF5500";
+    const baseTokenOverrides = matchesLimePalette ? { ...LIME_GROVE_THEME.tokens, ...rawTokens || {} } : matchesOrangeAccent && !rawTokens?.onAccent ? { ...rawTokens || {}, onAccent: "#FFFFFF" } : rawTokens;
     const tokens = deriveSemanticTokens(cream, black, orange, border, {
       ...baseTokenOverrides,
       surface: cream,
@@ -7544,7 +7788,7 @@ body.player-only .kds-ts-grid-layer {
     const onAccentInk = pickAccessibleForeground(accentInk, [t.surface, t.ink], 4.5);
     const accentOnObsidian = contrastRatio(t.accent, t.ink) >= 4.5 ? t.accent : contrastRatio(mixHex(t.accent, t.surface, 0.55), t.ink) >= 4.5 ? mixHex(t.accent, t.surface, 0.55) : t.surface;
     const codeAccent = contrastRatio(t.accent, "#121212") >= 4.5 ? t.accent : contrastRatio(mixHex(t.accent, "#FFFFFF", 0.55), "#121212") >= 4.5 ? mixHex(t.accent, "#FFFFFF", 0.55) : "#FBF7F0";
-    const accentFillOk = contrastRatio(t.accent, onAccent) >= 4.5;
+    const accentFillOk = contrastRatio(t.accent, onAccent) >= 3;
     const presentBg = accentFillOk ? t.accent : accentInk;
     const presentFg = accentFillOk ? onAccent : onAccentInk;
     const presentBorder = contrastRatio(t.ink, t.surface) >= 3 ? t.ink : t.borderStrong;
@@ -8073,13 +8317,38 @@ body.player-only .kds-ts-grid-layer {
       lockedTokens: Array.from(lockedSet)
     };
   }
-  function resetTokenLock(theme, key) {
+  function resetTokenLock(theme, key, baseline) {
     const locked = (Array.isArray(theme.lockedTokens) ? theme.lockedTokens : []).filter((k) => k !== key);
-    const derived = deriveSemanticTokens(theme.cream, theme.black, theme.orange, theme.border);
     const nextTokens = { ...theme.tokens };
-    if (key !== "surface" && key !== "ink" && key !== "accent" && key !== "border") {
-      nextTokens[key] = derived[key];
+    const isCore = key === "surface" || key === "ink" || key === "accent" || key === "border";
+    if (isCore) {
+      const baseCfg = resolveThemeConfig(baseline || LIME_GROVE_THEME);
+      const harmonyAnchor = key === "accent" ? baseCfg.tokens.accent.toUpperCase() === theme.tokens.accent.toUpperCase() ? "#2563EB" : baseCfg.tokens.accent : theme.tokens.accent;
+      const surfaceHint = key === "surface" ? void 0 : theme.tokens.surface;
+      const generated = generateColorHarmony(harmonyAnchor, "auto", surfaceHint).tokens;
+      nextTokens[key] = generated[key];
+      const nextCream = key === "surface" ? nextTokens.surface : theme.cream;
+      const nextBlack = key === "ink" ? nextTokens.ink : theme.black;
+      const nextOrange = key === "accent" ? nextTokens.accent : theme.orange;
+      const nextBorder = key === "border" ? nextTokens.border : theme.border;
+      const derived2 = deriveSemanticTokens(nextCream, nextBlack, nextOrange, nextBorder);
+      const lockedSet = new Set(locked);
+      if (!lockedSet.has("onAccent")) nextTokens.onAccent = derived2.onAccent;
+      if (!lockedSet.has("accentHover") && key === "accent") nextTokens.accentHover = derived2.accentHover;
+      if (!lockedSet.has("muted") && (key === "surface" || key === "ink")) nextTokens.muted = derived2.muted;
+      if (!lockedSet.has("focusRing") && key === "accent") nextTokens.focusRing = derived2.focusRing;
+      return {
+        ...theme,
+        cream: nextCream,
+        black: nextBlack,
+        orange: nextOrange,
+        border: nextBorder,
+        tokens: nextTokens,
+        lockedTokens: locked
+      };
     }
+    const derived = deriveSemanticTokens(theme.cream, theme.black, theme.orange, theme.border);
+    nextTokens[key] = derived[key];
     return { ...theme, tokens: nextTokens, lockedTokens: locked };
   }
   var RASTER_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
@@ -8242,6 +8511,7 @@ body.player-only .kds-ts-grid-layer {
       const p = typeof animRaw.preset === "string" && LAYER_ANIM_PRESETS.has(animRaw.preset) ? animRaw.preset : "none";
       out.animation = {
         preset: p,
+        duration: clamp(numOr2(animRaw.duration, 8), 2, 30),
         speed: clamp(numOr2(animRaw.speed, 1), 0.25, 3),
         intensity: clamp(numOr2(animRaw.intensity, 50), 0, 100),
         delay: clamp(numOr2(animRaw.delay, 0), 0, 10)
@@ -8378,7 +8648,10 @@ body.player-only .kds-ts-grid-layer {
       const ry = bh / 2;
       const x0 = cx - rx;
       const y0 = cy - ry;
-      const animClass = layer.animation?.preset && layer.animation.preset !== "none" ? ` class="kds-decor-anim-${strEsc(layer.animation.preset)}"` : "";
+      const rawPreset = layer.animation?.preset;
+      const animPreset = rawPreset && LAYER_ANIM_PRESETS.has(rawPreset) && rawPreset !== "none" ? rawPreset : "none";
+      const animDur = Number(clamp(numOr2(layer.animation?.duration, 8), 2, 30).toFixed(2));
+      const animDelay = Number(clamp(numOr2(layer.animation?.delay, 0), 0, 10).toFixed(2));
       const op = (clamp(layer.opacity, 0, 100) / 100).toFixed(3);
       const tf = layer.rotation ? ` transform="rotate(${layer.rotation.toFixed(1)} ${cx.toFixed(1)} ${cy.toFixed(1)})"` : "";
       let el = "";
@@ -8484,7 +8757,8 @@ body.player-only .kds-ts-grid-layer {
           break;
       }
       if (el) {
-        shapes.push(`<g data-decor-id="${strEsc(layer.id)}" opacity="${op}"${tf}${filterAttr}${animClass}>${el}</g>`);
+        const innerBody = animPreset !== "none" ? `<g class="kds-decor-anim-${strEsc(animPreset)}" data-layer-anim="${strEsc(animPreset)}" style="--kds-da-dur:${animDur}s;--kds-da-delay:${animDelay}s;transform-box:fill-box;transform-origin:center;">${el}</g>` : el;
+        shapes.push(`<g data-decor-id="${strEsc(layer.id)}" opacity="${op}"${tf}${filterAttr}>${innerBody}</g>`);
       }
     });
     if (!shapes.length) return "";
@@ -9043,12 +9317,15 @@ body.player-only .kds-ts-grid-layer {
             <button type="button" id="ts-btn-new" class="ts-btn" title="Start new theme from current presentation theme">New</button>
             <button type="button" id="ts-btn-blank" class="ts-btn" title="Start from clean blank theme">Blank</button>
             <button type="button" id="ts-btn-dup" class="ts-btn" title="Duplicate current draft">Duplicate</button>
+            <span class="ts-hdr-sep" aria-hidden="true"></span>
             <button type="button" id="ts-btn-undo" class="ts-btn" title="Undo draft edit">Undo</button>
             <button type="button" id="ts-btn-redo" class="ts-btn" title="Redo draft edit">Redo</button>
             <button type="button" id="ts-btn-reset" class="ts-btn" title="Reset draft to initial state">Reset</button>
+            <span class="ts-hdr-sep" aria-hidden="true"></span>
             <button type="button" id="ts-btn-preview-expand" class="ts-btn" title="Toggle large preview mode">Preview</button>
             <button type="button" id="ts-btn-import" class="ts-btn" title="Import theme JSON">Import</button>
             <button type="button" id="ts-btn-export" class="ts-btn" title="Export theme JSON">Export</button>
+            <span class="ts-hdr-sep" aria-hidden="true"></span>
             <button type="button" id="ts-btn-save" class="ts-btn" title="Save theme to library">Save</button>
             <button type="button" id="ts-btn-apply" class="ts-btn ts-btn-primary" title="Apply theme to presentation">Apply to Presentation</button>
             <button type="button" id="ts-btn-close" class="ts-btn" aria-label="Close Theme Studio">Close</button>
@@ -9113,6 +9390,7 @@ body.player-only .kds-ts-grid-layer {
       expandedPreview: false,
       selectedDecorId: null,
       decorCategory: "geometric",
+      shapeAnimOpen: false,
       harmonyMode: "auto",
       draft: null,
       initialDraft: null,
@@ -9468,7 +9746,7 @@ body.player-only .kds-ts-grid-layer {
       <details class="ts-details">
         <summary>All 16 Semantic Tokens</summary>
         <div class="ts-token-grid" style="margin-top:8px">
-          ${TOKEN_META.map(([k, lbl, desc]) => renderTokenRow(t, k, lbl, desc, lockedSet.has(k))).join("")}
+          ${TOKEN_META.map(([k, lbl, desc]) => renderTokenRow(t, k, lbl, desc, lockedSet.has(k), "ts-tok-all-")).join("")}
         </div>
       </details>
 
@@ -9476,7 +9754,7 @@ body.player-only .kds-ts-grid-layer {
         <div class="ts-sec-label">Contrast &amp; Readability ${failing.length ? `(${failing.length} to review)` : "(All Pass)"}</div>
         <div class="ts-contrast-list">
           ${contrast.slice(0, 5).map((c) => `
-            <div class="ts-contrast-row${c.ratio < c.target ? " is-low" : ""}">
+            <div class="ts-contrast-row ${c.ratio < c.target ? "is-fail is-low" : "is-pass"}">
               <div class="ts-contrast-top">
                 <span>${esc(c.label)}</span>
                 <b class="ts-mono">${c.ratio.toFixed(2)}:1 \xB7 ${c.grade}</b>
@@ -9488,7 +9766,7 @@ body.player-only .kds-ts-grid-layer {
           <summary>Show all contrast checks</summary>
           <div class="ts-contrast-list" style="margin-top:6px">
             ${contrast.slice(5).map((c) => `
-              <div class="ts-contrast-row${c.ratio < c.target ? " is-low" : ""}">
+              <div class="ts-contrast-row ${c.ratio < c.target ? "is-fail is-low" : "is-pass"}">
                 <div class="ts-contrast-top"><span>${esc(c.label)}</span><b class="ts-mono">${c.ratio.toFixed(2)}:1 \xB7 ${c.grade}</b></div>
                 ${c.ratio < c.target ? `<div class="ts-contrast-tip">${esc(c.recommendation)}</div>` : ""}
               </div>`).join("")}
@@ -9519,15 +9797,16 @@ body.player-only .kds-ts-grid-layer {
       </div>
     `;
     }
-    function renderTokenRow(t, key, label, desc, locked) {
+    function renderTokenRow(t, key, label, desc, locked, idPrefix = "ts-tok-") {
+      const inputId = `${idPrefix}${key}`;
       return `
-      <div class="ts-token-row">
-        <label class="ts-token-info" for="ts-tok-${key}">
+      <div class="ts-token-row${locked ? " is-locked" : ""}">
+        <label class="ts-token-info" for="${inputId}">
           <span class="ts-token-name">${esc(label)}${locked ? ' <em class="ts-lock-tag">Locked</em>' : ""}</span>
           <span class="ts-token-desc">${esc(desc)}</span>
         </label>
         <div class="ts-token-ctrl">
-          <input type="color" id="ts-tok-${key}" data-ts-token="${key}" value="${esc(t.tokens[key])}" />
+          <input type="color" id="${inputId}" data-ts-token="${key}" value="${esc(t.tokens[key])}" />
           ${locked ? `<button type="button" class="ts-mini-btn" data-ts-unlock="${key}" title="Reset ${esc(label)} to auto">\u21BA</button>` : ""}
         </div>
       </div>`;
@@ -9545,12 +9824,15 @@ body.player-only .kds-ts-grid-layer {
       </div>
 
       ${c.mode === "solid" ? `
-        <div class="ts-sec">
+        <div class="ts-sec ts-sec-divider">
           <div class="ts-sec-label">Solid Background</div>
           <label class="ts-field"><span>Color Link</span>${buildRoleSelect("data-cv-solid-role", c.solidRole || "surface")}</label>
-          <div class="ts-row" style="margin-top:8px">
+          <div class="ts-row ts-row-between">
             <label class="ts-field-lbl" for="ts-cv-solid">Custom Color</label>
-            <input type="color" id="ts-cv-solid" value="${esc(c.solidColor)}" />
+            <div class="ts-color-chip">
+              <input type="color" id="ts-cv-solid" value="${esc(c.solidColor)}" />
+              <span class="ts-mono">${esc(c.solidColor)}</span>
+            </div>
           </div>
         </div>` : ""}
 
@@ -9597,9 +9879,12 @@ body.player-only .kds-ts-grid-layer {
           ${renderSlider("ts-cv-img-y", "Position Y", c.imagePosY, 0, 100, 1, "%")}
           <details class="ts-details" open style="margin-top:8px">
             <summary>Overlay &amp; Blur</summary>
-            <div class="ts-row" style="margin-top:6px">
+            <div class="ts-row ts-row-between" style="margin-top:6px">
               <label class="ts-field-lbl" for="ts-cv-ov-col">Overlay Color</label>
-              <input type="color" id="ts-cv-ov-col" value="${esc(c.overlayColor)}" />
+              <div class="ts-color-chip">
+                <input type="color" id="ts-cv-ov-col" value="${esc(c.overlayColor)}" />
+                <span class="ts-mono">${esc(c.overlayColor)}</span>
+              </div>
             </div>
             ${renderSlider("ts-cv-ov-op", "Overlay Opacity", c.overlayOpacity, 0, 100, 1, "%")}
             ${renderSlider("ts-cv-blur", "Image Blur", c.blur, 0, 24, 1, "px")}
@@ -9620,8 +9905,9 @@ body.player-only .kds-ts-grid-layer {
             <span>None</span>
           </button>
           ${PH.CUSTOM_PATTERN_KINDS.map((kind) => {
-        const css = PH.buildCustomPatternCss({ kind, color: t.tokens.ink, opacity: 26, size: 18, weight: 1.4, angle: kind === "stripes" ? 45 : 0 });
-        const bgCss = `background-color:${esc(t.tokens.surface)};background-image:${css.backgroundImage};background-size:${css.backgroundSize};`;
+        const css = PH.buildCustomPatternCss({ kind, color: t.tokens.ink, opacity: 44, size: 16, weight: 1.4, angle: kind === "stripes" ? 45 : 0 });
+        const safeBgImg = esc(css.backgroundImage);
+        const bgCss = `background-color:${esc(t.tokens.surface)};background-image:${safeBgImg};background-size:${esc(css.backgroundSize)};`;
         return `<button type="button" class="ts-pat-card${activeKind === kind ? " is-active" : ""}" data-pat-kind="${kind}">
               <span class="ts-pat-thumb" style="${bgCss}"></span>
               <span>${esc(PH.PATTERN_LABELS[kind] || kind)}</span>
@@ -9631,11 +9917,14 @@ body.player-only .kds-ts-grid-layer {
       </div>
 
       ${activeKind !== "none" ? `
-        <div class="ts-sec">
+        <div class="ts-sec ts-sec-divider">
           <div class="ts-sec-label">Pattern Customization</div>
-          <div class="ts-row">
+          <div class="ts-row ts-row-between">
             <label class="ts-field-lbl" for="ts-pat-color">Color</label>
-            <input type="color" id="ts-pat-color" value="${esc(p.color)}" />
+            <div class="ts-color-chip">
+              <input type="color" id="ts-pat-color" value="${esc(p.color)}" />
+              <span class="ts-mono">${esc(p.color)}</span>
+            </div>
           </div>
           ${renderSlider("ts-pat-opacity", "Opacity", p.opacity, 4, 50, 1, "%")}
           ${renderSlider("ts-pat-size", "Size", p.size, 12, 80, 1, "px")}
@@ -9657,9 +9946,12 @@ body.player-only .kds-ts-grid-layer {
         ${g.kind === "columns" ? renderSlider("ts-grid-cols", "Columns", g.columns, 2, 24, 1, "") : ""}
         <details class="ts-details" style="margin-top:6px">
           <summary>Guide Appearance</summary>
-          <div class="ts-row" style="margin-top:6px">
+          <div class="ts-row ts-row-between" style="margin-top:6px">
             <label class="ts-field-lbl" for="ts-grid-color">Guide Color</label>
-            <input type="color" id="ts-grid-color" value="${esc(g.color)}" />
+            <div class="ts-color-chip">
+              <input type="color" id="ts-grid-color" value="${esc(g.color)}" />
+              <span class="ts-mono">${esc(g.color)}</span>
+            </div>
           </div>
           ${renderSlider("ts-grid-opacity", "Opacity", g.opacity, 4, 80, 2, "%")}
         </details>
@@ -9754,20 +10046,25 @@ body.player-only .kds-ts-grid-layer {
               </div>
               ${sel.gradient.stops.length < 4 ? '<button type="button" id="ts-dl-stop-add" class="ts-btn" style="width:100%;margin-top:4px">Add Gradient Stop</button>' : ""}
             `}
-            <details class="ts-details" style="margin-top:8px">
-              <summary>Shape &amp; Layer Animation Metadata</summary>
-              ${["polygon", "star"].includes(sel.shape) ? renderSlider("ts-dl-points", "Points", sel.shapeConfig.points || 5, 3, 12, 1, "") : ""}
-              ${sel.shape === "star" ? renderSlider("ts-dl-inner", "Inner Ratio", Math.round((sel.shapeConfig.innerRatio || 0.46) * 100), 15, 85, 1, "%") : ""}
-              ${["ring", "arc", "line", "corner-ornament", "border-frame"].includes(sel.shape) ? renderSlider("ts-dl-stroke", "Stroke Width", sel.shapeConfig.strokeWidth || 4, 1, 28, 1, "px") : ""}
-              ${sel.shape === "arc" ? renderSlider("ts-dl-sweep", "Arc Sweep", sel.shapeConfig.sweep || 220, 30, 350, 5, "\xB0") : ""}
-              ${["particles", "constellation"].includes(sel.shape) ? renderSlider("ts-dl-count", "Count", sel.shapeConfig.count || 16, 4, 48, 1, "") : ""}
-              <label class="ts-field" style="margin-top:6px">
-                <span>Future Layer Motion Slot</span>
-                <select id="ts-dl-anim" class="ts-input">
-                  ${["none", "float", "pulse", "spin", "twinkle", "drift"].map((p) => `<option value="${p}"${(sel.animation?.preset || "none") === p ? " selected" : ""}>${p}</option>`).join("")}
-                </select>
-              </label>
-            </details>
+              <details class="ts-details" id="ts-details-shape-anim" style="margin-top:8px"${state.shapeAnimOpen || sel.animation?.preset && sel.animation.preset !== "none" ? " open" : ""}>
+                <summary>Shape &amp; Layer Animation</summary>
+                ${["polygon", "star"].includes(sel.shape) ? renderSlider("ts-dl-points", "Points", sel.shapeConfig.points || 5, 3, 12, 1, "") : ""}
+                ${sel.shape === "star" ? renderSlider("ts-dl-inner", "Inner Ratio", Math.round((sel.shapeConfig.innerRatio || 0.46) * 100), 15, 85, 1, "%") : ""}
+                ${["ring", "arc", "line", "corner-ornament", "border-frame"].includes(sel.shape) ? renderSlider("ts-dl-stroke", "Stroke Width", sel.shapeConfig.strokeWidth || 4, 1, 28, 1, "px") : ""}
+                ${sel.shape === "arc" ? renderSlider("ts-dl-sweep", "Arc Sweep", sel.shapeConfig.sweep || 220, 30, 350, 5, "\xB0") : ""}
+                ${["particles", "constellation"].includes(sel.shape) ? renderSlider("ts-dl-count", "Count", sel.shapeConfig.count || 16, 4, 48, 1, "") : ""}
+                <label class="ts-field" style="margin-top:6px">
+                  <span>Layer Animation</span>
+                  <select id="ts-dl-anim" class="ts-input">
+                    ${["none", "float", "pulse", "spin", "twinkle", "drift"].map((p) => `<option value="${p}"${(sel.animation?.preset || "none") === p ? " selected" : ""}>${p.charAt(0).toUpperCase() + p.slice(1)}</option>`).join("")}
+                  </select>
+                </label>
+                ${sel.animation?.preset && sel.animation.preset !== "none" ? `
+                  ${renderSlider("ts-dl-anim-dur", "Duration", Math.round(sel.animation?.duration || 8), 2, 30, 1, "s")}
+                  ${renderSlider("ts-dl-anim-delay", "Delay", Math.round(sel.animation?.delay || 0), 0, 10, 1, "s")}
+                ` : ""}
+                <p class="ts-hint" style="margin-top:4px">Respects Static/Animated preview, Pause, and reduced-motion preferences.</p>
+              </details>
           `}
         </div>` : ""}
     `;
@@ -9803,15 +10100,15 @@ body.player-only .kds-ts-grid-layer {
         ${renderSlider("ts-mot-speed", "Speed", m.speed, 0.25, 3, 0.05, "\xD7")}
         ${renderSlider("ts-mot-intensity", "Intensity", m.intensity, 0, 100, 1, "%")}
         ${renderSlider("ts-mot-duration", "Cycle Duration", m.duration, 2, 40, 1, "s")}
-        <div class="ts-row-2" style="margin-top:8px">
+        <div class="ts-row-2" style="margin-top:4px">
           <label class="ts-field"><span>Direction</span>
             <select id="ts-mot-dir" class="ts-input">
-              ${["normal", "reverse", "alternate"].map((d) => `<option value="${d}"${m.direction === d ? " selected" : ""}>${d}</option>`).join("")}
+              ${["normal", "reverse", "alternate"].map((d) => `<option value="${d}"${m.direction === d ? " selected" : ""}>${d.charAt(0).toUpperCase() + d.slice(1)}</option>`).join("")}
             </select>
           </label>
           <label class="ts-field"><span>Style</span>
             <select id="ts-mot-style" class="ts-input">
-              ${["smooth", "linear", "stepped"].map((s) => `<option value="${s}"${m.style === s ? " selected" : ""}>${s}</option>`).join("")}
+              ${["smooth", "linear", "stepped"].map((s) => `<option value="${s}"${m.style === s ? " selected" : ""}>${s.charAt(0).toUpperCase() + s.slice(1)}</option>`).join("")}
             </select>
           </label>
         </div>
@@ -9874,26 +10171,26 @@ body.player-only .kds-ts-grid-layer {
         ${g.shadowStyle !== "none" ? renderSlider("ts-geo-si", "Shadow Intensity", g.shadowIntensity, 0, 100, 5, "%") : ""}
       </div>
 
-      <div class="ts-sec">
+      <div class="ts-sec ts-sec-divider">
         <div class="ts-sec-label">Component Defaults</div>
         <label class="ts-field"><span>Card Appearance</span>
           <select id="ts-geo-card" class="ts-input">
-            ${["bordered", "elevated", "soft", "flat"].map((v) => `<option value="${v}"${g.cardStyle === v ? " selected" : ""}>${v}</option>`).join("")}
+            ${["bordered", "elevated", "soft", "flat"].map((v) => `<option value="${v}"${g.cardStyle === v ? " selected" : ""}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join("")}
           </select>
         </label>
         <label class="ts-field"><span>Button Appearance</span>
           <select id="ts-geo-btn" class="ts-input">
-            ${["brutal", "solid", "outline", "soft"].map((v) => `<option value="${v}"${g.buttonStyle === v ? " selected" : ""}>${v}</option>`).join("")}
+            ${["brutal", "solid", "outline", "soft"].map((v) => `<option value="${v}"${g.buttonStyle === v ? " selected" : ""}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join("")}
           </select>
         </label>
         <label class="ts-field"><span>Input Appearance</span>
           <select id="ts-geo-inp" class="ts-input">
-            ${["bordered", "filled", "underline"].map((v) => `<option value="${v}"${g.inputStyle === v ? " selected" : ""}>${v}</option>`).join("")}
+            ${["bordered", "filled", "underline"].map((v) => `<option value="${v}"${g.inputStyle === v ? " selected" : ""}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join("")}
           </select>
         </label>
         <label class="ts-field"><span>Divider Style</span>
           <select id="ts-geo-div" class="ts-input">
-            ${["solid", "dashed", "dotted", "none"].map((v) => `<option value="${v}"${g.dividerStyle === v ? " selected" : ""}>${v}</option>`).join("")}
+            ${["solid", "dashed", "dotted", "none"].map((v) => `<option value="${v}"${g.dividerStyle === v ? " selected" : ""}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join("")}
           </select>
         </label>
         ${renderSlider("ts-geo-sp", "Spacing Scale", g.spacingScale, 0.75, 1.4, 0.05, "\xD7")}
@@ -10452,11 +10749,31 @@ body.player-only .kds-ts-grid-layer {
       }, false, false), (v) => editSel((l) => {
         l.shapeConfig.count = v;
       }));
+      document.getElementById("ts-details-shape-anim")?.addEventListener("toggle", (e) => {
+        state.shapeAnimOpen = !!e.currentTarget.open;
+      });
       document.getElementById("ts-dl-anim")?.addEventListener("change", (e) => {
+        state.shapeAnimOpen = true;
         editSel((l) => {
-          l.animation = { ...l.animation || {}, preset: e.target.value };
+          const nextPreset = e.target.value;
+          l.animation = {
+            duration: l.animation?.duration ?? 8,
+            delay: l.animation?.delay ?? 0,
+            ...l.animation,
+            preset: nextPreset
+          };
         });
       });
+      bindRange("ts-dl-anim-dur", "s", (v) => editSel((l) => {
+        l.animation = { ...l.animation || { preset: "float", delay: 0 }, duration: v };
+      }, false, false), (v) => editSel((l) => {
+        l.animation = { ...l.animation || { preset: "float", delay: 0 }, duration: v };
+      }));
+      bindRange("ts-dl-anim-delay", "s", (v) => editSel((l) => {
+        l.animation = { ...l.animation || { preset: "float", duration: 8 }, delay: v };
+      }, false, false), (v) => editSel((l) => {
+        l.animation = { ...l.animation || { preset: "float", duration: 8 }, delay: v };
+      }));
       document.getElementById("ts-mot-enabled")?.addEventListener("change", (e) => {
         mutateDraft((d) => {
           d.motion.enabled = e.target.checked;
@@ -10644,10 +10961,32 @@ body.player-only .kds-ts-grid-layer {
       modal.classList.remove("open");
       modal.classList.remove("is-expanded-preview");
     }
+    let nameStartSnap = null;
+    const commitPendingRename = () => {
+      if (!state.draft || !nameStartSnap) return;
+      if (nameStartSnap.name !== state.draft.name) {
+        pushUndo(nameStartSnap);
+      }
+      nameStartSnap = null;
+    };
+    listen(nameInput, "focus", () => {
+      if (!state.draft) return;
+      if (!nameStartSnap) nameStartSnap = clone(state.draft);
+    });
     listen(nameInput, "input", () => {
       if (!state.draft) return;
+      if (!nameStartSnap) nameStartSnap = clone(state.draft);
       state.draft.name = String(nameInput.value || "").slice(0, 80);
       if (state.previewSlide === "title") renderPreview();
+    });
+    listen(nameInput, "change", commitPendingRename);
+    listen(nameInput, "blur", commitPendingRename);
+    listen(nameInput, "keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commitPendingRename();
+        nameInput?.blur();
+      }
     });
     listen(document.getElementById("ts-btn-new"), "click", () => {
       pushUndo(state.draft);
@@ -10738,6 +11077,7 @@ body.player-only .kds-ts-grid-layer {
     });
     listen(document.getElementById("ts-btn-save"), "click", () => {
       if (!state.draft) return;
+      commitPendingRename();
       const rawName = String(nameInput?.value || state.draft.name || "").trim() || "Custom Theme";
       state.draft.name = rawName;
       if (!state.draft.id) state.draft.id = `custom-${Date.now().toString(36)}`;
@@ -10755,6 +11095,7 @@ body.player-only .kds-ts-grid-layer {
     });
     listen(document.getElementById("ts-btn-apply"), "click", () => {
       if (!state.draft) return;
+      commitPendingRename();
       const entry = TH.serializeCustomThemeEntry(nameInput?.value || state.draft.name || "Custom Theme", state.draft);
       entry.themeStudio = true;
       applyThemeToPresentation(entry);
@@ -15923,6 +16264,8 @@ body.player-only .kds-ts-grid-layer {
         patEl.style.backgroundImage = "";
         patEl.style.backgroundSize = "";
       }
+      decorEl.dataset.layerMotionAllowed = allowMotion ? "1" : "0";
+      decorEl.dataset.motionPaused = motionPaused ? "1" : "0";
       if (themeStudioHelpers?.renderDecorationsSvg && Array.isArray(t.decorations) && t.decorations.length) {
         decorEl.innerHTML = themeStudioHelpers.renderDecorationsSvg(t.decorations, cfg, { scopeId });
       } else {
@@ -17212,8 +17555,10 @@ body.player-only .kds-ts-grid-layer {
       }
       if (el.type === "divider") {
         const bar = document.createElement("div");
-        bar.className = "w-full h-full flex items-center";
-        bar.innerHTML = `<div class="w-full rounded-full" style="height:max(4px, 45%); background:${escHtml2(el.style.bg || "var(--accent-orange)")}"></div>`;
+        bar.className = "w-full h-full flex items-center kds-el-divider-wrap";
+        const divCol = escHtml2(el.style.bg || "var(--accent-orange)");
+        bar.style.setProperty("--kds-div-color", divCol);
+        bar.innerHTML = `<div class="kds-el-divider-line w-full rounded-full" style="height:max(4px, 45%); background:${divCol}"></div>`;
         container.appendChild(bar);
         return;
       }
@@ -17289,37 +17634,49 @@ body.player-only .kds-ts-grid-layer {
       node.style.zIndex = String(el.z || 1);
       node.style.transform = `rotate(${el.rot || 0}deg)`;
       node.style.opacity = String(st.opacity ?? 1);
+      const useTs = !!deck.theme?.themeStudio;
+      const baseFs = Number(st.fontSize) || 16;
+      const isMonoRole = st.fontFamily === "JetBrains Mono" || el.type === "pill" || el.type === "code-walk";
+      const isHeadingRole = !isMonoRole && el.type === "text" && (baseFs >= 28 || Number(st.fontWeight || 500) >= 700 && baseFs >= 22);
+      const typoRole = isMonoRole ? "mono" : isHeadingRole ? "heading" : "body";
+      if (useTs) node.dataset.typoRole = typoRole;
+      else delete node.dataset.typoRole;
+      const tsFontFamily = st.fontFixed || !useTs ? `'${st.fontFamily || "Space Grotesk"}', sans-serif` : typoRole === "mono" ? "var(--ts-mono-font, 'JetBrains Mono', ui-monospace, monospace)" : typoRole === "heading" ? "var(--ts-heading-font, 'Space Grotesk', system-ui, sans-serif)" : "var(--ts-body-font, 'Space Grotesk', system-ui, sans-serif)";
+      const tsFontSize = st.fontFixed || !useTs || typoRole === "mono" ? `${baseFs}px` : typoRole === "heading" ? `calc(${baseFs}px * var(--ts-heading-scale, 1))` : `calc(${baseFs}px * var(--ts-body-scale, 1))`;
+      const tsFontWeight = (defaultW) => st.weightFixed || !useTs || typoRole === "mono" ? String(st.fontWeight || defaultW) : typoRole === "heading" ? `var(--ts-heading-weight, ${st.fontWeight || defaultW})` : `var(--ts-body-weight, ${st.fontWeight || defaultW})`;
+      const tsLineHeight = (defaultLh) => st.lineHeightFixed || !useTs ? String(st.lineHeight || defaultLh) : `var(--ts-line-height, ${st.lineHeight || defaultLh})`;
       if (el.type === "triangle" || el.type === "arrow" || el.type === "divider" || el.type === "shape") {
         node.style.backgroundColor = "transparent";
         node.style.border = "none";
         node.style.boxShadow = "none";
-        node.style.filter = st.shadow ? "drop-shadow(var(--card-shadow) var(--card-shadow) 0px var(--ink-black))" : "none";
+        node.style.filter = st.shadow ? useTs ? "drop-shadow(var(--card-shadow) var(--card-shadow) 0px var(--ink-black))" : "drop-shadow(var(--card-shadow) var(--card-shadow) 0px var(--ink-black))" : "none";
         node.style.padding = "0";
         node.style.color = st.color || "var(--ink-black)";
-        node.style.fontFamily = `'${st.fontFamily || "Space Grotesk"}', sans-serif`;
-        node.style.fontSize = `${st.fontSize || 16}px`;
-        node.style.fontWeight = String(st.fontWeight || 700);
+        node.style.fontFamily = tsFontFamily;
+        node.style.fontSize = tsFontSize;
+        node.style.fontWeight = tsFontWeight(700);
         node.style.fontStyle = st.italic ? "italic" : "normal";
         node.style.textDecoration = st.underline ? "underline" : "none";
-        node.style.lineHeight = String(st.lineHeight || 1.25);
+        node.style.lineHeight = tsLineHeight(1.25);
       } else {
         node.style.filter = "none";
         node.style.backgroundColor = st.bg || "transparent";
         node.style.color = st.color || "var(--ink-black)";
-        node.style.borderRadius = el.type === "circle" ? "9999px" : `${st.radius ?? 0}px`;
-        node.style.border = st.borderWidth > 0 ? `${st.borderWidth}px solid ${st.border || "var(--ink-black)"}` : "none";
-        node.style.boxShadow = st.shadow ? "var(--card-shadow) var(--card-shadow) 0px var(--ink-black)" : "none";
-        node.style.padding = `${st.padding ?? 0}px`;
-        node.style.fontFamily = `'${st.fontFamily || "Space Grotesk"}', sans-serif`;
-        node.style.fontSize = `${st.fontSize || 16}px`;
-        node.style.fontWeight = String(st.fontWeight || 500);
+        const isExplicitShapeRadius = el.type === "circle" || Number(st.radius) >= 900;
+        node.style.borderRadius = el.type === "circle" ? "9999px" : useTs && !st.geometryFixed && !isExplicitShapeRadius && Number(st.radius ?? 0) > 0 ? `var(--ts-radius, ${st.radius ?? 0}px)` : `${st.radius ?? 0}px`;
+        node.style.border = st.borderWidth > 0 ? useTs && !st.geometryFixed ? `var(--ts-border-width, ${st.borderWidth}px) solid ${st.border || "var(--ink-black)"}` : `${st.borderWidth}px solid ${st.border || "var(--ink-black)"}` : "none";
+        node.style.boxShadow = st.shadow ? useTs && !st.geometryFixed ? "var(--ts-shadow, var(--card-shadow) var(--card-shadow) 0px var(--ink-black))" : "var(--card-shadow) var(--card-shadow) 0px var(--ink-black)" : "none";
+        node.style.padding = useTs && !st.geometryFixed && Number(st.padding ?? 0) > 0 ? `calc(${st.padding ?? 0}px * var(--ts-spacing-scale, 1))` : `${st.padding ?? 0}px`;
+        node.style.fontFamily = tsFontFamily;
+        node.style.fontSize = tsFontSize;
+        node.style.fontWeight = tsFontWeight(500);
         node.style.fontStyle = st.italic ? "italic" : "normal";
         node.style.textDecoration = st.underline ? "underline" : "none";
-        node.style.lineHeight = String(st.lineHeight || 1.3);
+        node.style.lineHeight = tsLineHeight(1.3);
       }
       node.style.textDecoration = [s.underline && "underline", s.strike && "line-through"].filter(Boolean).join(" ") || "none";
       node.style.textTransform = s.textCase || "";
-      node.style.letterSpacing = s.letterSpacing ? s.letterSpacing + "em" : "";
+      node.style.letterSpacing = s.letterSpacing ? s.letterSpacing + "em" : useTs && typoRole === "heading" && !st.letterSpacingFixed ? "var(--ts-letter-spacing, -0.02em)" : "";
       const c = s.color || "#121212";
       node.style.textShadow = { shadow: "3px 3px 0 #0005", lift: "0 8px 18px #0006", glow: `0 0 14px ${c}` }[s.effect] || "";
       node.style.webkitTextStroke = s.effect === "outline" ? `1.5px ${c}` : "";
@@ -21517,6 +21874,7 @@ body.player-only .kds-ts-grid-layer {
     };
     ctxFont.addEventListener("change", () => mutateSelectedStyle("Font Family", (el) => {
       el.style.fontFamily = ctxFont.value;
+      el.style.fontFixed = true;
     }, isTextEl));
     ctxFsInput.addEventListener("change", () => applyFontSizeChange(ctxFsInput.value, true));
     document.getElementById("ctx-fs-dec").addEventListener("click", () => applyFontSizeChange(-2, false));
@@ -21623,6 +21981,7 @@ body.player-only .kds-ts-grid-layer {
       }
       mutateSelectedStyle("Bold", (el) => {
         el.style.fontWeight = Number(el.style.fontWeight) >= 700 ? 500 : 700;
+        el.style.weightFixed = true;
       });
     });
     ctxItalic.addEventListener("click", () => {

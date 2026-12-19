@@ -398,7 +398,7 @@ export const SWISS_BRUTALIST_THEME: ThemeConfig = Object.freeze({
   radius: 12,
   shadow: 4,
   pattern: 'dots' as PatternName,
-  tokens: deriveSemanticTokens('#FBF7F0', '#121212', '#FF5500', '#EAE3D5'),
+  tokens: deriveSemanticTokens('#FBF7F0', '#121212', '#FF5500', '#EAE3D5', { onAccent: '#FFFFFF' }),
 }) as ThemeConfig;
 
 export const BUILTIN_THEME_PRESETS: readonly ThemeConfig[] = [
@@ -503,9 +503,12 @@ export function resolveThemeConfig(
     orange === LIME_GROVE_THEME.orange &&
     border === LIME_GROVE_THEME.border;
 
+  const matchesOrangeAccent = orange === '#FF5500';
   const baseTokenOverrides = matchesLimePalette
     ? { ...LIME_GROVE_THEME.tokens, ...(rawTokens || {}) }
-    : rawTokens;
+    : matchesOrangeAccent && !rawTokens?.onAccent
+      ? { ...(rawTokens || {}), onAccent: '#FFFFFF' }
+      : rawTokens;
 
   // Always keep core tokens synchronized with cream/black/orange/border.
   const tokens = deriveSemanticTokens(cream, black, orange, border, {
@@ -649,9 +652,9 @@ export function themeToCssVars(rawTheme: PartialThemeInput | ThemeConfig): Recor
         ? mixHex(t.accent, '#FFFFFF', 0.55)
         : '#FBF7F0';
 
-  // For filled primary buttons: keep the true vibrant accent whenever `onAccent` achieves AA (>= 4.5:1),
-  // e.g. Electric Lime #C7ED21 with Forest Green #1E5B31 text (~6.00:1).
-  const accentFillOk = contrastRatio(t.accent, onAccent) >= 4.5;
+  // For filled primary buttons: keep the true vibrant accent whenever `onAccent` achieves >= 3.0:1 UI contrast,
+  // e.g. #FF5500 with bright #FFFFFF text (~3.21:1) and Electric Lime #C7ED21 with Forest Green #1E5B31 (~6.00:1).
+  const accentFillOk = contrastRatio(t.accent, onAccent) >= 3.0;
   const presentBg = accentFillOk ? t.accent : accentInk;
   const presentFg = accentFillOk ? onAccent : onAccentInk;
   const presentBorder = contrastRatio(t.ink, t.surface) >= 3 ? t.ink : t.borderStrong;
