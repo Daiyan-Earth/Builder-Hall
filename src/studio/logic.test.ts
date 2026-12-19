@@ -172,8 +172,8 @@ describe('sanitize helpers', () => {
     assert.equal(safeImgSrc('data:image/png;base64,abc'), 'data:image/png;base64,abc');
     assert.equal(safeImgSrc('data:image/svg+xml;utf8,<svg onload=alert(1)></svg>'), '');
     assert.equal(safeImgSrc('javascript:evil'), '');
-    assert.equal(toEmbedUrl('https://youtu.be/dQw4w9WgXcQ'), 'https://www.youtube.com/embed/dQw4w9WgXcQ');
-    const ytSandbox = embedSandbox('https://www.youtube.com/embed/abc');
+    assert.equal(toEmbedUrl('https://youtu.be/dQw4w9WgXcQ'), 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+    const ytSandbox = embedSandbox('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
     assert.ok(ytSandbox.includes('allow-presentation'));
     assert.ok(!ytSandbox.includes('allow-same-origin'));
     assert.equal(embedSandbox('https://example.com/embed'), 'allow-scripts');

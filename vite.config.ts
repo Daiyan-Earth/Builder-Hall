@@ -10,6 +10,30 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'inject-production-csp',
+        apply: 'build',
+        transformIndexHtml(html: string): string {
+          const csp = [
+            "default-src 'self'",
+            "script-src 'self'",
+            "style-src 'self' 'unsafe-inline'",
+            "font-src 'self' data:",
+            "img-src 'self' data: blob: https: http:",
+            "media-src 'self' data: blob: https: http:",
+            "frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com",
+            "connect-src 'self'",
+            "base-uri 'self'",
+            "form-action 'self'",
+            "object-src 'none'",
+          ].join('; ') + ';';
+          const tag = `    <meta http-equiv="Content-Security-Policy" content="${csp}" />\n`;
+          if (/http-equiv=["']Content-Security-Policy["']/i.test(html)) {
+            return html.replace(/<meta[^>]*http-equiv=["']Content-Security-Policy["'][^>]*>\s*/i, tag);
+          }
+          return html.replace(/(<meta\s+charset=["'][^"']+["']\s*\/?>\s*)/i, `$1${tag}`);
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

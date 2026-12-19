@@ -2,17 +2,28 @@
  * Standalone HTML exporter for Kinetic Deck Studio.
  * Fetches the bundled standalone Kinetic HTML template lazily so exported
  * Playable / Editable / Present-only HTML files work completely offline with
- * embedded fonts, CSS, CSP, and deck payload.
+ * embedded fonts, CSS, declarative component definitions, and SHA-256
+ * hash-locked Content Security Policy (zero 'unsafe-inline', zero 'unsafe-eval').
  */
+import { validateDeclarativeRecord, type DeclarativeComponentRecord } from './declarativeComponents.ts';
 
 export interface ExportStandaloneOptions {
   mode: 'play' | 'edit' | 'present';
   deckTitle: string;
-  payload: Record<string, unknown> & { slides?: Array<Record<string, unknown>>; currentSlideId?: string };
-  customComponentSources: string[];
+  payload: Record<string, unknown> & {
+    slides?: Array<Record<string, unknown>>;
+    currentSlideId?: string;
+    declarativeComponents?: unknown[];
+  };
+  /** Deprecated and ignored: raw JS component bundles are never injected into exports. */
+  customComponentSources?: string[];
+  /** Optional pre-loaded template HTML (used by automated tests outside the browser fetch lifecycle). */
+  templateHtml?: string;
 }
 
-const TEMPLATE_URL = `${import.meta.env.BASE_URL}assets/aistudio/presentation-v59_9d3051d9.html`;
+export const EXPORT_FRAME_SRC = 'https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com';
+
+const TEMPLATE_URL = `${import.meta.env?.BASE_URL || './'}assets/aistudio/presentation-v59_9d3051d9.html`;
 let cachedTemplate: string | null = null;
 
 async function loadStandaloneTemplate(): Promise<string> {
@@ -23,27 +34,99 @@ async function loadStandaloneTemplate(): Promise<string> {
   return cachedTemplate;
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+export async function sha256Base64(content: string): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new Error('Secure hashing (Web Crypto SHA-256) is unavailable; refusing to export without a hash-locked CSP.');
+  }
+  const encoded = new TextEncoder().encode(content);
+  const digest = await subtle.digest('SHA-256', encoded);
+  return bytesToBase64(new Uint8Array(digest));
+}
+
+export function isExecutableScriptElement(el: Element): boolean {
+  if (el.tagName.toLowerCase() !== 'script') return false;
+  if (el.hasAttribute('src')) return false;
+  const type = (el.getAttribute('type') || '').trim().toLowerCase();
+  if (!type) return true;
+  return /^(?:text|application)\/(?:x-)?javascript$/i.test(type) || type === 'module';
+}
+
+export function buildExportCsp(scriptHashes: string[]): string {
+  const sources = scriptHashes.length ? scriptHashes.map(h => `'sha256-${h}'`).join(' ') : "'none'";
+  return [
+    "default-src 'none'",
+    `script-src ${sources}`,
+    "style-src 'unsafe-inline'",
+    'font-src data:',
+    'img-src data: blob: https: http:',
+    'media-src data: blob: https: http:',
+    `frame-src ${EXPORT_FRAME_SRC}`,
+    "base-uri 'none'",
+    "form-action 'none'",
+    "object-src 'none'",
+  ].join('; ') + ';';
+}
+
+function sanitizeExportDeclarativeComponents(raw: unknown): DeclarativeComponentRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const out: DeclarativeComponentRecord[] = [];
+  const seen = new Set<string>();
+  for (const item of raw.slice(0, 100)) {
+    const res = validateDeclarativeRecord(item);
+    if (res.ok && !seen.has(res.value.type)) {
+      seen.add(res.value.type);
+      out.push(res.value);
+    }
+  }
+  return out;
+}
+
+export async function applyHashLockedCsp(doc: Document): Promise<string[]> {
+  const root = doc.documentElement;
+  root.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').forEach(n => n.remove());
+
+  const scripts = Array.from(root.querySelectorAll('script')).filter(isExecutableScriptElement);
+  const hashes: string[] = [];
+  for (const script of scripts) {
+    const hash = await sha256Base64(script.textContent || '');
+    if (!hashes.includes(hash)) hashes.push(hash);
+  }
+
+  const csp = doc.createElement('meta');
+  csp.setAttribute('http-equiv', 'Content-Security-Policy');
+  csp.setAttribute('content', buildExportCsp(hashes));
+  const head = root.querySelector('head');
+  if (head) {
+    const charset = head.querySelector('meta[charset]');
+    if (charset) charset.after(csp);
+    else head.prepend(csp);
+  }
+  return hashes;
+}
+
 export async function buildStandaloneHtml(opts: ExportStandaloneOptions): Promise<{ filename: string; html: string }> {
-  const templateHtml = await loadStandaloneTemplate();
+  const templateHtml = opts.templateHtml ?? (await loadStandaloneTemplate());
   const parser = new DOMParser();
   const doc = parser.parseFromString(templateHtml, 'text/html');
   const root = doc.documentElement;
 
-  root.querySelectorAll('#kinetic-seed-deck, #kinetic-embedded-deck').forEach(n => n.remove());
+  root.querySelectorAll('#kinetic-seed-deck, #kinetic-embedded-deck, #vendor-html-to-image, script[data-custom-component-bundle], script[data-kinetic-component-bundle]').forEach(n => n.remove());
   const slug =
     (opts.deckTitle || 'kinetic-deck')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'kinetic-deck';
 
-  const appendCustomBundles = (body: HTMLElement | null) => {
-    if (!body) return;
-    opts.customComponentSources.forEach((source, i) => {
-      const s = doc.createElement('script');
-      s.setAttribute('data-custom-component-bundle', String(i));
-      s.textContent = source;
-      body.appendChild(s);
-    });
+  const safePayload: Record<string, unknown> & { slides?: Array<Record<string, unknown>>; currentSlideId?: string } = {
+    ...opts.payload,
+    declarativeComponents: sanitizeExportDeclarativeComponents(opts.payload.declarativeComponents),
   };
 
   if (opts.mode === 'edit') {
@@ -52,14 +135,14 @@ export async function buildStandaloneHtml(opts: ExportStandaloneOptions): Promis
     seed.id = 'kinetic-seed-deck';
     seed.type = 'application/json';
     seed.dataset.key = 'export-' + Date.now();
-    seed.textContent = JSON.stringify(opts.payload).replace(/</g, '\\u003c');
+    seed.textContent = JSON.stringify(safePayload).replace(/</g, '\\u003c');
     const engine = root.querySelector('#studio-engine-script');
     if (engine && engine.parentNode) {
       engine.parentNode.insertBefore(seed, engine);
     } else {
       doc.body.appendChild(seed);
     }
-    appendCustomBundles(doc.body);
+    await applyHashLockedCsp(doc);
     return {
       filename: `${slug}-editable.html`,
       html: '<!DOCTYPE html>\n' + root.outerHTML,
@@ -70,20 +153,6 @@ export async function buildStandaloneHtml(opts: ExportStandaloneOptions): Promis
   const titleEl = root.querySelector('head title');
   if (titleEl) {
     titleEl.textContent = `${opts.deckTitle || 'Interactive Presentation'} — Kinetic Player`;
-  }
-  root.querySelectorAll('#vendor-html-to-image').forEach(n => n.remove());
-
-  const csp = doc.createElement('meta');
-  csp.setAttribute('http-equiv', 'Content-Security-Policy');
-  csp.setAttribute(
-    'content',
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data: blob: https: http:; media-src data: blob: https: http:; frame-src https: http:; base-uri 'none'; form-action 'none'; object-src 'none';",
-  );
-  const head = root.querySelector('head');
-  if (head) {
-    const charset = head.querySelector('meta[charset]');
-    if (charset) charset.after(csp);
-    else head.prepend(csp);
   }
 
   const cloneBody = doc.body;
@@ -133,8 +202,8 @@ export async function buildStandaloneHtml(opts: ExportStandaloneOptions): Promis
   }
 
   const finalPayload = {
-    ...opts.payload,
-    currentSlideId: (opts.payload.slides && opts.payload.slides[0]?.id) || opts.payload.currentSlideId,
+    ...safePayload,
+    currentSlideId: (safePayload.slides && safePayload.slides[0]?.id) || safePayload.currentSlideId,
   };
   if (opts.mode === 'present' && Array.isArray(finalPayload.slides)) {
     finalPayload.slides = finalPayload.slides.map(sl => ({ ...sl, script: '' }));
@@ -150,7 +219,7 @@ export async function buildStandaloneHtml(opts: ExportStandaloneOptions): Promis
   if (engine && engine.parentNode) engine.parentNode.insertBefore(embedded, engine);
   else cloneBody.appendChild(embedded);
 
-  appendCustomBundles(cloneBody);
+  await applyHashLockedCsp(doc);
 
   return {
     filename: `${slug}-${opts.mode === 'present' ? 'present' : 'playable'}.html`,

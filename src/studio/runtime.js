@@ -22,18 +22,8 @@ export function mountStudioRuntime(deps) {
   };
   let __disposed = false;
   const loadHtmlToImage = () => {
-    if (window.htmlToImage) return Promise.resolve(window.htmlToImage);
-    return new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = `${import.meta.env.BASE_URL}vendor/html-to-image.js`;
-      s.async = true;
-      s.onload = () => {
-        if (window.htmlToImage) resolve(window.htmlToImage);
-        else reject(new Error('PNG library failed to initialise'));
-      };
-      s.onerror = () => reject(new Error('Could not load PNG export library'));
-      document.head.appendChild(s);
-    });
+    if (deps.htmlToImage && typeof deps.htmlToImage.toPng === 'function') return Promise.resolve(deps.htmlToImage);
+    return Promise.reject(new Error('PNG export library is unavailable in this build'));
   };
   const {
     evalSafeFormula,
@@ -43,8 +33,11 @@ export function mountStudioRuntime(deps) {
     sanitizeSafeHref,
     sanitizeSafeColor,
     sanitizeSafeFontSize,
+    sanitizeSafeCssFilter,
+    sanitizeSafeObjectPos,
     sanitizeRichHtml,
     safeImgSrc,
+    classifyEmbedUrl,
     toEmbedUrl,
     embedSandbox,
     hexToRgba,
@@ -57,6 +50,7 @@ export function mountStudioRuntime(deps) {
     graphFmt,
     mulberry32,
     highlightCodeLine,
+    declarativeHelpers,
     visualBuilderHelpers,
   } = deps;
 
@@ -272,7 +266,6 @@ export function mountStudioRuntime(deps) {
       const LEGACY_TYPES = new Set(LEGACY_COMPONENT_TYPES);
       const BUILTIN_COMPONENT_TYPES = new Set([...BLOCK_CATALOG.map(item => item.type), ...LEGACY_COMPONENT_TYPES, ...BASIC_COMPONENT_TYPES]);
       // Custom component source is kept separately from deck data and injected into HTML exports.
-      const CUSTOM_COMPONENT_BUNDLES = new Map();
       const COMPONENT_DISABLED_TYPES = new Set();
       const COMPONENT_RUNTIME_CLEANUPS = new Map();
       const COMPONENT_RUNTIME_ELEMENTS = new Map();
@@ -1293,19 +1286,24 @@ function renderQuizPollComponent(el, container, context = {}) {
           const isEmbed = d.mediaType === 'embed';
           const libraryAsset = d.libraryAssetId ? (deck.mediaLibrary || []).find(asset => asset.id === d.libraryAssetId) : null;
           const imgSrc = safeImgSrcOrStarter(d.src || libraryAsset?.src);
-          const embedSrc = isEmbed ? toEmbedUrl(d.embedUrl) : '';
+          const embedInfo = isEmbed ? classifyEmbedUrl(d.embedUrl) : { allowed: false, provider: 'blocked', embedUrl: '', safeLink: '' };
           const interactiveIframe = !isEditMode || testingId === el.id;
+          const safeFilter = sanitizeSafeCssFilter(d.filter);
+          const safePos = sanitizeSafeObjectPos(d.pos);
+          const safeZoom = Math.max(0.2, Math.min(6, Number(d.zoom) || 1));
+
+          const embedHtml = embedInfo.allowed && embedInfo.embedUrl
+            ? `<iframe src="${escHtml(embedInfo.embedUrl)}" class="w-full h-full border-0 ${interactiveIframe ? '' : 'pointer-events-none'}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen sandbox="${escHtml(embedSandbox(embedInfo.embedUrl))}" referrerpolicy="strict-origin-when-cross-origin"></iframe>`
+            : embedInfo.provider === 'external' && embedInfo.safeLink
+              ? `<div class="p-5 text-center flex flex-col items-center justify-center gap-2 max-w-md"><div class="font-mono-code text-[10px] font-bold uppercase tracking-wider text-muted">External website link</div><div class="text-xs font-bold break-all">${escHtml(embedInfo.safeLink)}</div><div class="text-[11px] text-muted">Only YouTube and Vimeo videos embed inline for security. Open this link in a new tab instead.</div><a href="${escHtml(embedInfo.safeLink)}" target="_blank" rel="noopener noreferrer" class="brutal-btn-orange px-3 py-1.5 rounded text-[11px] font-bold no-underline mt-1">Open link</a></div>`
+              : `<div class="p-4 text-center font-mono-code text-xs text-muted">Paste a YouTube or Vimeo URL to embed inline, or an HTTPS link</div>`;
 
           container.innerHTML = `
             <div class="w-full h-full flex flex-col justify-between gap-2">
               <div class="relative flex-1 min-h-0 rounded-lg overflow-hidden border border-obsidian/20 bg-soft flex items-center justify-center">
-                ${isEmbed ? (
-                  embedSrc
-                    ? `<iframe src="${escHtml(embedSrc)}" class="w-full h-full border-0 ${interactiveIframe ? '' : 'pointer-events-none'}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen sandbox="${embedSandbox(embedSrc)}" referrerpolicy="strict-origin-when-cross-origin"></iframe>`
-                    : `<div class="p-4 text-center font-mono-code text-xs text-muted">Paste a YouTube, Vimeo, or HTTPS URL in CONTENT</div>`
-                ) : (
+                ${isEmbed ? embedHtml : (
                   imgSrc
-                    ? `<div class="w-full h-full overflow-hidden"><img src="${escHtml(imgSrc)}" alt="${escHtml(d.alt || d.caption || 'Slide media')}" class="w-full h-full ${d.fit === 'cover' ? 'object-cover' : 'object-contain'} select-none" style="filter:${escHtml(String(d.filter || 'none').replace(/[;{}<>\"'\\]|url\s*\(|expression/gi, ''))};transform:scale(${Number(d.zoom) || 1});transform-origin:${escHtml(String(d.pos || '50% 50%').replace(/[;{}<>\"'\\]|url\s*\(|expression/gi, ''))};object-position:${escHtml(String(d.pos || '50% 50%').replace(/[;{}<>\"'\\]|url\s*\(|expression/gi, ''))}" /></div>`
+                    ? `<div class="w-full h-full overflow-hidden"><img src="${escHtml(imgSrc)}" alt="${escHtml(d.alt || d.caption || 'Slide media')}" class="w-full h-full ${d.fit === 'cover' ? 'object-cover' : 'object-contain'} select-none" style="filter:${escHtml(safeFilter)};transform:scale(${safeZoom});transform-origin:${escHtml(safePos)};object-position:${escHtml(safePos)}" /></div>`
                     : `<div class="p-4 text-center font-mono-code text-xs text-muted">Upload an image in CONTENT, or paste/drop an image onto the slide</div>`
                 )}
               </div>
@@ -1752,7 +1750,7 @@ function renderQuizPollComponent(el, container, context = {}) {
             const color = resolveVizColor(c.color, c.colorMode, i);
             return { r, color, expr: String(c.expr || ''), unknown };
           });
-          legend.innerHTML = compiled.map(c => `<span class="inline-flex items-center gap-1" style="margin-right:12px"><span style="display:inline-block;width:10px;height:10px;border-radius:99px;background:${c.color};border:1.5px solid var(--ink-black)"></span>${escHtml(c.expr || '(empty)')}${!c.r.fn ? ` <span style="color:var(--danger-ink,#D92626)">&#9888; ${escHtml(c.r.err)}</span>` : (c.unknown.length ? ` <span style="color:var(--danger-ink,#D92626)">&#9888; unknown: ${escHtml(c.unknown.join(', '))}</span>` : '')}</span>`).join('') || '<span class="text-muted">Add a curve in CONTENT</span>';
+          legend.innerHTML = compiled.map(c => `<span class="inline-flex items-center gap-1" style="margin-right:12px"><span style="display:inline-block;width:10px;height:10px;border-radius:99px;background:${escHtml(sanitizeSafeColor(c.color) || 'var(--viz-series-1)')};border:1.5px solid var(--ink-black)"></span>${escHtml(c.expr || '(empty)')}${!c.r.fn ? ` <span style="color:var(--danger-ink,#D92626)">&#9888; ${escHtml(c.r.err)}</span>` : (c.unknown.length ? ` <span style="color:var(--danger-ink,#D92626)">&#9888; unknown: ${escHtml(c.unknown.join(', '))}</span>` : '')}</span>`).join('') || '<span class="text-muted">Add a curve in CONTENT</span>';
 
           let W = Math.max(240, el.w - 34), H = Math.max(140, el.h - 130);
           const evalC = (c, x) => { scope.x = x; try { return c.r.fn(scope); } catch (_) { return NaN; } };
@@ -3265,6 +3263,15 @@ function renderQuizPollComponent(el, container, context = {}) {
             if (name && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')) vars[name] = v;
           });
         }
+        const declarativeComponents = Array.isArray(raw.declarativeComponents)
+          ? raw.declarativeComponents
+            .slice(0, 100)
+            .map(rec => {
+              const res = declarativeHelpers?.validateDeclarativeRecord?.(rec);
+              return res?.ok ? res.value : null;
+            })
+            .filter(Boolean)
+          : [];
         return {
           ...raw,
           v: 3,
@@ -3272,6 +3279,7 @@ function renderQuizPollComponent(el, container, context = {}) {
           currentSlideId: current,
           theme,
           vars,
+          declarativeComponents,
           mediaLibrary: Array.isArray(raw.mediaLibrary) ? raw.mediaLibrary.filter(a => a && typeof a.id === 'string' && typeof a.src === 'string' && safeImgSrcOrStarter(a.src)).map(a => ({ id: a.id, name: String(a.name || 'Image').slice(0, 160), src: safeImgSrcOrStarter(a.src), type: 'image', addedAt: Number(a.addedAt) || 0 })) : [],
           slides
         };
@@ -10022,47 +10030,37 @@ function inspectQuizPollComponent(el, api) {
         }
       });
 
-      function appendCustomComponentBundles(cloneBody) {
-        const engine = cloneBody?.querySelector('#studio-engine-script');
-        if (!engine) return;
-        const usedTypes = new Set();
-        (deck.slides || []).forEach(slide => (slide.elements || []).forEach(el => usedTypes.add(el.type)));
-        let anchor = engine;
-        CUSTOM_COMPONENT_BUNDLES.forEach((source, type) => {
-          if (!usedTypes.has(type) || typeof source !== 'string' || !source.trim()) return;
-          const script = document.createElement('script');
-          script.dataset.kineticComponentBundle = type;
-          script.textContent = source;
-          anchor.parentNode.insertBefore(script, anchor.nextSibling);
-          anchor = script;
-        });
-      }
-
       function customComponentExportWarnings() {
         const missing = new Set();
         (deck.slides || []).forEach(slide => (slide.elements || []).forEach(el => {
-          if (!BUILTIN_COMPONENT_TYPES.has(el.type) && !CUSTOM_COMPONENT_BUNDLES.has(el.type)) missing.add(el.type);
+          if (!BUILTIN_COMPONENT_TYPES.has(el.type) && !COMPONENT_REGISTRY.has(el.type)) missing.add(el.type);
         }));
         return Array.from(missing);
       }
 
       async function exportPlayableHtml(mode) {
-        const missingBundles = customComponentExportWarnings();
-        if (missingBundles.length) showToast(`CUSTOM COMPONENT CODE NOT BUNDLED: ${missingBundles.join(', ')}`, 6500);
+        const missingTypes = customComponentExportWarnings();
+        if (missingTypes.length) showToast(`CUSTOM COMPONENTS NOT AVAILABLE: ${missingTypes.join(', ')}`, 6500);
         if (editingTextId) finishInlineTextEdit();
         try {
           const usedTypes = new Set();
           (deck.slides || []).forEach(slide => (slide.elements || []).forEach(el => usedTypes.add(el.type)));
-          const customSources = [];
-          CUSTOM_COMPONENT_BUNDLES.forEach((source, type) => {
-            if (usedTypes.has(type) && typeof source === 'string' && source.trim()) customSources.push(source);
+          const payload = serializeDeckModel();
+          const usedDeclarative = [];
+          const records = window.KineticComponentManager?.getDeclarativeRecords?.() || [];
+          records.forEach(rec => {
+            if (usedTypes.has(rec.type)) {
+              const check = declarativeHelpers?.validateDeclarativeRecord?.(rec);
+              if (check?.ok) usedDeclarative.push(check.value);
+            }
           });
+          payload.declarativeComponents = usedDeclarative;
           const exportMode = mode === 'edit' ? 'edit' : mode === 'present' ? 'present' : 'play';
           const out = await deps.buildStandaloneHtml({
             mode: exportMode,
             deckTitle: deck.title || 'Interactive Presentation',
-            payload: serializeDeckModel(),
-            customComponentSources: customSources,
+            payload,
+            customComponentSources: [],
           });
           const link = document.createElement('a');
           link.href = URL.createObjectURL(new Blob([out.html], { type: 'text/html;charset=utf-8' }));
@@ -11612,7 +11610,7 @@ function inspectQuizPollComponent(el, api) {
           const previousTestingId = testingId;
           const inspectorWasVisible = !rightInspector.classList.contains('hidden');
           try {
-            await loadHtmlToImage();
+            const hti = await loadHtmlToImage();
             setSelection([], null);
             renderAll();
             artboard.querySelectorAll('input[type=range]').forEach(r => {   // the exporter drops native slider tracks
@@ -11624,7 +11622,7 @@ function inspectQuizPollComponent(el, api) {
               bar.style.cssText = `height:10px;width:100%;flex:none;border-radius:5px;border:1px solid var(--ink-black);background:linear-gradient(to right,var(--accent-orange) ${pct}%,transparent ${pct}%)`;
               r.replaceWith(bar);
             });
-            const url = await window.htmlToImage.toPng(artboard, { pixelRatio: 2, width: artboard.offsetWidth, height: artboard.offsetHeight, style: { transform: 'none', margin: '0' } });
+            const url = await hti.toPng(artboard, { pixelRatio: 2, width: artboard.offsetWidth, height: artboard.offsetHeight, style: { transform: 'none', margin: '0' } });
             Object.assign(document.createElement('a'), { href: url, download: `slide-${getSlideIndex() + 1}.png` }).click();
           } catch (e) {
             console.error(e);
@@ -12159,71 +12157,25 @@ function inspectQuizPollComponent(el, api) {
           };
         }
 
-        // Public, versioned component API. Registering a definition does not require
-        // editing the renderer/inspector switch: custom hooks enter through this contract.
-        function buildCustomComponentBundleSource(definition) {
-          if (!definition || typeof definition !== 'object') return '';
-          const dataKeys = ['type','name','description','desc','category','version','width','height','w','h','defaultStyle','fields','catalog'];
-          const functionKeys = ['defaultData','normalizeData','validateData','createRuntime','disposeRuntime','render','renderInspector','serialize','migrateData','validateElement','seedVars','syncBindings','collectVars','handleStepNavigation'];
-          const properties = [];
-          for (const key of dataKeys) {
-            if (definition[key] === undefined) continue;
-            let encoded;
-            try { encoded = JSON.stringify(definition[key]); } catch (_) { throw new TypeError(`Component property "${key}" is not serializable; provide explicit bundleCode.`); }
-            if (encoded !== undefined) properties.push(`${JSON.stringify(key)}: ${encoded}`);
-          }
-          for (const key of functionKeys) {
-            const fn = definition[key];
-            if (typeof fn !== 'function') continue;
-            let source = Function.prototype.toString.call(fn).trim();
-            if (/\[native code\]/.test(source)) throw new TypeError(`Component hook "${key}" is native and cannot be bundled.`);
-            // Convert object method shorthand (render() {}) to a function expression.
-            source = source.replace(/^(async\s+)?[A-Za-z_$][A-Za-z0-9_$]*\s*(?=\()/, (_, asyncPart = '') => `${asyncPart}function `);
-            properties.push(`${JSON.stringify(key)}: (${source})`);
-          }
-          return `(() => {\n  const definition = {\n    ${properties.join(',\n    ')}\n  };\n  window.KineticComponents.register(definition);\n})();`;
-        }
+        // Public component registry API. Custom components must use validated declarative JSON models;
+        // arbitrary JavaScript component bundle registration is permanently disabled.
+        const INTERNAL_DECLARATIVE_TOKEN = Symbol('kds.internal.declarative');
 
         window.KineticComponents = Object.freeze({
-          apiVersion: 1,
+          apiVersion: 2,
           register(definition, options = {}) {
-            const activeExtensionScript = document.currentScript;
-            const isManagedExtensionInstall = activeExtensionScript?.dataset?.kineticExtensionInstall === '1';
-            const isManagedExtensionReplace = activeExtensionScript?.dataset?.kineticExtensionReplace === '1';
-            if (isManagedExtensionInstall || isManagedExtensionReplace) {
-              const requestedType = String(definition?.type || '').trim().toLowerCase();
-              if (BUILTIN_COMPONENT_TYPES.has(requestedType)) throw new Error(`Extensions cannot replace built-in component: ${requestedType}`);
-              if (COMPONENT_REGISTRY.has(requestedType) && !isManagedExtensionReplace) throw new Error(`Component already installed: ${requestedType}.`);
-              if (isManagedExtensionReplace && !COMPONENT_REGISTRY.has(requestedType)) throw new Error(`Component to update is not installed: ${requestedType}.`);
-              options = { ...options, replace: isManagedExtensionReplace || !!options.replace };
+            const requestedType = String(definition?.type || '').trim().toLowerCase();
+            if (!options || options.__internalToken !== INTERNAL_DECLARATIVE_TOKEN) {
+              if (!BUILTIN_COMPONENT_TYPES.has(requestedType)) {
+                throw new Error('Custom JavaScript component execution is disabled. Use declarative visual components instead.');
+              }
             }
-            let source = options.bundleCode ?? definition?.bundleCode ?? '';
-            // Exported bundle scripts can preserve their original source for future editable re-exports.
-            if (!source && document.currentScript?.dataset?.kineticComponentBundle) source = document.currentScript.textContent || '';
-            // External .js files have empty currentScript.textContent, so generate a portable definition bundle.
-            if (!source && definition && !BUILTIN_COMPONENT_TYPES.has(String(definition.type || '').toLowerCase())) {
-              try { source = buildCustomComponentBundleSource(definition); }
-              catch (error) { console.warn('Automatic component bundling unavailable; pass { bundleCode } to register().', error); }
-            }
-            source = source ? String(source) : '';
-            // Validate bundle content before changing the registry to avoid half-registered extensions.
-            if (source.length > 500000) throw new RangeError('Component bundle is larger than 500 KB.');
-            if (/<\/script/i.test(source)) throw new TypeError('Component bundle cannot contain a literal closing script tag.');
-            const registered = registerComponent(definition, options);
-            if (isManagedExtensionInstall) {
-              let captured = [];
-              try { captured = JSON.parse(activeExtensionScript.dataset.kineticRegisteredTypes || '[]'); } catch (_) {}
-              if (!captured.includes(registered.type)) captured.push(registered.type);
-              activeExtensionScript.dataset.kineticRegisteredTypes = JSON.stringify(captured);
-            }
-            if (source) CUSTOM_COMPONENT_BUNDLES.set(registered.type, source);
-            else if (!BUILTIN_COMPONENT_TYPES.has(registered.type)) CUSTOM_COMPONENT_BUNDLES.delete(registered.type);
+            const registered = registerComponent(definition, { replace: !!options.replace });
             appendRegisteredComponentToCatalog(registered);
-            // When an extension is loaded after app startup, repaint any saved instances of it.
             if (document.readyState !== 'loading' && (deck.slides || []).some(sl => (sl.elements || []).some(el => el.type === registered.type))) {
               queueMicrotask(() => { try { renderAll(); } catch (error) { console.warn('Component refresh after registration failed.', error); } });
             }
-            return { type: registered.type, name: registered.name, version: registered.version, exportReady: BUILTIN_COMPONENT_TYPES.has(registered.type) || CUSTOM_COMPONENT_BUNDLES.has(registered.type) };
+            return { type: registered.type, name: registered.name, version: registered.version, exportReady: true };
           },
           get(type) {
             const item = getComponentDefinition(type);
@@ -12238,16 +12190,16 @@ function inspectQuizPollComponent(el, api) {
               hasVariableSeeding: !!item.seedVars, hasLiveBindingSync: !!item.syncBindings,
               hasVariableCollector: !!item.collectVars, hasStepNavigation: !!item.handleStepNavigation,
               hasDisposer: !!item.disposeRuntime,
-              exportReady: BUILTIN_COMPONENT_TYPES.has(item.type) || CUSTOM_COMPONENT_BUNDLES.has(item.type)
+              exportReady: BUILTIN_COMPONENT_TYPES.has(item.type) || !!item.visualTemplate
             };
           },
-          getBundle(type) { return CUSTOM_COMPONENT_BUNDLES.get(String(type || '')) || null; },
+          getBundle() { return null; },
           list() {
             return Array.from(COMPONENT_REGISTRY.values()).map(item => ({
               type: item.type, name: item.name, description: item.description,
               category: item.category, version: item.version,
               width: item.width, height: item.height,
-              exportReady: BUILTIN_COMPONENT_TYPES.has(item.type) || CUSTOM_COMPONENT_BUNDLES.has(item.type)
+              exportReady: BUILTIN_COMPONENT_TYPES.has(item.type) || !!item.visualTemplate
             }));
           },
           create(type, overrides = {}) {
@@ -12281,7 +12233,218 @@ function inspectQuizPollComponent(el, api) {
           helpers: COMPONENT_DEV_HELPERS
         });
 
-        /* Visual Component Library: no-code components only. The registry remains the internal runtime. */
+        /* Shared trusted declarative renderer for Visual Builder & saved custom components. */
+        function runSafeDeclarativeAction(action, rt, parts = []) {
+          const ran = declarativeHelpers?.evaluateDeclarativeAction?.(action, rt, parts) || false;
+          if (ran && action?.variable && ['increment', 'decrement', 'set-variable', 'toggle-variable'].includes(action.type)) {
+            parts.forEach(part => {
+              if (part.type === 'text' && part.bind === action.variable) delete rt.textOverrides[part.id];
+            });
+          }
+          return ran;
+        }
+
+        function createDeclarativeRuntime(element) {
+          const data = element?.data || {};
+          const variables = Object.create(null);
+          (data.variables || []).forEach(v => {
+            if (v && typeof v.name === 'string' && !['__proto__', 'constructor', 'prototype'].includes(v.name)) {
+              variables[v.name] = v.value;
+            }
+          });
+          const visibility = Object.create(null);
+          (data.elements || []).forEach(part => { if (part?.hidden && part.id) visibility[part.id] = false; });
+          return { visibility, textOverrides: Object.create(null), variables, values: Object.create(null), message: '' };
+        }
+
+        function renderDeclarativeVisualBlock(element, container, ctx) {
+          const ROLE_CSS = {
+            surface: 'var(--bg-cream)',
+            'surface-soft': 'var(--surface-soft)',
+            ink: 'var(--ink-black)',
+            muted: 'var(--ink-muted)',
+            accent: 'var(--accent-orange)',
+            'on-accent': 'var(--on-accent, #FFFFFF)',
+            border: 'var(--surface-border)',
+            transparent: 'transparent',
+          };
+          const roleCss = (role, fb) => {
+            if (role && Object.prototype.hasOwnProperty.call(ROLE_CSS, role)) return ROLE_CSS[role];
+            const clean = fb === 'transparent' ? 'transparent' : sanitizeSafeColor(fb);
+            return clean || 'transparent';
+          };
+          const interp = (text, vars) => {
+            const s = String(text ?? '');
+            if (!s.includes('{{')) return s;
+            return s.replace(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g, (m, k) => (
+              vars && Object.prototype.hasOwnProperty.call(vars, k) ? (vars[k] === undefined || vars[k] === null ? '' : String(vars[k])) : m
+            ));
+          };
+          const actionsOf = (p) => Array.isArray(p.actions) && p.actions.length ? p.actions : (p.action ? [p.action] : []);
+          const safeData = element?.data || {};
+          const rt = ctx.runtime || {};
+          const parts = Array.isArray(safeData.elements) ? safeData.elements : [];
+          rt.visibility = rt.visibility || Object.create(null);
+          rt.textOverrides = rt.textOverrides || Object.create(null);
+          rt.variables = rt.variables || Object.create(null);
+          rt.values = rt.values || Object.create(null);
+          (safeData.variables || []).forEach(v => {
+            if (v && typeof v.name === 'string' && !['__proto__', 'constructor', 'prototype'].includes(v.name) && !(v.name in rt.variables)) {
+              rt.variables[v.name] = v.value;
+            }
+          });
+          parts.forEach(p => { if (p?.id && rt.visibility[p.id] === undefined && p.hidden) rt.visibility[p.id] = false; });
+
+          const root = document.createElement('div');
+          root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;box-sizing:border-box;font-family:inherit;color:var(--ink-black);';
+          const scaleW = Math.max(1, Number(safeData.width) || 800), scaleH = Math.max(1, Number(safeData.height) || 450);
+
+          if (safeData.title || safeData.subtitle) {
+            const heading = document.createElement('div');
+            heading.style.cssText = 'position:absolute;left:2%;right:2%;top:2%;z-index:1001;pointer-events:none;padding:4px 8px;background:color-mix(in srgb,var(--bg-cream) 92%,transparent);color:var(--ink-black);border-radius:6px;';
+            if (safeData.title) { const title = document.createElement('div'); title.textContent = interp(safeData.title, rt.variables); title.style.cssText = 'font-size:15px;font-weight:800;line-height:1.2'; heading.appendChild(title); }
+            if (safeData.subtitle) { const sub = document.createElement('div'); sub.textContent = interp(safeData.subtitle, rt.variables); sub.style.cssText = 'font-size:11px;color:var(--ink-muted)'; heading.appendChild(sub); }
+            root.appendChild(heading);
+          }
+
+          const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+          const rawTextFor = p => has(rt.textOverrides, p.id) ? rt.textOverrides[p.id] : (p.type === 'text' && p.bind && !String(p.text || '').includes('{{') ? (rt.variables[p.bind] ?? p.text ?? '') : (p.text ?? ''));
+          const refreshAll = () => { if (typeof ctx.refresh === 'function') ctx.refresh(); };
+          const runActions = p => {
+            let anyRan = false;
+            actionsOf(p).forEach(act => { if (runSafeDeclarativeAction(act, rt, parts)) anyRan = true; });
+            if (anyRan) refreshAll();
+          };
+
+          parts.forEach(p => {
+            if (!p || !p.id || rt.visibility[p.id] === false) return;
+            const isCircle = p.type === 'shape' && p.shapeKind === 'circle';
+            const isPill = p.type === 'shape' && p.shapeKind === 'pill';
+            const isDiamond = p.type === 'shape' && p.shapeKind === 'diamond';
+            const node = document.createElement(p.type === 'button' ? 'button' : 'div');
+            if (p.type === 'button') node.type = 'button';
+            node.dataset.visualPart = p.id;
+            Object.assign(node.style, {
+              position: 'absolute',
+              left: (Number(p.x || 0) / scaleW * 100) + '%',
+              top: (Number(p.y || 0) / scaleH * 100) + '%',
+              width: (Number(p.w || 100) / scaleW * 100) + '%',
+              height: (Number(p.h || 40) / scaleH * 100) + '%',
+              boxSizing: 'border-box',
+              overflow: 'hidden',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: p.align === 'left' ? 'flex-start' : p.align === 'right' ? 'flex-end' : 'center',
+              padding: (p.type === 'image' || p.type === 'divider' || p.type === 'progress' || p.type === 'toggle' || p.type === 'slider') ? '0' : '8px 12px',
+              margin: '0',
+              fontFamily: 'inherit',
+              fontSize: `${Math.max(8, Math.min(120, Number(p.fontSize) || 16))}px`,
+              fontWeight: p.bold ? '800' : '500',
+              textAlign: (p.align === 'left' || p.align === 'right') ? p.align : 'center',
+              color: roleCss(p.colorRole, p.color || '#121212'),
+              background: roleCss(p.bgRole, p.bg === 'transparent' ? 'transparent' : (p.bg || '#F3EDE2')),
+              border: `${Math.max(0, Math.min(24, Number(p.borderWidth) || 0))}px solid ${roleCss(p.borderRole, p.border || 'transparent')}`,
+              borderRadius: isCircle ? '9999px' : isPill ? '999px' : `${Math.max(0, Number(p.radius) || 0)}px`,
+              clipPath: isDiamond ? 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)' : '',
+              cursor: p.type === 'button' ? 'pointer' : 'default',
+              textDecoration: 'none',
+            });
+            if (p.type === 'image') {
+              const cleanSrc = safeImgSrc(p.src || '');
+              if (cleanSrc) {
+                const img = document.createElement('img');
+                img.src = cleanSrc;
+                img.alt = String(p.alt || '');
+                img.style.cssText = 'width:100%;height:100%;object-fit:cover';
+                img.onerror = () => {
+                  img.replaceWith(Object.assign(document.createElement('div'), { textContent: p.alt || 'Image unavailable', style: 'font-size:11px;opacity:.65;padding:8px;text-align:center' }));
+                };
+                node.appendChild(img);
+              }
+            } else if (p.type === 'divider') {
+              // pure rule
+            } else if (p.type === 'input') {
+              const input = document.createElement('input'); input.type = 'text'; input.placeholder = String(p.placeholder || '');
+              input.value = String(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] ?? '' : '') ?? p.value ?? '');
+              input.style.cssText = 'width:100%;height:100%;min-width:0;border:0;outline:none;background:transparent;color:inherit;font:inherit;padding:0 6px';
+              input.addEventListener('input', () => {
+                rt.values[p.id] = input.value;
+                if (p.bind) { rt.variables[p.bind] = input.value; refreshAll(); }
+              });
+              node.appendChild(input);
+            } else if (p.type === 'slider') {
+              const mn = Number(p.min ?? 0), mx = Number(p.max ?? 100);
+              const val = Number(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] ?? p.value ?? mn : p.value ?? mn));
+              const wrap = document.createElement('div'); wrap.style.cssText = 'width:100%;display:grid;gap:4px;padding:4px 8px;box-sizing:border-box';
+              const top = document.createElement('div'); top.style.cssText = 'display:flex;justify-content:space-between;align-items:center;font-size:0.9em;gap:6px';
+              const lbl = document.createElement('span'); lbl.textContent = interp(rawTextFor(p), rt.variables) || 'Slider';
+              const num = document.createElement('span'); num.textContent = String(val); num.style.fontVariantNumeric = 'tabular-nums';
+              top.append(lbl, num);
+              const input = document.createElement('input'); input.type = 'range'; input.min = String(mn); input.max = String(mx); input.value = String(val);
+              input.style.cssText = 'width:100%;margin:0;accent-color:' + roleCss(p.colorRole, p.color || '#FF5500');
+              input.addEventListener('input', () => {
+                const n = Number(input.value); rt.values[p.id] = n; num.textContent = String(n);
+                if (p.bind) { rt.variables[p.bind] = n; refreshAll(); }
+              });
+              wrap.append(top, input); node.style.color = 'var(--ink-black)'; node.appendChild(wrap);
+            } else if (p.type === 'progress') {
+              const mn = Number(p.min ?? 0), mx = Math.max(mn + 0.0001, Number(p.max ?? 100));
+              const val = Number((p.bind && p.bind in rt.variables) ? rt.variables[p.bind] : (p.value ?? mn));
+              const pct = Math.max(0, Math.min(100, ((val - mn) / (mx - mn)) * 100));
+              const trackBg = roleCss(p.bgRole, p.bg === 'transparent' ? 'transparent' : (p.bg || '#F3EDE2'));
+              const trackBorder = `${Math.max(0, Number(p.borderWidth) || 0)}px solid ${roleCss(p.borderRole, p.border || 'transparent')}`;
+              const trackRadius = `${Math.max(4, Number(p.radius) || 999)}px`;
+              node.style.background = 'transparent';
+              node.style.border = '0';
+              node.style.borderRadius = '0';
+              node.style.overflow = 'visible';
+              const wrap = document.createElement('div');
+              wrap.style.cssText = 'width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;gap:6px;box-sizing:border-box';
+              const txt = document.createElement('div');
+              txt.style.cssText = 'width:100%;display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:inherit;font-weight:inherit;color:var(--ink-black);line-height:1.15';
+              const lSpan = document.createElement('span'); lSpan.textContent = interp(rawTextFor(p), rt.variables) || 'Progress';
+              lSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+              const pSpan = document.createElement('span'); pSpan.textContent = `${Math.round(pct)}%`; pSpan.style.cssText = 'font-variant-numeric:tabular-nums;flex-shrink:0';
+              txt.append(lSpan, pSpan);
+              const track = document.createElement('div');
+              track.style.cssText = `position:relative;width:100%;flex:1;min-height:12px;max-height:20px;background:${trackBg};border:${trackBorder};border-radius:${trackRadius};overflow:hidden;box-sizing:border-box`;
+              const bar = document.createElement('div');
+              bar.style.cssText = `position:absolute;left:0;top:0;bottom:0;width:${pct.toFixed(1)}%;background:${roleCss(p.colorRole, p.color || '#FF5500')};border-radius:${trackRadius};transition:width .18s ease`;
+              track.appendChild(bar); wrap.append(txt, track); node.appendChild(wrap);
+            } else if (p.type === 'toggle') {
+              const on = Boolean(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] : p.value));
+              const acc = roleCss(p.colorRole, p.color || '#FF5500');
+              const btn = document.createElement('button'); btn.type = 'button';
+              btn.style.cssText = 'width:100%;height:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px;border:0;background:transparent;color:var(--ink-black);font:inherit;cursor:pointer';
+              const lbl = document.createElement('span'); lbl.textContent = interp(rawTextFor(p), rt.variables) || 'Toggle';
+              const track = document.createElement('span'); track.style.cssText = `flex-shrink:0;width:36px;height:20px;border-radius:999px;background:${on ? acc : 'color-mix(in srgb,var(--ink-black) 22%,transparent)'};position:relative`;
+              const knob = document.createElement('span'); knob.style.cssText = `position:absolute;top:2px;left:${on ? '18px' : '2px'};width:16px;height:16px;border-radius:999px;background:var(--bg-cream);box-shadow:0 1px 2px rgba(0,0,0,.25)`;
+              track.appendChild(knob); btn.append(lbl, track);
+              btn.addEventListener('click', () => {
+                const next = !on; rt.values[p.id] = next;
+                if (p.bind) rt.variables[p.bind] = next;
+                actionsOf(p).forEach(act => { runSafeDeclarativeAction(act, rt, parts); });
+                refreshAll();
+              });
+              node.appendChild(btn);
+            } else {
+              const span = document.createElement('span');
+              span.style.cssText = 'max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.25';
+              span.textContent = interp(rawTextFor(p), rt.variables);
+              node.appendChild(span);
+            }
+            if (p.type === 'button') node.addEventListener('click', () => runActions(p));
+            root.appendChild(node);
+          });
+          if (rt.message) {
+            const msg = document.createElement('div'); msg.textContent = interp(rt.message, rt.variables);
+            msg.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:12px;max-width:86%;padding:6px 14px;background:var(--ink-black);color:var(--bg-cream);border:1.5px solid var(--surface-border);border-radius:999px;font-size:12px;font-weight:700;z-index:1000;box-shadow:0 4px 14px rgba(0,0,0,.28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+            root.appendChild(msg);
+          }
+          container.replaceChildren(root);
+        }
+
+        /* Visual Component Library: strictly declarative JSON models. Legacy JS bundles are quarantined and never executed. */
         (() => {
           const STORE_KEY = 'kds_component_extensions_v1';
           const listHost = document.getElementById('kds-visual-components-list');
@@ -12291,19 +12454,80 @@ function inspectQuizPollComponent(el, api) {
           const importInput = document.getElementById('kds-visual-import-file');
           if (!listHost || !window.KineticComponents) return;
 
-          let records = readStoredRecords();
+          const cloneVisualPart = (part) => {
+            if (!part || typeof part !== 'object') return part;
+            const copy = { ...part };
+            if (Array.isArray(part.actions)) copy.actions = part.actions.map(a => ({ ...a }));
+            return copy;
+          };
+          const cloneVisualModel = (m) => {
+            if (!m || typeof m !== 'object') return null;
+            return {
+              ...m,
+              variables: Array.isArray(m.variables) ? m.variables.map(v => ({ ...v })) : [],
+              elements: Array.isArray(m.elements) ? m.elements.map(cloneVisualPart) : [],
+            };
+          };
+
           function safeType(type) { return /^[a-z][a-z0-9-]{1,63}$/.test(String(type || '')); }
           function isBuiltin(type) { return BUILTIN_COMPONENT_TYPES.has(String(type || '').toLowerCase()); }
-          function readStoredRecords() {
+
+          function readStoredLibrary() {
+            const declarative = [];
+            const legacy = [];
+            let migrated = false;
             try {
               const parsed = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
-              return Array.isArray(parsed) ? parsed.filter(item => item && safeType(item.type) && typeof item.source === 'string') : [];
-            } catch (_) { return []; }
+              if (!Array.isArray(parsed)) return { declarative, legacy, migrated };
+              for (const item of parsed.slice(0, 100)) {
+                if (!item || typeof item !== 'object' || Array.isArray(item)) { migrated = true; continue; }
+                if (item.kind === 'declarative') {
+                  const res = declarativeHelpers?.validateDeclarativeRecord?.(item);
+                  if (res?.ok && !isBuiltin(res.value.type)) declarative.push(res.value);
+                  else migrated = true;
+                } else if (item.kind === 'legacy-disabled' || typeof item.source === 'string' || typeof item.legacySource === 'string') {
+                  const q = declarativeHelpers?.quarantineLegacyRecord?.(item);
+                  if (q && !isBuiltin(q.type)) {
+                    legacy.push(q);
+                    if (item.kind !== 'legacy-disabled' || typeof item.source === 'string') migrated = true;
+                  } else {
+                    migrated = true;
+                  }
+                } else if (item.visualModel !== undefined && safeType(item.type) && !isBuiltin(item.type)) {
+                  const res = declarativeHelpers?.validateDeclarativeRecord?.({
+                    type: item.type,
+                    name: item.name,
+                    version: item.version ?? 1,
+                    enabled: item.enabled ?? true,
+                    kind: 'declarative',
+                    schemaVersion: 1,
+                    installedAt: item.installedAt || new Date().toISOString(),
+                    visualModel: item.visualModel,
+                  });
+                  if (res?.ok) { declarative.push(res.value); migrated = true; }
+                }
+              }
+            } catch (_) {
+              return { declarative: [], legacy: [], migrated: false };
+            }
+            return { declarative, legacy, migrated };
           }
+
+          const initial = readStoredLibrary();
+          let records = initial.declarative;
+          let legacyRecords = initial.legacy;
+
           function persistRecords() {
-            try { localStorage.setItem(STORE_KEY, JSON.stringify(records)); return true; }
-            catch (error) { setStatus(`Could not save this component library in the browser: ${error?.message || error}. Export a library backup.`, true); return false; }
+            try {
+              localStorage.setItem(STORE_KEY, JSON.stringify([...records, ...legacyRecords]));
+              return true;
+            } catch (error) {
+              setStatus(`Could not save this component library in the browser: ${error?.message || error}. Export a library backup.`, true);
+              return false;
+            }
           }
+          if (initial.migrated) persistRecords();
+
           function setStatus(message, isError = false) {
             statusHost.textContent = String(message || '');
             statusHost.style.color = isError ? 'var(--danger-ink, #D92626)' : 'var(--ink-muted)';
@@ -12334,108 +12558,132 @@ function inspectQuizPollComponent(el, api) {
             if (componentInUse(type)) throw new Error('This component is used on a slide. Remove its instances from all slides before deleting it.');
             if (!COMPONENT_REGISTRY.has(type)) return false;
             COMPONENT_REGISTRY.delete(type); INTERACTIVE_TYPES.delete(type); LEGACY_TYPES.delete(type);
-            COMPONENT_DISABLED_TYPES.delete(type); CUSTOM_COMPONENT_BUNDLES.delete(type);
+            COMPONENT_DISABLED_TYPES.delete(type);
             const index = BLOCK_CATALOG.findIndex(item => item.type === type); if (index >= 0) BLOCK_CATALOG.splice(index, 1);
             const host = document.getElementById('blocks-catalog');
             Array.from(host?.querySelectorAll('[data-component-type]') || []).find(node => node.dataset.componentType === type)?.remove();
             return true;
           }
-          function executeVisualBundle(source, expectedType = '', allowReplace = false) {
-            source = String(source || '').trim();
-            if (!source) throw new Error('This component package has no implementation.');
-            if (source.length > 500000 || /<\/script/i.test(source)) throw new Error('This component package is invalid or too large.');
-            try { new Function(source); } catch (error) { throw new Error(`Component package validation failed: ${error.message}`); }
-            const script = document.createElement('script');
-            script.dataset.kineticComponentBundle = '1';
-            script.dataset.kineticExtensionInstall = '1';
-            if (allowReplace) script.dataset.kineticExtensionReplace = '1';
-            script.textContent = source;
-            let runtimeError = null;
-            const onError = event => { runtimeError = event.error || new Error(event.message || 'Component could not be loaded.'); };
-            window.addEventListener('error', onError);
-            try { document.body.appendChild(script); }
-            finally { window.removeEventListener('error', onError); }
-            let registeredTypes = [];
-            try { registeredTypes = JSON.parse(script.dataset.kineticRegisteredTypes || '[]'); } catch (_) {}
-            script.remove();
-            if (runtimeError || registeredTypes.length !== 1) {
-              registeredTypes.forEach(type => { try { unregisterCustom(type); } catch (_) {} });
-              throw runtimeError || new Error('The package must define exactly one valid component.');
+
+          function registerDeclarativeModel(rawModel, options = {}) {
+            const validated = declarativeHelpers.validateDeclarativeVisualModel(rawModel, {
+              requireType: true,
+              defaultType: options.expectedType || rawModel?.type,
+            });
+            if (!validated.ok) throw new Error(validated.error);
+            const m = validated.value;
+            if (isBuiltin(m.type)) throw new Error(`Custom components cannot replace built-in component: ${m.type}`);
+            if (options.expectedType && m.type !== options.expectedType) {
+              throw new Error(`Component mismatch: expected ${options.expectedType}, received ${m.type}.`);
             }
-            const type = registeredTypes[0];
-            if (expectedType && type !== expectedType) {
-              try { unregisterCustom(type); } catch (_) {}
-              throw new Error(`Package component mismatch: expected ${expectedType}, received ${type}.`);
+            if (!options.allowReplace && COMPONENT_REGISTRY.has(m.type)) {
+              throw new Error(`Component “${m.type}” is already installed.`);
             }
-            return window.KineticComponents.get(type);
-          }
-          const editableCache = new Map();
-          const cloneVisualPart = (part) => {
-            if (!part || typeof part !== 'object') return part;
-            const copy = { ...part };
-            if (Array.isArray(part.actions)) copy.actions = part.actions.map(a => ({ ...a }));
-            return copy;
-          };
-          const cloneVisualModel = (m) => {
-            if (!m || typeof m !== 'object') return null;
-            return {
-              ...m,
-              variables: Array.isArray(m.variables) ? m.variables.map(v => ({ ...v })) : [],
-              elements: Array.isArray(m.elements) ? m.elements.map(cloneVisualPart) : [],
+            const cleanSnapshot = cloneVisualModel(m);
+            const definition = {
+              type: m.type,
+              name: m.name,
+              description: 'Declarative theme-aware visual component',
+              category: 'interactive',
+              visualTemplate: true,
+              version: m.version || 1,
+              width: m.width,
+              height: m.height,
+              defaultData: () => cloneVisualModel(cleanSnapshot),
+              fields: declarativeHelpers.buildDeclarativeFields(cleanSnapshot),
+              createRuntime: createDeclarativeRuntime,
+              render: renderDeclarativeVisualBlock,
+              normalizeData(data, context) {
+                const base = cloneVisualModel(cleanSnapshot);
+                const incoming = (data && typeof data === 'object' && !Array.isArray(data)) ? data : {};
+                const oldParts = new Map((Array.isArray(incoming.elements) ? incoming.elements : []).filter(Boolean).map(p => [p.id, p]));
+                const oldVars = new Map((Array.isArray(incoming.variables) ? incoming.variables : []).filter(Boolean).map(v => [v.name, v]));
+                const mergedElements = base.elements.map(part => {
+                  const prev = oldParts.get(part.id);
+                  if (!prev || typeof prev !== 'object') return part;
+                  const candidate = { ...part };
+                  if (typeof prev.text === 'string') candidate.text = prev.text;
+                  if (typeof prev.placeholder === 'string') candidate.placeholder = prev.placeholder;
+                  if (typeof prev.alt === 'string') candidate.alt = prev.alt;
+                  if (typeof prev.src === 'string') candidate.src = safeImgSrc(prev.src);
+                  if (typeof prev.hidden === 'boolean') candidate.hidden = prev.hidden;
+                  if (typeof prev.min === 'number' && Number.isFinite(prev.min)) candidate.min = prev.min;
+                  if (typeof prev.max === 'number' && Number.isFinite(prev.max)) candidate.max = prev.max;
+                  if (typeof prev.value === 'string' || typeof prev.value === 'number' || typeof prev.value === 'boolean') candidate.value = prev.value;
+                  return candidate;
+                });
+                const mergedVariables = base.variables.map(v => {
+                  const prev = oldVars.get(v.name);
+                  if (!prev || typeof prev !== 'object') return v;
+                  if (typeof prev.value === 'string' || typeof prev.value === 'number' || typeof prev.value === 'boolean') {
+                    return { name: v.name, value: prev.value };
+                  }
+                  return v;
+                });
+                const outModel = {
+                  ...base,
+                  title: typeof incoming.title === 'string' ? incoming.title.slice(0, 160) : base.title,
+                  subtitle: typeof incoming.subtitle === 'string' ? incoming.subtitle.slice(0, 4000) : base.subtitle,
+                  elements: mergedElements,
+                  variables: mergedVariables,
+                };
+                const checked = declarativeHelpers.validateDeclarativeVisualModel(outModel, { requireType: true, defaultType: base.type });
+                const finalData = checked.ok ? checked.value : base;
+                return {
+                  ...finalData,
+                  __visualOverrides: Array.isArray(incoming.__visualOverrides)
+                    ? incoming.__visualOverrides.filter(k => typeof k === 'string' && k.length <= 128).slice(0, 500)
+                    : [],
+                };
+              },
+              serialize(element) {
+                return { data: deepClone(element.data || {}) };
+              },
             };
-          };
+            window.KineticComponents.register(definition, {
+              replace: !!options.allowReplace,
+              __internalToken: INTERNAL_DECLARATIVE_TOKEN,
+            });
+            return { model: cleanSnapshot, definition: window.KineticComponents.get(m.type) };
+          }
+
           function getUsedComponentTypes() {
             const used = new Set();
             (deck.slides || []).forEach(slide => (slide.elements || []).forEach(el => { if (el?.type) used.add(el.type); }));
             return used;
           }
-          function isComponentEditable(type, record) {
-            if (record?.visualModel && Array.isArray(record.visualModel.elements)) return true;
-            if (editableCache.has(type)) return editableCache.get(type);
-            const definition = getComponentDefinition(type);
-            let ok = false;
-            if (definition && typeof definition.createDefaultData === 'function') {
-              try {
-                const candidate = definition.createDefaultData();
-                ok = !!(candidate && Array.isArray(candidate.elements) && Array.isArray(candidate.variables));
-              } catch (_) { ok = false; }
-            }
-            editableCache.set(type, ok);
-            return ok;
+
+          function upsertDeclarativeRecord(model, enabled = true) {
+            const old = records.find(item => item.type === model.type);
+            const recRes = declarativeHelpers.validateDeclarativeRecord({
+              type: model.type,
+              name: model.name,
+              version: model.version || 1,
+              enabled: !!enabled,
+              kind: 'declarative',
+              schemaVersion: declarativeHelpers.DECLARATIVE_SCHEMA_VERSION,
+              installedAt: old?.installedAt || new Date().toISOString(),
+              visualModel: cloneVisualModel(model),
+            });
+            if (!recRes.ok) throw new Error(recRes.error);
+            records = records.filter(item => item.type !== model.type);
+            records.push(recRes.value);
+            persistRecords();
+            return recRes.value;
           }
-          function upsertRecord(definition, source, enabled = true, visualModel = null) {
-            const old = records.find(item => item.type === definition.type);
-            let model = visualModel;
-            if (!model && typeof definition.createDefaultData === 'function') {
-              try {
-                const candidate = definition.createDefaultData();
-                // Backward compatibility: pre-registry visual components may not carry visualTemplate,
-                // but their declarative elements + variables still make them safely editable.
-                if (candidate && Array.isArray(candidate.elements) && Array.isArray(candidate.variables)) model = candidate;
-              } catch (_) { model = null; }
-            }
-            const storedModel = model && Array.isArray(model.elements) ? cloneVisualModel(model) : null;
-            const record = {
-              type: definition.type, name: definition.name, version: definition.version,
-              enabled: !!enabled, source, kind: 'visual',
-              ...(storedModel ? { visualModel: storedModel } : {}),
-              installedAt: old?.installedAt || new Date().toISOString()
-            };
-            editableCache.set(definition.type, !!storedModel);
-            records = records.filter(item => item.type !== definition.type);
-            records.push(record); persistRecords();
-            return record;
-          }
+
           function definitions() { return window.KineticComponents.list().filter(item => !isBuiltin(item.type)); }
+
           function renderComponentList() {
             if (!listHost) return;
             const query = String(searchInput?.value || '').trim().toLowerCase();
             const all = definitions();
             const shown = all.filter(item => !query || `${item.name} ${item.type} ${item.description || ''}`.toLowerCase().includes(query));
-            countHost.textContent = String(all.length);
-            if (!shown.length) {
+            const shownLegacy = legacyRecords.filter(item => !query || `${item.name} ${item.type} legacy`.toLowerCase().includes(query));
+            countHost.textContent = String(all.length + legacyRecords.length);
+            if (!shown.length && !shownLegacy.length) {
               const empty = document.createElement('div'); empty.className = 'rounded-lg border border-dashed border-subtle p-4 text-center text-[10px] text-muted';
-              empty.textContent = all.length ? 'No components match your search.' : 'No custom components yet. Create your first reusable block above.';
+              empty.textContent = (all.length || legacyRecords.length) ? 'No components match your search.' : 'No custom components yet. Create your first reusable block above.';
               listHost.replaceChildren(empty); return;
             }
             const usedTypes = getUsedComponentTypes();
@@ -12457,16 +12705,16 @@ function inspectQuizPollComponent(el, api) {
               head.append(icon, meta, state);
               const actions = document.createElement('div'); actions.className = 'grid grid-cols-2 gap-1.5';
               const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'brutal-btn bg-cream rounded px-2 py-1.5 text-[9px] font-bold'; edit.textContent = 'EDIT DESIGN';
-              const editable = isComponentEditable(definition.type, record);
-              edit.disabled = !editable; edit.title = editable ? 'Reopen this component in the visual builder' : 'This component was not created with the visual builder';
+              const editable = !!(record?.visualModel && Array.isArray(record.visualModel.elements));
+              edit.disabled = !editable; edit.title = editable ? 'Reopen this component in the visual builder' : 'This component cannot be edited visually';
               edit.addEventListener('click', () => { try { window.KineticVisualBuilder?.edit(definition.type); } catch (error) { setStatus(error.message || String(error), true); } });
               const insert = document.createElement('button'); insert.type = 'button'; insert.className = 'brutal-btn-orange rounded px-2 py-1.5 text-[9px] font-bold'; insert.textContent = '＋ INSERT'; insert.disabled = !enabled;
               insert.addEventListener('click', () => { try { window.KineticComponents.add(definition.type); showToast(`${definition.name.toUpperCase()} ADDED`); } catch (error) { setStatus(error.message || String(error), true); } });
               const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'brutal-btn bg-cream rounded px-2 py-1.5 text-[9px] font-bold'; toggle.textContent = enabled ? 'HIDE FROM BLOCKS' : 'SHOW IN BLOCKS';
               toggle.addEventListener('click', () => {
                 const next = !enabled; updateEnabledCatalog(definition.type, next);
-                const source = window.KineticComponents.getBundle(definition.type) || record?.source || '';
-                upsertRecord(definition, source, next, record?.visualModel || null); renderComponentList();
+                if (record?.visualModel) upsertDeclarativeRecord(record.visualModel, next);
+                renderComponentList();
                 setStatus(`${definition.name} ${next ? 'is available in' : 'is hidden from'} the Blocks catalog.`);
               });
               const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'brutal-btn bg-cream rounded px-2 py-1.5 text-[9px] font-bold text-[#D92626]'; remove.textContent = 'DELETE'; remove.disabled = inUse;
@@ -12474,7 +12722,6 @@ function inspectQuizPollComponent(el, api) {
               remove.addEventListener('click', () => {
                 try {
                   unregisterCustom(definition.type);
-                  editableCache.delete(definition.type);
                   records = records.filter(item => item.type !== definition.type); persistRecords();
                   renderComponentList(); setStatus(`${definition.name} deleted from your component library.`);
                 } catch (error) { setStatus(error.message || String(error), true); }
@@ -12482,78 +12729,133 @@ function inspectQuizPollComponent(el, api) {
               const duplicate = document.createElement('button'); duplicate.type = 'button'; duplicate.className = 'brutal-btn bg-cream rounded px-2 py-1.5 text-[9px] font-bold'; duplicate.textContent = 'DUPLICATE';
               duplicate.disabled = !editable; duplicate.title = editable ? 'Create an editable copy of this component' : 'This component cannot be duplicated visually';
               duplicate.addEventListener('click', () => { try { window.KineticVisualBuilder?.duplicate(definition.type); } catch (error) { setStatus(error.message || String(error), true); } });
-              const useNote = document.createElement('div'); useNote.className = 'text-[8px] text-muted'; useNote.textContent = inUse ? 'This component is currently used by one or more slides.' : 'Reusable on any slide in this presentation.';
+              const useNote = document.createElement('div'); useNote.className = 'text-[8px] text-muted'; useNote.textContent = inUse ? 'This component is currently used by one or more slides.' : 'Declarative JSON component — reusable on any slide.';
               actions.append(edit, insert, duplicate, toggle);
               remove.classList.add('col-span-2');
               actions.append(remove);
               row.append(head, actions, useNote); frag.appendChild(row);
             });
+
+            shownLegacy.forEach(legacy => {
+              const row = document.createElement('article');
+              row.className = 'rounded-lg border border-dashed border-[#D92626]/60 bg-soft p-2.5 grid gap-2';
+              row.dataset.legacyComponent = legacy.type;
+              const head = document.createElement('div'); head.className = 'flex items-start gap-2';
+              const icon = document.createElement('div'); icon.className = 'w-8 h-8 rounded-md bg-cream border border-subtle flex items-center justify-center text-sm font-bold'; icon.textContent = '!';
+              const meta = document.createElement('div'); meta.className = 'min-w-0 flex-1';
+              const name = document.createElement('div'); name.className = 'font-bold text-[11px] break-words'; name.textContent = legacy.name;
+              const detail = document.createElement('div'); detail.className = 'text-[9px] text-muted mt-0.5 break-all'; detail.textContent = `${legacy.type} · Legacy JS disabled`;
+              meta.append(name, detail);
+              const state = document.createElement('span'); state.className = 'text-[8px] font-bold'; state.style.color = 'var(--danger-ink, #D92626)'; state.textContent = 'DISABLED';
+              head.append(icon, meta, state);
+              const reason = document.createElement('div'); reason.className = 'text-[9px] text-muted leading-snug'; reason.textContent = legacy.reason;
+              const actions = document.createElement('div'); actions.className = 'grid grid-cols-2 gap-1.5';
+              if (legacy.recoverable && legacy.recoveredModel) {
+                const recover = document.createElement('button'); recover.type = 'button'; recover.className = 'brutal-btn-orange rounded px-2 py-1.5 text-[9px] font-bold col-span-2'; recover.textContent = 'RECOVER VISUAL DESIGN';
+                recover.addEventListener('click', () => {
+                  try {
+                    const modelToInstall = { ...legacy.recoveredModel, type: legacy.type, name: legacy.name, version: legacy.version || 1 };
+                    const { model } = registerDeclarativeModel(modelToInstall, { expectedType: legacy.type, allowReplace: true });
+                    legacyRecords = legacyRecords.filter(x => x.type !== legacy.type);
+                    upsertDeclarativeRecord(model, true);
+                    updateEnabledCatalog(model.type, true);
+                    renderComponentList();
+                    setStatus(`Recovered “${model.name}” as a safe declarative component.`);
+                  } catch (error) { setStatus(error?.message || String(error), true); }
+                });
+                actions.append(recover);
+              }
+              const backup = document.createElement('button'); backup.type = 'button'; backup.className = 'brutal-btn bg-cream rounded px-2 py-1.5 text-[9px] font-bold'; backup.textContent = 'DOWNLOAD BACKUP';
+              backup.addEventListener('click', () => {
+                downloadBlob(`${legacy.type}-legacy-backup.js.txt`, legacy.legacySource || '', 'text/plain;charset=utf-8');
+                setStatus(`Downloaded inactive backup for “${legacy.name}”.`);
+              });
+              const del = document.createElement('button'); del.type = 'button'; del.className = 'brutal-btn bg-cream rounded px-2 py-1.5 text-[9px] font-bold text-[#D92626]'; del.textContent = 'DELETE';
+              del.addEventListener('click', () => {
+                legacyRecords = legacyRecords.filter(x => x.type !== legacy.type);
+                persistRecords();
+                renderComponentList();
+                setStatus(`Removed quarantined legacy component “${legacy.name}”.`);
+              });
+              actions.append(backup, del);
+              row.append(head, reason, actions);
+              frag.appendChild(row);
+            });
+
             listHost.replaceChildren(frag);
           }
+
           function exportLibrary() {
-            const components = definitions().map(definition => {
-              const record = records.find(item => item.type === definition.type);
-              return {
-                type: definition.type, name: definition.name, version: definition.version,
-                enabled: record ? record.enabled !== false : !COMPONENT_DISABLED_TYPES.has(definition.type),
-                source: window.KineticComponents.getBundle(definition.type) || record?.source || ''
-              };
-            }).filter(item => item.source);
-            if (!components.length) { setStatus('Create a component before exporting your library.', true); return; }
-            const pack = { format: 'kinetic-visual-component-library', packageVersion: 1, createdAt: new Date().toISOString(), components };
+            const components = records.map(rec => ({
+              type: rec.type,
+              name: rec.name,
+              version: rec.version,
+              enabled: rec.enabled !== false,
+              kind: 'declarative',
+              schemaVersion: declarativeHelpers.DECLARATIVE_SCHEMA_VERSION,
+              installedAt: rec.installedAt,
+              visualModel: cloneVisualModel(rec.visualModel),
+            }));
+            if (!components.length) { setStatus('Create a declarative component before exporting your library.', true); return; }
+            const pack = {
+              format: declarativeHelpers.DECLARATIVE_LIBRARY_FORMAT,
+              packageVersion: declarativeHelpers.DECLARATIVE_LIBRARY_VERSION,
+              createdAt: new Date().toISOString(),
+              components,
+            };
             downloadBlob('kinetic-visual-components.kds-components.json', JSON.stringify(pack, null, 2), 'application/json;charset=utf-8');
-            setStatus(`Exported ${components.length} visual component${components.length === 1 ? '' : 's'}.`);
+            setStatus(`Exported ${components.length} declarative component${components.length === 1 ? '' : 's'}.`);
           }
+
           function importLibraryFile(file) {
             const reader = new FileReader();
             reader.onerror = () => setStatus('Could not read the selected component library.', true);
             reader.onload = () => {
               try {
                 const parsed = JSON.parse(String(reader.result || '').replace(/^\uFEFF/, ''));
-                if (!parsed || parsed.format !== 'kinetic-visual-component-library' || parsed.packageVersion !== 1 || !Array.isArray(parsed.components) || !parsed.components.length) {
-                  throw new Error('This is not a Kinetic visual component library. Choose a .kds-components.json library export.');
-                }
-                const seen = new Set();
-                parsed.components.forEach(item => {
-                  if (!item || !safeType(item.type) || typeof item.source !== 'string' || !item.source.trim()) throw new Error('The library contains an invalid component entry.');
-                  if (seen.has(item.type)) throw new Error(`The library contains a duplicate component: ${item.type}.`);
-                  if (isBuiltin(item.type) || COMPONENT_REGISTRY.has(item.type)) throw new Error(`“${item.type}” is already installed.`);
-                  if (item.source.length > 500000 || /<\/script/i.test(item.source)) throw new Error(`“${item.type}” has an invalid component definition.`);
-                  try { new Function(item.source); } catch (error) { throw new Error(`“${item.type}” could not be validated: ${error.message}`); }
-                  seen.add(item.type);
+                const checked = declarativeHelpers.validateComponentLibraryImport(parsed);
+                if (!checked.ok) throw new Error(checked.error);
+                const { declarative, legacy } = checked.value;
+                let installedCount = 0;
+                let quarantinedCount = 0;
+                const skipped = [];
+                declarative.forEach(item => {
+                  if (isBuiltin(item.type) || COMPONENT_REGISTRY.has(item.type)) {
+                    skipped.push(`${item.type} (already installed)`);
+                    return;
+                  }
+                  const { model } = registerDeclarativeModel(item.visualModel, { expectedType: item.type });
+                  upsertDeclarativeRecord(model, item.enabled !== false);
+                  updateEnabledCatalog(model.type, item.enabled !== false);
+                  installedCount++;
                 });
-                const installed = [];
-                try {
-                  parsed.components.forEach(item => {
-                    const definition = executeVisualBundle(item.source, item.type);
-                    installed.push({ definition, item });
-                  });
-                } catch (error) {
-                  installed.forEach(({ definition }) => { try { unregisterCustom(definition.type); } catch (_) {} });
-                  throw error;
-                }
-                installed.forEach(({ definition, item }) => {
-                  const record = upsertRecord(definition, item.source, item.enabled !== false);
-                  updateEnabledCatalog(definition.type, record.enabled);
+                legacy.forEach(item => {
+                  if (isBuiltin(item.type) || legacyRecords.some(x => x.type === item.type) || COMPONENT_REGISTRY.has(item.type)) {
+                    skipped.push(`${item.type} (already present)`);
+                    return;
+                  }
+                  legacyRecords.push(item);
+                  quarantinedCount++;
                 });
-                renderComponentList(); setStatus(`Imported ${installed.length} visual component${installed.length === 1 ? '' : 's'}.`);
+                if (quarantinedCount) persistRecords();
+                renderComponentList();
+                const parts = [];
+                if (installedCount) parts.push(`Imported ${installedCount} declarative component${installedCount === 1 ? '' : 's'}`);
+                if (quarantinedCount) parts.push(`Quarantined ${quarantinedCount} legacy JS component${quarantinedCount === 1 ? '' : 's'} (execution disabled)`);
+                if (skipped.length) parts.push(`Skipped ${skipped.join(', ')}`);
+                setStatus(parts.join('. ') || 'No new components were imported.', !installedCount && quarantinedCount > 0);
               } catch (error) { setStatus(error?.message || String(error), true); }
               importInput.value = '';
             };
             reader.readAsText(file);
           }
+
           function getVisualModel(type) {
             const record = records.find(item => item.type === type);
             if (record?.visualModel && Array.isArray(record.visualModel.elements)) return cloneVisualModel(record.visualModel);
-            const definition = getComponentDefinition(type);
-            if (!definition || typeof definition.createDefaultData !== 'function') return null;
-            try {
-              const model = definition.createDefaultData();
-              // Older visual components may not have the visualTemplate marker; their
-              // declarative elements + variables are enough to identify editable templates.
-              return model && Array.isArray(model.elements) && Array.isArray(model.variables) ? cloneVisualModel(model) : null;
-            } catch (_) { return null; }
+            return null;
           }
+
           function reconcileVisualInstances(type, nextModel, nextVersion, previousModel = null) {
             const overridesFor = (oldData) => new Set(Array.isArray(oldData.__visualOverrides) ? oldData.__visualOverrides : []);
             const previousParts = new Map((previousModel?.elements || []).map(part => [part.id, part]));
@@ -12621,17 +12923,35 @@ function inspectQuizPollComponent(el, api) {
             }));
             return changed;
           }
+
           function loadStoredComponents() {
-            const saved = records.slice(); let loaded = 0, failed = [];
-            saved.forEach(record => {
-              if (!record?.source || COMPONENT_REGISTRY.has(record.type) || isBuiltin(record.type)) return;
+            let loaded = 0;
+            const failed = [];
+            records.forEach(record => {
+              if (!record?.visualModel || COMPONENT_REGISTRY.has(record.type) || isBuiltin(record.type)) return;
               try {
-                const definition = executeVisualBundle(record.source, record.type);
-                updateEnabledCatalog(record.type, record.enabled !== false); loaded++;
+                registerDeclarativeModel(record.visualModel, { expectedType: record.type });
+                updateEnabledCatalog(record.type, record.enabled !== false);
+                loaded++;
               } catch (error) { failed.push(`${record.name || record.type}: ${error.message}`); }
             });
+            // Also register validated declarative components embedded in a loaded/exported deck.
+            if (Array.isArray(deck.declarativeComponents)) {
+              deck.declarativeComponents.forEach(rec => {
+                if (!rec || COMPONENT_REGISTRY.has(rec.type) || isBuiltin(rec.type)) return;
+                const check = declarativeHelpers?.validateDeclarativeRecord?.(rec);
+                if (!check?.ok) return;
+                try {
+                  registerDeclarativeModel(check.value.visualModel, { expectedType: check.value.type });
+                  if (!records.some(r => r.type === check.value.type)) records.push(check.value);
+                  updateEnabledCatalog(check.value.type, check.value.enabled !== false);
+                  loaded++;
+                } catch (_) {}
+              });
+            }
             renderComponentList();
-            if (failed.length) setStatus(`Loaded ${loaded}; ${failed.length} component(s) could not be restored: ${failed.join(' · ')}`, true);
+            if (failed.length) setStatus(`Loaded ${loaded}; ${failed.length} component(s) failed validation: ${failed.join(' · ')}`, true);
+            else if (legacyRecords.length) setStatus(`Loaded ${loaded} declarative component${loaded === 1 ? '' : 's'}. ${legacyRecords.length} legacy JS component${legacyRecords.length === 1 ? ' is' : 's are'} disabled until recovered or rebuilt.`, true);
             else if (loaded) setStatus(`Restored ${loaded} reusable component${loaded === 1 ? '' : 's'} from this browser.`);
             else setStatus('Your component library is ready. Create your first component.');
           }
@@ -12641,7 +12961,7 @@ function inspectQuizPollComponent(el, api) {
           document.getElementById('kds-visual-import')?.addEventListener('click', () => importInput.click());
           importInput?.addEventListener('change', () => {
             const file = importInput.files?.[0]; if (!file) return;
-            openConfirm('Import Visual Component Library?', `Only import component libraries you trust. “${file.name}” contains reusable component definitions.`, () => importLibraryFile(file));
+            openConfirm('Import Visual Component Library?', `Validate and import declarative components from “${file.name}”. Legacy JavaScript execution is disabled.`, () => importLibraryFile(file));
           });
           searchInput?.addEventListener('input', renderComponentList);
 
@@ -12650,45 +12970,54 @@ function inspectQuizPollComponent(el, api) {
             refresh: renderComponentList,
             exportPackage: exportLibrary,
             getVisualModel,
-            installVisualSource(source, visualModel = null) {
-              const definition = executeVisualBundle(source);
-              const record = upsertRecord(definition, source, true, visualModel);
-              updateEnabledCatalog(definition.type, true);
+            getDeclarativeRecords: () => records.map(r => deepClone(r)),
+            getLegacyRecords: () => legacyRecords.map(r => deepClone(r)),
+            installVisualModel(visualModel) {
+              const { model, definition } = registerDeclarativeModel(visualModel);
+              upsertDeclarativeRecord(model, true);
+              updateEnabledCatalog(model.type, true);
               renderComponentList();
               setStatus(`Saved “${definition.name}” to My Blocks and the Blocks catalog.`);
-              return definition.type;
+              return model.type;
+            },
+            installVisualSource(_source, visualModel = null) {
+              if (!visualModel) throw new Error('Legacy JavaScript component execution is disabled. Provide a declarative visual model.');
+              return this.installVisualModel(visualModel);
             },
             restoreVisualSnapshot(type, snapshot) {
-              if (!snapshot || typeof snapshot.source !== 'string' || !snapshot.source) throw new Error('The component history snapshot is incomplete.');
-              const definition = executeVisualBundle(snapshot.source, type, true);
-              const record = upsertRecord(definition, snapshot.source, snapshot.enabled !== false, snapshot.model || null);
+              if (!snapshot || !snapshot.model) throw new Error('The component history snapshot is missing a declarative visual model.');
+              const { model, definition } = registerDeclarativeModel(snapshot.model, { expectedType: type, allowReplace: true });
+              const record = upsertDeclarativeRecord(model, snapshot.enabled !== false);
               updateEnabledCatalog(type, record.enabled);
               renderComponentList();
               return definition;
             },
-            updateVisualSource(type, source, visualModel) {
+            updateVisualModel(type, visualModel) {
               const existing = records.find(item => item.type === type);
               if (!existing) throw new Error('This saved visual component could not be found in My Blocks.');
-              const previousModel = existing.visualModel ? cloneVisualModel(existing.visualModel) : getVisualModel(type);
+              const previousModel = existing.visualModel ? cloneVisualModel(existing.visualModel) : null;
               const inUse = componentInUse(type);
               const deckBefore = inUse ? deepClone(deck) : null;
-              const definition = executeVisualBundle(source, type, true);
-              const nextModel = cloneVisualModel(visualModel || definition.createDefaultData());
+              const { model: nextModel, definition } = registerDeclarativeModel(visualModel, { expectedType: type, allowReplace: true });
               const changed = inUse ? reconcileVisualInstances(type, nextModel, definition.version, previousModel) : 0;
               if (changed) recordHistory('Update Component Template', deckBefore, {
                 componentChange: {
                   type,
-                  before: { source: existing.source, model: previousModel || existing.visualModel || null, enabled: existing.enabled !== false },
-                  after: { source, model: nextModel, enabled: existing.enabled !== false }
+                  before: { model: previousModel, enabled: existing.enabled !== false },
+                  after: { model: nextModel, enabled: existing.enabled !== false }
                 }
               });
-              upsertRecord(definition, source, existing.enabled !== false, nextModel);
+              upsertDeclarativeRecord(nextModel, existing.enabled !== false);
               updateEnabledCatalog(type, existing.enabled !== false);
               renderComponentList();
               if (changed) { try { renderAll(); } catch (error) { console.warn('Component update rendered with a warning:', error); } }
               setStatus(`Updated “${definition.name}”. ${changed} existing instance${changed === 1 ? '' : 's'} synchronized; per-instance customizations preserved.`);
               return type;
-            }
+            },
+            updateVisualSource(type, _source, visualModel) {
+              if (!visualModel) throw new Error('Legacy JavaScript component execution is disabled. Provide a declarative visual model.');
+              return this.updateVisualModel(type, visualModel);
+            },
           });
         })();
 
@@ -14214,230 +14543,11 @@ function inspectQuizPollComponent(el, api) {
             drawLayers();
           }
 
-          /* Self-contained runtime helpers (also serialized into exported bundles!) */
-          function evaluateAction(action, rt, parts = []) {
-            if (!action || action.type === 'none') return false;
-            const current = rt.variables?.[action.conditionVariable], expected = action.conditionValue;
-            switch (action.condition || 'always') {
-              case 'equals': if (String(current) !== String(expected)) return false; break;
-              case 'not-equals': if (String(current) === String(expected)) return false; break;
-              case 'greater': if (!(Number(current) > Number(expected))) return false; break;
-              case 'less': if (!(Number(current) < Number(expected))) return false; break;
-              case 'truthy': if (!current) return false; break;
-              case 'falsy': if (!!current) return false; break;
-            }
-            const target = action.target;
-            const setVariable = (name, value) => {
-              if (!name) return;
-              rt.variables[name] = value;
-              parts.forEach(part => { if (part.type === 'text' && part.bind === name) delete rt.textOverrides[part.id]; });
-            };
-            switch (action.type) {
-              case 'show': if (target) rt.visibility[target] = true; break;
-              case 'hide': if (target) rt.visibility[target] = false; break;
-              case 'toggle': if (target) rt.visibility[target] = rt.visibility[target] === false ? true : false; break;
-              case 'set-text': if (target) rt.textOverrides[target] = String(action.value ?? ''); break;
-              case 'increment': setVariable(action.variable, Number(rt.variables[action.variable] || 0) + Number(action.amount || 1)); break;
-              case 'decrement': setVariable(action.variable, Number(rt.variables[action.variable] || 0) - Number(action.amount || 1)); break;
-              case 'toggle-variable': if (action.variable) setVariable(action.variable, !rt.variables[action.variable]); break;
-              case 'set-variable': {
-                const raw = String(action.value ?? '');
-                const parsed = raw === 'true' ? true : raw === 'false' ? false : (raw.trim() !== '' && Number.isFinite(Number(raw)) ? Number(raw) : raw);
-                setVariable(action.variable, parsed); break;
-              }
-              case 'message': rt.message = String(action.value || ''); break;
-              default: return false;
-            }
-            return true;
-          }
-
-          function createVisualBlockRuntime(element) {
-            const data = element?.data || {};
-            const variables = {};
-            (data.variables || []).forEach(v => { variables[v.name] = v.value; });
-            const visibility = Object.create(null);
-            (data.elements || []).forEach(part => { if (part.hidden) visibility[part.id] = false; });
-            return { visibility, textOverrides: Object.create(null), variables, values: Object.create(null), message: '' };
-          }
-
-          function renderVisualBlock(element, container, ctx) {
-            const ROLE_CSS = {
-              surface: 'var(--bg-cream)',
-              'surface-soft': 'var(--surface-soft)',
-              ink: 'var(--ink-black)',
-              muted: 'var(--ink-muted)',
-              accent: 'var(--accent-orange)',
-              'on-accent': 'var(--on-accent, #FFFFFF)',
-              border: 'var(--surface-border)',
-              transparent: 'transparent',
-            };
-            const roleCss = (role, fb) => (role && ROLE_CSS[role]) ? ROLE_CSS[role] : (fb || 'transparent');
-            const interp = (text, vars) => {
-              const s = String(text ?? '');
-              if (!s.includes('{{')) return s;
-              return s.replace(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g, (m, k) => (
-                vars && Object.prototype.hasOwnProperty.call(vars, k) ? (vars[k] === undefined || vars[k] === null ? '' : String(vars[k])) : m
-              ));
-            };
-            const actionsOf = (p) => Array.isArray(p.actions) && p.actions.length ? p.actions : (p.action ? [p.action] : []);
-
-            const data = element.data || {}, rt = ctx.runtime || {}, parts = Array.isArray(data.elements) ? data.elements : [];
-            rt.visibility = rt.visibility || Object.create(null);
-            rt.textOverrides = rt.textOverrides || Object.create(null);
-            rt.variables = rt.variables || Object.create(null);
-            rt.values = rt.values || Object.create(null);
-            (data.variables || []).forEach(v => { if (!(v.name in rt.variables)) rt.variables[v.name] = v.value; });
-            parts.forEach(p => { if (rt.visibility[p.id] === undefined && p.hidden) rt.visibility[p.id] = false; });
-
-            const root = document.createElement('div');
-            root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;box-sizing:border-box;font-family:inherit;color:var(--ink-black);';
-            const scaleW = Math.max(1, Number(data.width) || 800), scaleH = Math.max(1, Number(data.height) || 450);
-
-            if (data.title || data.subtitle) {
-              const heading = document.createElement('div');
-              heading.style.cssText = 'position:absolute;left:2%;right:2%;top:2%;z-index:1001;pointer-events:none;padding:4px 8px;background:color-mix(in srgb,var(--bg-cream) 92%,transparent);color:var(--ink-black);border-radius:6px;';
-              if (data.title) { const title = document.createElement('div'); title.textContent = interp(data.title, rt.variables); title.style.cssText = 'font-size:15px;font-weight:800;line-height:1.2'; heading.appendChild(title); }
-              if (data.subtitle) { const sub = document.createElement('div'); sub.textContent = interp(data.subtitle, rt.variables); sub.style.cssText = 'font-size:11px;color:var(--ink-muted)'; heading.appendChild(sub); }
-              root.appendChild(heading);
-            }
-
-            const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
-            const rawTextFor = p => has(rt.textOverrides, p.id) ? rt.textOverrides[p.id] : (p.type === 'text' && p.bind && !String(p.text || '').includes('{{') ? (rt.variables[p.bind] ?? p.text ?? '') : (p.text ?? ''));
-            const refreshAll = () => { if (typeof ctx.refresh === 'function') ctx.refresh(); };
-            const runActions = p => {
-              let anyRan = false;
-              actionsOf(p).forEach(act => { if (evaluateAction(act, rt, parts)) anyRan = true; });
-              if (anyRan) refreshAll();
-            };
-
-            parts.forEach(p => {
-              if (rt.visibility[p.id] === false) return;
-              const isCircle = p.type === 'shape' && p.shapeKind === 'circle';
-              const isPill = p.type === 'shape' && p.shapeKind === 'pill';
-              const isDiamond = p.type === 'shape' && p.shapeKind === 'diamond';
-              const node = document.createElement(p.type === 'button' ? 'button' : 'div');
-              if (p.type === 'button') node.type = 'button';
-              node.dataset.visualPart = p.id;
-              Object.assign(node.style, {
-                position: 'absolute',
-                left: (Number(p.x || 0) / scaleW * 100) + '%',
-                top: (Number(p.y || 0) / scaleH * 100) + '%',
-                width: (Number(p.w || 100) / scaleW * 100) + '%',
-                height: (Number(p.h || 40) / scaleH * 100) + '%',
-                boxSizing: 'border-box',
-                overflow: 'hidden',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: p.align === 'left' ? 'flex-start' : p.align === 'right' ? 'flex-end' : 'center',
-                padding: (p.type === 'image' || p.type === 'divider' || p.type === 'progress' || p.type === 'toggle' || p.type === 'slider') ? '0' : '8px 12px',
-                margin: '0',
-                fontFamily: 'inherit',
-                fontSize: `${Math.max(8, Number(p.fontSize) || 16)}px`,
-                fontWeight: p.bold ? '800' : '500',
-                textAlign: p.align || 'center',
-                color: roleCss(p.colorRole, p.color || '#121212'),
-                background: roleCss(p.bgRole, p.bg === 'transparent' ? 'transparent' : (p.bg || '#F3EDE2')),
-                border: `${Math.max(0, Number(p.borderWidth) || 0)}px solid ${roleCss(p.borderRole, p.border || 'transparent')}`,
-                borderRadius: isCircle ? '9999px' : isPill ? '999px' : `${Math.max(0, Number(p.radius) || 0)}px`,
-                clipPath: isDiamond ? 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)' : '',
-                cursor: p.type === 'button' ? 'pointer' : 'default',
-                textDecoration: 'none',
-              });
-              if (p.type === 'image') {
-                const src = String(p.src || '');
-                if (/^https?:\/\//i.test(src) || /^data:image\/(?:png|jpeg|jpg|gif|webp);/i.test(src)) {
-                  const img = document.createElement('img'); img.src = src; img.alt = String(p.alt || ''); img.style.cssText = 'width:100%;height:100%;object-fit:cover';
-                  img.onerror = () => { img.replaceWith(Object.assign(document.createElement('div'), { textContent: p.alt || 'Image unavailable', style: 'font-size:11px;opacity:.65;padding:8px;text-align:center' })); };
-                  node.appendChild(img);
-                }
-              } else if (p.type === 'divider') {
-                // pure rule
-              } else if (p.type === 'input') {
-                const input = document.createElement('input'); input.type = 'text'; input.placeholder = String(p.placeholder || '');
-                input.value = String(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] ?? '' : '') ?? p.value ?? '');
-                input.style.cssText = 'width:100%;height:100%;min-width:0;border:0;outline:none;background:transparent;color:inherit;font:inherit;padding:0 6px';
-                input.addEventListener('input', () => {
-                  rt.values[p.id] = input.value;
-                  if (p.bind) { rt.variables[p.bind] = input.value; refreshAll(); }
-                });
-                node.appendChild(input);
-              } else if (p.type === 'slider') {
-                const mn = Number(p.min ?? 0), mx = Number(p.max ?? 100);
-                const val = Number(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] ?? p.value ?? mn : p.value ?? mn));
-                const wrap = document.createElement('div'); wrap.style.cssText = 'width:100%;display:grid;gap:4px;padding:4px 8px;box-sizing:border-box';
-                const top = document.createElement('div'); top.style.cssText = 'display:flex;justify-content:space-between;align-items:center;font-size:0.9em;gap:6px';
-                const lbl = document.createElement('span'); lbl.textContent = interp(rawTextFor(p), rt.variables) || 'Slider';
-                const num = document.createElement('span'); num.textContent = String(val); num.style.fontVariantNumeric = 'tabular-nums';
-                top.append(lbl, num);
-                const input = document.createElement('input'); input.type = 'range'; input.min = String(mn); input.max = String(mx); input.value = String(val);
-                input.style.cssText = 'width:100%;margin:0;accent-color:' + roleCss(p.colorRole, p.color || '#FF5500');
-                input.addEventListener('input', () => {
-                  const n = Number(input.value); rt.values[p.id] = n; num.textContent = String(n);
-                  if (p.bind) { rt.variables[p.bind] = n; refreshAll(); }
-                });
-                wrap.append(top, input); node.style.color = 'var(--ink-black)'; node.appendChild(wrap);
-              } else if (p.type === 'progress') {
-                const mn = Number(p.min ?? 0), mx = Math.max(mn + 0.0001, Number(p.max ?? 100));
-                const val = Number((p.bind && p.bind in rt.variables) ? rt.variables[p.bind] : (p.value ?? mn));
-                const pct = Math.max(0, Math.min(100, ((val - mn) / (mx - mn)) * 100));
-                const trackBg = roleCss(p.bgRole, p.bg === 'transparent' ? 'transparent' : (p.bg || '#F3EDE2'));
-                const trackBorder = `${Math.max(0, Number(p.borderWidth) || 0)}px solid ${roleCss(p.borderRole, p.border || 'transparent')}`;
-                const trackRadius = `${Math.max(4, Number(p.radius) || 999)}px`;
-                node.style.background = 'transparent';
-                node.style.border = '0';
-                node.style.borderRadius = '0';
-                node.style.overflow = 'visible';
-                const wrap = document.createElement('div');
-                wrap.style.cssText = 'width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;gap:6px;box-sizing:border-box';
-                const txt = document.createElement('div');
-                txt.style.cssText = 'width:100%;display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:inherit;font-weight:inherit;color:var(--ink-black);line-height:1.15';
-                const lSpan = document.createElement('span'); lSpan.textContent = interp(rawTextFor(p), rt.variables) || 'Progress';
-                lSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-                const pSpan = document.createElement('span'); pSpan.textContent = `${Math.round(pct)}%`; pSpan.style.cssText = 'font-variant-numeric:tabular-nums;flex-shrink:0';
-                txt.append(lSpan, pSpan);
-                const track = document.createElement('div');
-                track.style.cssText = `position:relative;width:100%;flex:1;min-height:12px;max-height:20px;background:${trackBg};border:${trackBorder};border-radius:${trackRadius};overflow:hidden;box-sizing:border-box`;
-                const bar = document.createElement('div');
-                bar.style.cssText = `position:absolute;left:0;top:0;bottom:0;width:${pct.toFixed(1)}%;background:${roleCss(p.colorRole, p.color || '#FF5500')};border-radius:${trackRadius};transition:width .18s ease`;
-                track.appendChild(bar); wrap.append(txt, track); node.appendChild(wrap);
-              } else if (p.type === 'toggle') {
-                const on = Boolean(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] : p.value));
-                const acc = roleCss(p.colorRole, p.color || '#FF5500');
-                const btn = document.createElement('button'); btn.type = 'button';
-                btn.style.cssText = 'width:100%;height:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px;border:0;background:transparent;color:var(--ink-black);font:inherit;cursor:pointer';
-                const lbl = document.createElement('span'); lbl.textContent = interp(rawTextFor(p), rt.variables) || 'Toggle';
-                const track = document.createElement('span'); track.style.cssText = `flex-shrink:0;width:36px;height:20px;border-radius:999px;background:${on ? acc : 'color-mix(in srgb,var(--ink-black) 22%,transparent)'};position:relative`;
-                const knob = document.createElement('span'); knob.style.cssText = `position:absolute;top:2px;left:${on ? '18px' : '2px'};width:16px;height:16px;border-radius:999px;background:var(--bg-cream);box-shadow:0 1px 2px rgba(0,0,0,.25)`;
-                track.appendChild(knob); btn.append(lbl, track);
-                btn.addEventListener('click', () => {
-                  const next = !on; rt.values[p.id] = next;
-                  if (p.bind) rt.variables[p.bind] = next;
-                  let any = false; actionsOf(p).forEach(act => { if (evaluateAction(act, rt, parts)) any = true; });
-                  if (any || p.bind || true) refreshAll();
-                });
-                node.appendChild(btn);
-              } else {
-                const span = document.createElement('span');
-                span.style.cssText = 'max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.25';
-                span.textContent = interp(rawTextFor(p), rt.variables);
-                node.appendChild(span);
-              }
-              if (p.type === 'button') node.addEventListener('click', () => runActions(p));
-              root.appendChild(node);
-            });
-            if (rt.message) {
-              const msg = document.createElement('div'); msg.textContent = interp(rt.message, rt.variables);
-              msg.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:12px;max-width:86%;padding:6px 14px;background:var(--ink-black);color:var(--bg-cream);border:1.5px solid var(--surface-border);border-radius:999px;font-size:12px;font-weight:700;z-index:1000;box-shadow:0 4px 14px rgba(0,0,0,.28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
-              root.appendChild(msg);
-            }
-            container.replaceChildren(root);
-          }
-
           function renderPreview() {
             $('#vb-mode-label').textContent = 'Preview mode · Test interactions live';
             const fake = { id: 'vb-preview', type: 'visual-preview', data: { ...model, width: model.width, height: model.height, elements: model.elements, variables: model.variables } };
             canvas.classList.remove('show-grid');
-            renderVisualBlock(fake, canvas, { runtime: previewRuntime, refresh: () => renderPreview() });
+            renderDeclarativeVisualBlock(fake, canvas, { runtime: previewRuntime, refresh: () => renderPreview() });
           }
 
           function draw() { drawCanvasOnly(); renderInspector(); drawLayers(); }
@@ -14562,7 +14672,7 @@ function inspectQuizPollComponent(el, api) {
             if (preview) {
               if (selectionBoxEl) selectionBoxEl.style.display = 'none';
               if (marqueeBoxEl) marqueeBoxEl.style.display = 'none';
-              previewRuntime = createVisualBlockRuntime({ data: { variables: model.variables, elements: model.elements } });
+              previewRuntime = createDeclarativeRuntime({ data: { variables: model.variables, elements: model.elements } });
               renderPreview();
             } else {
               draw();
@@ -14822,7 +14932,7 @@ function inspectQuizPollComponent(el, api) {
               p.w = Math.round(clampLocal(p.w, p.type === 'divider' ? 2 : 16, w - p.x));
               p.h = Math.round(clampLocal(p.h, p.type === 'divider' ? 2 : 16, h - p.y));
               p.fontSize = clampLocal(p.fontSize, 8, 96);
-              if (p.type === 'image' && p.src && !/^https?:\/\//i.test(p.src) && !/^data:image\//i.test(p.src)) p.src = '';
+              if (p.type === 'image' && p.src) p.src = safeImgSrc(p.src);
               if (p.type === 'button' || p.type === 'toggle') { p.actions = normActionList(p); delete p.action; }
             });
             model.elements.forEach(p => {
@@ -14841,59 +14951,26 @@ function inspectQuizPollComponent(el, api) {
             return model;
           }
 
-          function sourceForModel(m) {
-            const payload = { name: m.name, title: m.title, subtitle: m.subtitle, width: m.width, height: m.height, elements: m.elements, variables: m.variables };
-            const safePayload = JSON.stringify(payload).replace(/</g, '\\u003c');
-            const renderSource = renderVisualBlock.toString();
-            const runtimeSource = createVisualBlockRuntime.toString();
-            const actionSource = evaluateAction.toString();
-            const fields = [
-              { section: 'Heading & Description', path: 'title', shortLabel: 'Heading', label: 'Component heading', type: 'text', overrideKey: 'meta:title' },
-              { section: 'Heading & Description', path: 'subtitle', shortLabel: 'Subtitle', label: 'Component description', type: 'text', overrideKey: 'meta:subtitle' },
-            ];
-            m.variables.forEach((variable, index) => fields.push({
-              section: 'Variables',
-              path: `variables.${index}.value`,
-              shortLabel: variable.name,
-              label: `Default · ${variable.name}`,
-              type: typeof variable.value === 'number' ? 'number' : (typeof variable.value === 'boolean' ? 'checkbox' : 'text'),
-              overrideKey: `variable:${variable.name}:value`,
-            }));
-            m.elements.forEach((part, index) => {
-              const prefix = `elements.${index}.`;
-              const rawTitle = part.type === 'input' ? part.placeholder : part.type === 'image' ? part.alt : part.text;
-              const shortTitle = String(rawTitle || '').replace(/\s+/g, ' ').trim().slice(0, 22);
-              const section = `${part.type[0].toUpperCase() + part.type.slice(1)}${shortTitle ? ' · ' + shortTitle : ' #' + (index + 1)}`;
-              if (['text', 'button', 'card', 'badge', 'slider', 'progress', 'toggle', 'shape'].includes(part.type)) {
-                fields.push({ section, path: prefix + 'text', shortLabel: 'Text / Label', label: `${section} · Text`, type: 'textarea', overrideKey: `part:${part.id}:text` });
-              }
-              if (part.type === 'input') {
-                fields.push({ section, path: prefix + 'placeholder', shortLabel: 'Placeholder', label: `${section} · Placeholder`, type: 'text', overrideKey: `part:${part.id}:placeholder` });
-              }
-              if (part.type === 'image') {
-                fields.push({ section, path: prefix + 'src', shortLabel: 'Image URL', label: `${section} · Image URL`, type: 'text', overrideKey: `part:${part.id}:src` });
-                fields.push({ section, path: prefix + 'alt', shortLabel: 'Alt text', label: `${section} · Alt text`, type: 'text', overrideKey: `part:${part.id}:alt` });
-              }
-              if (part.type === 'slider' || part.type === 'progress') {
-                fields.push({ section, path: prefix + 'min', shortLabel: 'Min', label: `${section} · Min`, type: 'number', overrideKey: `part:${part.id}:min` });
-                fields.push({ section, path: prefix + 'max', shortLabel: 'Max', label: `${section} · Max`, type: 'number', overrideKey: `part:${part.id}:max` });
-                fields.push({ section, path: prefix + 'value', shortLabel: 'Default value', label: `${section} · Value`, type: 'number', overrideKey: `part:${part.id}:value` });
-              }
-              fields.push({ section, path: prefix + 'hidden', shortLabel: 'Hidden on this slide', label: `${section} · Hidden`, type: 'checkbox', overrideKey: `part:${part.id}:hidden` });
-            });
-            const safeFields = JSON.stringify(fields).replace(/</g, '\\u003c');
-            const version = Math.max(1, Number(m.version) || 1);
-            return `(() => {\n  const evaluateAction = ${actionSource};\n  const definition = {\n    type: ${JSON.stringify(m.type)},\n    name: ${JSON.stringify(m.name)},\n    description: ${JSON.stringify('Visually designed theme-aware component')},\n    category: 'interactive', visualTemplate: true, version: ${version}, width: ${m.width}, height: ${m.height},\n    defaultData: () => (${safePayload}),\n    fields: ${safeFields},\n    createRuntime: ${runtimeSource},\n    render: ${renderSource},\n    normalizeData(data, context) {\n      if (!Array.isArray(data.elements)) data.elements = [];\n      if (!Array.isArray(data.variables)) data.variables = [];\n      if (!Array.isArray(data.__visualOverrides)) data.__visualOverrides = [];\n      const defaults = context?.defaults || {};\n      if (Array.isArray(defaults.elements)) { const old = new Map(data.elements.map(part => [part.id, part])); data.elements = defaults.elements.map(part => ({ ...part, ...(old.get(part.id) || {}) })); }\n      if (Array.isArray(defaults.variables)) { const old = new Map(data.variables.map(variable => [variable.name, variable])); data.variables = defaults.variables.map(variable => ({ ...variable, ...(old.get(variable.name) || {}) })); }\n      data.width = Number(defaults.width || data.width || ${m.width}); data.height = Number(defaults.height || data.height || ${m.height});\n      return data;\n    },\n    serialize(element) { return { data: JSON.parse(JSON.stringify(element.data || {})) }; }\n  };\n  window.KineticComponents.register(definition);\n})();`;
-          }
-
           function saveComponent() {
             try {
               const m = normalizeModel();
               m.version = editingType ? Math.max(1, Number(model.version) || 1) + 1 : 1;
-              const source = sourceForModel(m);
-              if (source.length > 480000) throw new Error('Component package is too large. Try smaller images.');
-              const payload = { name: m.name, title: m.title, subtitle: m.subtitle, width: m.width, height: m.height, elements: m.elements, variables: m.variables, version: m.version };
-              const type = editingType ? window.KineticComponentManager.updateVisualSource(editingType, source, payload) : window.KineticComponentManager.installVisualSource(source, payload);
+              const payload = {
+                name: m.name,
+                type: editingType || m.type,
+                title: m.title,
+                subtitle: m.subtitle,
+                width: m.width,
+                height: m.height,
+                elements: m.elements,
+                variables: m.variables,
+                version: m.version,
+              };
+              const check = declarativeHelpers.validateDeclarativeVisualModel(payload, { requireType: true, defaultType: payload.type });
+              if (!check.ok) throw new Error(check.error);
+              const type = editingType
+                ? window.KineticComponentManager.updateVisualModel(editingType, check.value)
+                : window.KineticComponentManager.installVisualModel(check.value);
               status(`${editingType ? 'Updated' : 'Saved'} “${m.name}” (${type}).`);
               closeBuilder(); window.KineticComponentManager.refresh();
             } catch (error) { status(error.message || String(error), true); }

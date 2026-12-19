@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,9 @@ const INDEX_CSS_PATH = path.join(ROOT, 'src/index.css');
 
 const SCRIPT_OPEN = '<script id="studio-engine-script">';
 const SYNCED_CSS_TAG_RE = /<style id="kds-synced-studio-css">[\s\S]*?<\/style>\s*/i;
+const VENDOR_SCRIPT_TAG_RE = /<script[^>]*id="vendor-html-to-image"[^>]*>[\s\S]*?<\/script>\s*/gi;
+const CSP_META_RE = /<meta[^>]*http-equiv=["']Content-Security-Policy["'][^>]*>\s*/gi;
+const EXPORT_FRAME_SRC = 'https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com';
 
 const STANDALONE_ENTRY = `
 import {
@@ -27,12 +31,28 @@ import {
   sanitizeSafeHref,
   sanitizeSafeColor,
   sanitizeSafeFontSize,
+  sanitizeSafeCssFilter,
+  sanitizeSafeObjectPos,
   sanitizeRichHtml,
   safeImgSrc,
+  classifyEmbedUrl,
   toEmbedUrl,
   embedSandbox,
   hexToRgba,
 } from './src/studio/sanitize.ts';
+import {
+  DECLARATIVE_SCHEMA_VERSION,
+  DECLARATIVE_LIBRARY_FORMAT,
+  DECLARATIVE_LIBRARY_VERSION,
+  LEGACY_LIBRARY_FORMAT,
+  validateDeclarativeVisualModel,
+  validateDeclarativeRecord,
+  validateComponentLibraryImport,
+  quarantineLegacyRecord,
+  tryRecoverLegacyVisualModel,
+  buildDeclarativeFields,
+  evaluateDeclarativeAction,
+} from './src/studio/declarativeComponents.ts';
 import { edgePointForBox, computeConnectorPts, syncArrowBoxFromPts } from './src/studio/geometry.ts';
 import { normalizeCustomPattern, buildCustomPatternCss } from './src/studio/patterns.ts';
 import {
@@ -52,28 +72,83 @@ import {
   clonePartsWithRemap,
   convertSlideElementsToVisualModel,
 } from './src/studio/visualBuilder.ts';
+import htmlToImage from './src/studio/vendor/htmlToImage.js';
 import { createLifecycle } from './src/studio/lifecycle.ts';
 import { mountStudioRuntime } from './src/studio/runtime.js';
 
 const PRISTINE = document.documentElement.cloneNode(true);
+const EXPORT_FRAME_SRC = '${EXPORT_FRAME_SRC}';
+
+function bytesToBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+async function sha256Base64(content) {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) throw new Error('Web Crypto SHA-256 is required to export a hash-locked standalone presentation.');
+  const digest = await subtle.digest('SHA-256', new TextEncoder().encode(content));
+  return bytesToBase64(new Uint8Array(digest));
+}
+
+function isExecutableScript(el) {
+  if (el.tagName.toLowerCase() !== 'script') return false;
+  if (el.hasAttribute('src')) return false;
+  const type = (el.getAttribute('type') || '').trim().toLowerCase();
+  if (!type) return true;
+  return /^(?:text|application)\\/(?:x-)?javascript$/i.test(type) || type === 'module';
+}
+
+async function applyHashLockedCsp(root) {
+  root.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').forEach(n => n.remove());
+  const scripts = Array.from(root.querySelectorAll('script')).filter(isExecutableScript);
+  const hashes = [];
+  for (const script of scripts) {
+    const h = await sha256Base64(script.textContent || '');
+    if (!hashes.includes(h)) hashes.push(h);
+  }
+  const scriptSrc = hashes.length ? hashes.map(h => "'sha256-" + h + "'").join(' ') : "'none'";
+  const csp = document.createElement('meta');
+  csp.setAttribute('http-equiv', 'Content-Security-Policy');
+  csp.setAttribute(
+    'content',
+    "default-src 'none'; script-src " + scriptSrc + "; style-src 'unsafe-inline'; font-src data:; img-src data: blob: https: http:; media-src data: blob: https: http:; frame-src " + EXPORT_FRAME_SRC + "; base-uri 'none'; form-action 'none'; object-src 'none';",
+  );
+  const head = root.querySelector('head');
+  if (head) {
+    const charset = head.querySelector('meta[charset]');
+    if (charset) charset.after(csp);
+    else head.prepend(csp);
+  }
+}
+
+function sanitizeExportDeclarative(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of raw.slice(0, 100)) {
+    const res = validateDeclarativeRecord(item);
+    if (res.ok && !seen.has(res.value.type)) {
+      seen.add(res.value.type);
+      out.push(res.value);
+    }
+  }
+  return out;
+}
 
 async function buildStandaloneHtml(opts) {
   const root = PRISTINE.cloneNode(true);
-  root.querySelectorAll('#kinetic-seed-deck, #kinetic-embedded-deck').forEach(n => n.remove());
+  root.querySelectorAll('#kinetic-seed-deck, #kinetic-embedded-deck, #vendor-html-to-image, script[data-custom-component-bundle], script[data-kinetic-component-bundle]').forEach(n => n.remove());
   const slug =
     (opts.deckTitle || 'kinetic-deck')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'kinetic-deck';
 
-  const appendCustomBundles = (body) => {
-    if (!body) return;
-    (opts.customComponentSources || []).forEach((source, i) => {
-      const s = document.createElement('script');
-      s.setAttribute('data-custom-component-bundle', String(i));
-      s.textContent = source;
-      body.appendChild(s);
-    });
+  const safePayload = {
+    ...opts.payload,
+    declarativeComponents: sanitizeExportDeclarative(opts.payload?.declarativeComponents),
   };
 
   const docBody = root.querySelector('body');
@@ -83,11 +158,11 @@ async function buildStandaloneHtml(opts) {
     seed.id = 'kinetic-seed-deck';
     seed.type = 'application/json';
     seed.dataset.key = 'export-' + Date.now();
-    seed.textContent = JSON.stringify(opts.payload).replace(/</g, '\\\\u003c');
+    seed.textContent = JSON.stringify(safePayload).replace(/</g, '\\\\u003c');
     const engine = root.querySelector('#studio-engine-script');
     if (engine && engine.parentNode) engine.parentNode.insertBefore(seed, engine);
     else if (docBody) docBody.appendChild(seed);
-    appendCustomBundles(docBody);
+    await applyHashLockedCsp(root);
     return {
       filename: slug + '-editable.html',
       html: '<!DOCTYPE html>\\n' + root.outerHTML,
@@ -97,20 +172,6 @@ async function buildStandaloneHtml(opts) {
   root.removeAttribute('style');
   const titleEl = root.querySelector('head title');
   if (titleEl) titleEl.textContent = (opts.deckTitle || 'Interactive Presentation') + ' — Kinetic Player';
-  root.querySelectorAll('#vendor-html-to-image').forEach(n => n.remove());
-
-  const head = root.querySelector('head');
-  if (head && !head.querySelector('meta[http-equiv="Content-Security-Policy"]')) {
-    const csp = document.createElement('meta');
-    csp.setAttribute('http-equiv', 'Content-Security-Policy');
-    csp.setAttribute(
-      'content',
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data: blob: https: http:; media-src data: blob: https: http:; frame-src https: http:; base-uri 'none'; form-action 'none'; object-src 'none';",
-    );
-    const charset = head.querySelector('meta[charset]');
-    if (charset) charset.after(csp);
-    else head.prepend(csp);
-  }
 
   if (docBody) {
     docBody.className = 'present-mode player-only flex flex-col';
@@ -156,8 +217,8 @@ async function buildStandaloneHtml(opts) {
   }
 
   const finalPayload = {
-    ...opts.payload,
-    currentSlideId: (opts.payload.slides && opts.payload.slides[0]?.id) || opts.payload.currentSlideId,
+    ...safePayload,
+    currentSlideId: (safePayload.slides && safePayload.slides[0]?.id) || safePayload.currentSlideId,
   };
   if (opts.mode === 'present' && Array.isArray(finalPayload.slides)) {
     finalPayload.slides = finalPayload.slides.map(sl => ({ ...sl, script: '' }));
@@ -173,7 +234,7 @@ async function buildStandaloneHtml(opts) {
   if (engine && engine.parentNode) engine.parentNode.insertBefore(embedded, engine);
   else if (docBody) docBody.appendChild(embedded);
 
-  appendCustomBundles(docBody);
+  await applyHashLockedCsp(root);
 
   return {
     filename: slug + '-' + (opts.mode === 'present' ? 'present' : 'playable') + '.html',
@@ -193,8 +254,11 @@ if (!window.__kdsStudioMounted) {
     sanitizeSafeHref,
     sanitizeSafeColor,
     sanitizeSafeFontSize,
+    sanitizeSafeCssFilter,
+    sanitizeSafeObjectPos,
     sanitizeRichHtml,
     safeImgSrc,
+    classifyEmbedUrl,
     toEmbedUrl,
     embedSandbox,
     hexToRgba,
@@ -208,6 +272,20 @@ if (!window.__kdsStudioMounted) {
     mulberry32,
     highlightCodeLine,
     buildStandaloneHtml,
+    htmlToImage,
+    declarativeHelpers: {
+      DECLARATIVE_SCHEMA_VERSION,
+      DECLARATIVE_LIBRARY_FORMAT,
+      DECLARATIVE_LIBRARY_VERSION,
+      LEGACY_LIBRARY_FORMAT,
+      validateDeclarativeVisualModel,
+      validateDeclarativeRecord,
+      validateComponentLibraryImport,
+      quarantineLegacyRecord,
+      tryRecoverLegacyVisualModel,
+      buildDeclarativeFields,
+      evaluateDeclarativeAction,
+    },
     visualBuilderHelpers: {
       THEME_ROLE_CSS,
       STARTER_TEMPLATES,
@@ -232,6 +310,21 @@ if (!window.__kdsStudioMounted) {
 }
 `;
 
+function buildTemplateCsp(scriptHashBase64) {
+  return [
+    "default-src 'none'",
+    `script-src 'sha256-${scriptHashBase64}'`,
+    "style-src 'unsafe-inline'",
+    'font-src data:',
+    'img-src data: blob: https: http:',
+    'media-src data: blob: https: http:',
+    `frame-src ${EXPORT_FRAME_SRC}`,
+    "base-uri 'none'",
+    "form-action 'none'",
+    "object-src 'none'",
+  ].join('; ') + ';';
+}
+
 async function syncExportTemplate() {
   if (!fs.existsSync(TEMPLATE_PATH)) {
     throw new Error(`Export template not found at ${TEMPLATE_PATH}`);
@@ -242,7 +335,10 @@ async function syncExportTemplate() {
     throw new Error(`Could not find ${SCRIPT_OPEN} marker in export template`);
   }
 
-  let headAndBody = templateHtml.slice(0, scriptIdx);
+  let headAndBody = templateHtml.slice(0, scriptIdx)
+    .replace(VENDOR_SCRIPT_TAG_RE, '')
+    .replace(CSP_META_RE, '');
+
   // Refresh the synced studio CSS delta from src/index.css without stripping offline embedded fonts.
   if (fs.existsSync(INDEX_CSS_PATH)) {
     const rawCss = fs.readFileSync(INDEX_CSS_PATH, 'utf8');
@@ -287,7 +383,23 @@ async function syncExportTemplate() {
   }
 
   const bundledJs = result.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
-  const nextHtml = `${headAndBody}${SCRIPT_OPEN}\n${bundledJs}\n  </script>\n</body>\n</html>\n`;
+  const finalScriptBody = `\n${bundledJs}\n  `;
+  const scriptHash = crypto.createHash('sha256').update(finalScriptBody, 'utf8').digest('base64');
+  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${buildTemplateCsp(scriptHash)}">\n`;
+
+  const charsetMatch = headAndBody.match(/<meta\s+charset=["'][^"']+["']\s*\/?>\s*/i);
+  if (charsetMatch) {
+    const insertAt = charsetMatch.index + charsetMatch[0].length;
+    headAndBody = headAndBody.slice(0, insertAt) + cspMeta + headAndBody.slice(insertAt);
+  } else {
+    const headOpen = headAndBody.match(/<head[^>]*>\s*/i);
+    if (headOpen) {
+      const insertAt = headOpen.index + headOpen[0].length;
+      headAndBody = headAndBody.slice(0, insertAt) + cspMeta + headAndBody.slice(insertAt);
+    }
+  }
+
+  const nextHtml = `${headAndBody}${SCRIPT_OPEN}${finalScriptBody}</script>\n</body>\n</html>\n`;
 
   fs.writeFileSync(TEMPLATE_PATH, nextHtml, 'utf8');
 
@@ -300,14 +412,32 @@ async function syncExportTemplate() {
     'vb-zoom-fit',
     'hasNegativeWeights',
     'allow-presentation',
+    'validateDeclarativeVisualModel',
+    'kinetic-declarative-component-library',
+    `script-src 'sha256-${scriptHash}'`,
+  ];
+  const forbiddenChecks = [
+    ['executeVisualBundle', /function\s+executeVisualBundle\b/],
+    ['new Function(', /\bnew\s+Function\s*\(/],
+    ['data-custom-component-bundle injection', /setAttribute\(\s*['"]data-custom-component-bundle/],
+    ['custom bundle script tag', /<script[^>]*\bdata-custom-component-bundle\b/i],
+    ['vendor-html-to-image script tag', /<script[^>]*\bid=["']vendor-html-to-image["']/i],
+    ["script-src 'unsafe-inline'", /script-src[^;]*'unsafe-inline'/i],
+    ["script-src 'unsafe-eval'", /script-src[^;]*'unsafe-eval'/i],
+    ['sourceForModel(', /function\s+sourceForModel\s*\(/],
+    ['__unused_', /function\s+__unused_/],
   ];
   const missing = requiredTokens.filter(tok => !nextHtml.includes(tok));
   if (missing.length) {
     throw new Error(`Export template parity check failed; missing tokens: ${missing.join(', ')}`);
   }
+  const presentForbidden = forbiddenChecks.filter(([, re]) => re.test(nextHtml)).map(([label]) => label);
+  if (presentForbidden.length) {
+    throw new Error(`Export template security check failed; forbidden patterns present: ${presentForbidden.join(', ')}`);
+  }
 
   console.log(
-    `Synced ${path.relative(ROOT, TEMPLATE_PATH)} (${(nextHtml.length / 1024).toFixed(1)} KB, ${requiredTokens.length}/${requiredTokens.length} parity checks passed).`,
+    `Synced ${path.relative(ROOT, TEMPLATE_PATH)} (${(nextHtml.length / 1024).toFixed(1)} KB, sha256:${scriptHash.slice(0, 12)}..., ${requiredTokens.length}/${requiredTokens.length} parity & ${forbiddenChecks.length}/${forbiddenChecks.length} security checks passed).`,
   );
 }
 

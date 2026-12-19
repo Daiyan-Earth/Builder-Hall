@@ -3,6 +3,8 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -22,14 +24,46 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run sync:export
+      - run: npm test
       - run: npm run build
+      - name: Verify production CSP & zero unsafe script directives
+        run: |
+          node -e "
+            const fs = require('fs');
+            const idx = fs.readFileSync('dist/index.html', 'utf8');
+            if (!idx.includes(\"script-src 'self'\")) throw new Error('Missing strict script-src in dist/index.html');
+            if (idx.includes(\"script-src 'unsafe-inline'\") || idx.includes(\"script-src 'unsafe-eval'\")) throw new Error('Unsafe script-src in dist/index.html');
+            const tpl = fs.readFileSync('dist/assets/aistudio/presentation-v59_9d3051d9.html', 'utf8');
+            if (!tpl.includes(\"script-src 'sha256-\")) throw new Error('Missing hash-locked script-src in standalone template');
+            if (tpl.includes(\"script-src 'unsafe-inline'\") || tpl.includes(\"script-src 'unsafe-eval'\")) throw new Error('Unsafe script-src in standalone template');
+          "
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
 
-  deploy:
+  security-e2e:
     needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install Playwright Chromium
+        run: npx --yes playwright install --with-deps chromium
+      - name: Run browser security checks
+        run: npx --yes -p @playwright/test playwright test
+
+  deploy:
+    needs: [build, security-e2e]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

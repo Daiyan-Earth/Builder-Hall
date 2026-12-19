@@ -17,15 +17,32 @@ import {
   sanitizeSafeHref,
   sanitizeSafeColor,
   sanitizeSafeFontSize,
+  sanitizeSafeCssFilter,
+  sanitizeSafeObjectPos,
   sanitizeRichHtml,
   safeImgSrc,
+  classifyEmbedUrl,
   toEmbedUrl,
   embedSandbox,
   hexToRgba,
 } from './sanitize.ts';
+import {
+  DECLARATIVE_SCHEMA_VERSION,
+  DECLARATIVE_LIBRARY_FORMAT,
+  DECLARATIVE_LIBRARY_VERSION,
+  LEGACY_LIBRARY_FORMAT,
+  validateDeclarativeVisualModel,
+  validateDeclarativeRecord,
+  validateComponentLibraryImport,
+  quarantineLegacyRecord,
+  tryRecoverLegacyVisualModel,
+  buildDeclarativeFields,
+  evaluateDeclarativeAction,
+} from './declarativeComponents.ts';
 import { edgePointForBox, computeConnectorPts, syncArrowBoxFromPts } from './geometry.ts';
 import { normalizeCustomPattern, buildCustomPatternCss } from './patterns.ts';
 import { buildStandaloneHtml } from './exportStandalone.ts';
+import htmlToImage from './vendor/htmlToImage.js';
 import {
   THEME_ROLE_CSS,
   STARTER_TEMPLATES,
@@ -80,8 +97,11 @@ export function mountStudio(root: HTMLElement): () => void {
     sanitizeSafeHref,
     sanitizeSafeColor,
     sanitizeSafeFontSize,
+    sanitizeSafeCssFilter,
+    sanitizeSafeObjectPos,
     sanitizeRichHtml,
     safeImgSrc,
+    classifyEmbedUrl,
     toEmbedUrl,
     embedSandbox,
     hexToRgba,
@@ -95,6 +115,20 @@ export function mountStudio(root: HTMLElement): () => void {
     mulberry32,
     highlightCodeLine,
     buildStandaloneHtml,
+    htmlToImage,
+    declarativeHelpers: {
+      DECLARATIVE_SCHEMA_VERSION,
+      DECLARATIVE_LIBRARY_FORMAT,
+      DECLARATIVE_LIBRARY_VERSION,
+      LEGACY_LIBRARY_FORMAT,
+      validateDeclarativeVisualModel,
+      validateDeclarativeRecord,
+      validateComponentLibraryImport,
+      quarantineLegacyRecord,
+      tryRecoverLegacyVisualModel,
+      buildDeclarativeFields,
+      evaluateDeclarativeAction,
+    },
     visualBuilderHelpers: {
       THEME_ROLE_CSS,
       STARTER_TEMPLATES,
