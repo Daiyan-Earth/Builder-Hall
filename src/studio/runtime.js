@@ -3796,17 +3796,19 @@ function renderQuizPollComponent(el, container, context = {}) {
         if (themeStudioHelpers?.buildMotionLayerData && t.motion && t.motion.enabled && t.motion.preset !== 'none') {
           const md = themeStudioHelpers.buildMotionLayerData(t.motion, cfg);
           if (md.active) {
-            motionEl.dataset.motionPreset = md.preset;
+            motionEl.dataset.motionPreviewPreset = md.preset;
             motionEl.dataset.staticPreview = allowMotion ? '0' : '1';
             motionEl.dataset.motionPaused = motionPaused ? '1' : '0';
             Object.entries(md.vars).forEach(([k, v]) => motionEl.style.setProperty(k, v));
             motionEl.innerHTML = md.html;
           } else {
-            delete motionEl.dataset.motionPreset;
+            delete motionEl.dataset.motionPreviewPreset;
+            delete motionEl.dataset.staticPreview;
+            delete motionEl.dataset.motionPaused;
             motionEl.innerHTML = '';
           }
         } else {
-          delete motionEl.dataset.motionPreset;
+          delete motionEl.dataset.motionPreviewPreset;
           delete motionEl.dataset.staticPreview;
           delete motionEl.dataset.motionPaused;
           motionEl.innerHTML = '';
@@ -3961,15 +3963,14 @@ function renderQuizPollComponent(el, container, context = {}) {
         const root = document.documentElement;
         // Workspace isolation: Theme Studio custom presentation themes style the presentation
         // stage (#artboard, thumbnails, previews, print, present mode) without hijacking editor chrome.
-        const workspaceCfg = (t.themeStudio && !isPlayerOnly)
-          ? themeHelpers.resolveThemeConfig(themeHelpers.LIME_GROVE_THEME)
-          : cfg;
-        const rootVars = themeHelpers.themeToCssVars(workspaceCfg);
-        Object.entries(rootVars).forEach(([k, val]) => {
-          root.style.setProperty(k, val);
-        });
-        root.dataset.themeDark = rootVars['--theme-is-dark'] || '0';
-        root.dataset.themeId = workspaceCfg.id || '';
+        if (!t.themeStudio || isPlayerOnly) {
+          const rootVars = themeHelpers.themeToCssVars(cfg);
+          Object.entries(rootVars).forEach(([k, val]) => {
+            root.style.setProperty(k, val);
+          });
+          root.dataset.themeDark = rootVars['--theme-is-dark'] || '0';
+          root.dataset.themeId = cfg.id || '';
+        }
 
         const curSlideBg = (() => {
           try { return getCurrentSlide()?.bg || ''; } catch (_) { return ''; }
