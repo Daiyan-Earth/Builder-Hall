@@ -1,0 +1,6 @@
+{
+  "name": "Kinetic Deck Studio",
+  "description": "Interactive presentation builder with live quizzes, sliders, hotspots, flashcards, flowcharts, charts, graphs, themes, and presenter tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,107 @@
+/**
+ * TypeScript bridge that mounts Kinetic Deck Studio's DOM markup and runtime engine
+ * using our pure, unit-tested studio utility modules as the single source of truth.
+ */
+import { STUDIO_MARKUP } from './markup.ts';
+import {
+  evalSafeFormula,
+  compileGraphExpr,
+  netParseEdges,
+  netShortestPath,
+  graphNiceStep,
+  graphFmt,
+  mulberry32,
+  highlightCodeLine,
+} from './math.ts';
+import {
+  sanitizeSafeHref,
+  sanitizeSafeColor,
+  sanitizeSafeFontSize,
+  sanitizeRichHtml,
+  safeImgSrc,
+  toEmbedUrl,
+  embedSandbox,
+  hexToRgba,
+} from './sanitize.ts';
+import { edgePointForBox, computeConnectorPts, syncArrowBoxFromPts } from './geometry.ts';
+import { normalizeCustomPattern, buildCustomPatternCss } from './patterns.ts';
+import { buildStandaloneHtml } from './exportStandalone.ts';
+import {
+  THEME_ROLE_CSS,
+  STARTER_TEMPLATES,
+  slugifyComponentType,
+  interpolateTemplate,
+  normalizeActionItem,
+  normalizeActions,
+  resolveThemeRoleCss,
+  resolveThemeRoleHex,
+  computeSnapGuides,
+  convertSlideElementsToVisualModel,
+} from './visualBuilder.ts';
+import { mountStudioRuntime } from './runtime.js';
+
+declare global {
+  interface Window {
+    __kdsStudioMounted?: boolean;
+  }
+}
+
+export function mountStudio(root: HTMLElement): () => void {
+  if (window.__kdsStudioMounted || root.dataset.kdsMounted === 'true') {
+    return () => {};
+  }
+  window.__kdsStudioMounted = true;
+  root.dataset.kdsMounted = 'true';
+
+  const doc = new DOMParser().parseFromString(`<!DOCTYPE html><body>${STUDIO_MARKUP}</body>`, 'text/html');
+  const nodes = Array.from(doc.body.childNodes).map(node => document.importNode(node, true));
+  root.replaceChildren(...nodes);
+
+  // Ensure #print-root is a direct child of document.body so @media print rules keep it visible.
+  const printRoot = root.querySelector('#print-root');
+  if (printRoot) {
+    document.querySelectorAll('body > #print-root').forEach(el => el.remove());
+    document.body.appendChild(printRoot);
+  }
+
+  const disposeRuntime: () => void = mountStudioRuntime({
+    evalSafeFormula,
+    compileGraphExpr,
+    netParseEdges,
+    netShortestPath,
+    sanitizeSafeHref,
+    sanitizeSafeColor,
+    sanitizeSafeFontSize,
+    sanitizeRichHtml,
+    safeImgSrc,
+    toEmbedUrl,
+    embedSandbox,
+    hexToRgba,
+    edgePointForBox,
+    computeConnectorPts,
+    syncArrowBoxFromPts,
+    normalizeCustomPattern,
+    buildCustomPatternCss,
+    graphNiceStep,
+    graphFmt,
+    mulberry32,
+    highlightCodeLine,
+    buildStandaloneHtml,
+    visualBuilderHelpers: {
+      THEME_ROLE_CSS,
+      STARTER_TEMPLATES,
+      slugifyComponentType,
+      interpolateTemplate,
+      normalizeActionItem,
+      normalizeActions,
+      resolveThemeRoleCss,
+      resolveThemeRoleHex,
+      computeSnapGuides,
+      convertSlideElementsToVisualModel,
+    },
+  });
+
+  return () => {
+    disposeRuntime();
+  };
+}
