@@ -71,11 +71,16 @@ export function sanitizeSafeObjectPos(raw: unknown): string {
 
 export function hexToRgba(hex: string, alphaPct: number): string {
   const h = String(hex || '#121212').trim();
-  const clean = /^#[0-9a-fA-F]{6}$/.test(h) ? h.slice(1) : '121212';
+  const clean = /^#[0-9a-fA-F]{6}$/.test(h)
+    ? h.slice(1)
+    : /^#[0-9a-fA-F]{3}$/.test(h)
+      ? `${h[1]}${h[1]}${h[2]}${h[2]}${h[3]}${h[3]}`
+      : '121212';
   const r = parseInt(clean.slice(0, 2), 16);
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
-  return `rgba(${r},${g},${b},${(clamp(Number(alphaPct), 1, 100) / 100).toFixed(2)})`;
+  const pct = Number.isFinite(Number(alphaPct)) ? clamp(Number(alphaPct), 0, 100) : 100;
+  return `rgba(${r},${g},${b},${(pct / 100).toFixed(2)})`;
 }
 
 export function safeImgSrc(raw: unknown): string {

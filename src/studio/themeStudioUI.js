@@ -579,7 +579,7 @@ export function mountThemeStudioUI(ctx) {
         <p class="ts-pv-subtitle">Create expressive visual identities with balanced colors, layered SVG decorations, offline typography, and calm ambient motion.</p>
         <div class="ts-pv-row-actions">
           <button type="button" class="${btnCls}">Get Started</button>
-          <span class="ts-pv-mono ts-pv-meta">${esc(t.tokens.surface)} · ${esc(t.tokens.ink)} · ${esc(t.tokens.accent)}</span>
+          <span class="ts-pv-mono ts-pv-meta">${esc(String(t.tokens.surface || '').toUpperCase())} · ${esc(String(t.tokens.ink || '').toUpperCase())} · ${esc(String(t.tokens.accent || '').toUpperCase())}</span>
         </div>
       </div>`;
   }
@@ -631,7 +631,7 @@ export function mountThemeStudioUI(ctx) {
             <span class="ts-mono">${esc(t.tokens.accent)}</span>
           </div>
         </div>
-        <div class="ts-seg ts-seg-wrap" style="margin-top:6px">
+        <div class="ts-seg ts-seg-wrap ts-seg-2col" style="margin-top:6px">
           ${[
             ['auto', 'Auto'],
             ['complementary', 'Complementary'],
@@ -1758,11 +1758,13 @@ export function mountThemeStudioUI(ctx) {
     if (!state.open) return;
     if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       close();
       return;
     }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.target.matches?.('input,textarea,select')) {
       e.preventDefault();
+      e.stopPropagation();
       if (e.shiftKey) btnRedo?.click();
       else btnUndo?.click();
     }

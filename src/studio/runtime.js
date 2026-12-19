@@ -21,6 +21,14 @@ export function mountStudioRuntime(deps) {
     return id;
   };
   let __disposed = false;
+  const isStudioModalOpen = () => !!(
+    document.getElementById('kds-visual-builder-modal')?.classList.contains('open') ||
+    document.getElementById('kds-theme-studio-modal')?.classList.contains('open') ||
+    document.getElementById('deck-library-modal')?.classList.contains('open')
+  );
+  let filmstripThumbsDirty = true;
+  let layersDirty = true;
+  const invalidateFilmstripThumbs = () => { filmstripThumbsDirty = true; };
   const loadHtmlToImage = () => {
     if (deps.htmlToImage && typeof deps.htmlToImage.toPng === 'function') return Promise.resolve(deps.htmlToImage);
     return Promise.reject(new Error('PNG export library is unavailable in this build'));
@@ -2590,12 +2598,12 @@ function renderQuizPollComponent(el, container, context = {}) {
               elements: [
                 {
                   id: uid('el'), type: 'text', x: 64, y: 46, w: 500, h: 34, rot: 0, z: 1, locked: false,
-                  style: { bg: '', color: '#FF5500', border: '', borderWidth: 0, radius: 0, opacity: 1, shadow: false, fontFamily: 'JetBrains Mono', fontSize: 15, fontWeight: 700, italic: false, underline: false, textAlign: 'left', lineHeight: 1.2, padding: 2 },
+                  style: { bg: '', color: '#B84105', border: '', borderWidth: 0, radius: 0, opacity: 1, shadow: false, fontFamily: 'JetBrains Mono', fontSize: 15, fontWeight: 700, italic: false, underline: false, textAlign: 'left', lineHeight: 1.2, padding: 2 },
                   data: { text: '01 // UNIVERSAL INTERACTIVE PRESENTATION STUDIO' }
                 },
                 {
                   id: uid('el'), type: 'pill', x: 960, y: 40, w: 256, h: 38, rot: 0, z: 2, locked: false,
-                  style: { bg: '#121212', color: '#FF5500', border: '#121212', borderWidth: 1.5, radius: 999, opacity: 1, shadow: true, fontFamily: 'JetBrains Mono', fontSize: 13, fontWeight: 700, italic: false, underline: false, textAlign: 'center', lineHeight: 1.2, padding: 6 },
+                  style: { bg: '#121212', color: '#FF5500', border: '#121212', borderWidth: 1.5, radius: 999, opacity: 1, shadow: true, fontFamily: 'JetBrains Mono', fontSize: 14, fontWeight: 700, italic: false, underline: false, textAlign: 'center', lineHeight: 1.2, padding: 6 },
                   data: { text: 'FOR ANY TOPIC OR CLASS' }
                 },
                 {
@@ -2609,7 +2617,7 @@ function renderQuizPollComponent(el, container, context = {}) {
                   data: { text: 'Dynamic Slides.\nBuilt Without Code.' }
                 },
                 {
-                  id: uid('el'), type: 'text', x: 64, y: 472, w: 790, h: 80, rot: 0, z: 5, locked: false,
+                  id: uid('el'), type: 'text', x: 64, y: 472, w: 790, h: 108, rot: 0, z: 5, locked: false,
                   style: { bg: '', color: '#5A554D', border: '', borderWidth: 0, radius: 0, opacity: 1, shadow: false, fontFamily: 'JetBrains Mono', fontSize: 19, fontWeight: 500, italic: false, underline: false, textAlign: 'left', lineHeight: 1.5, padding: 4 },
                   data: { text: 'Build live quizzes, interactive sliders, clickable diagrams, flashcards, drag-and-match games, timelines, and media — then hit Present.' }
                 },
@@ -2625,7 +2633,7 @@ function renderQuizPollComponent(el, container, context = {}) {
                 },
                 {
                   id: uid('el'), type: 'text', x: 840, y: 636, w: 376, h: 42, rot: 0, z: 8, locked: false,
-                  style: { bg: '', color: '#FF5500', border: '', borderWidth: 0, radius: 0, opacity: 1, shadow: false, fontFamily: 'JetBrains Mono', fontSize: 14, fontWeight: 700, italic: false, underline: false, textAlign: 'right', lineHeight: 1.4, padding: 2 },
+                  style: { bg: '', color: '#B84105', border: '', borderWidth: 0, radius: 0, opacity: 1, shadow: false, fontFamily: 'JetBrains Mono', fontSize: 14, fontWeight: 700, italic: false, underline: false, textAlign: 'right', lineHeight: 1.4, padding: 2 },
                   data: { text: 'PRESS [F] TO PRESENT • [E] TO PREVIEW' }
                 }
               ]
@@ -2636,7 +2644,7 @@ function renderQuizPollComponent(el, container, context = {}) {
               bg: '',
               script: 'This Interactive Index block automatically stays synced with every slide in your deck.',
               elements: [
-                dT(uid('el'), 64, 40, 400, 28, '02 // LIVE DECK MAP', 14, '#FF5500'),
+                dT(uid('el'), 64, 40, 400, 28, '02 // LIVE DECK MAP', 14, '#B84105'),
                 dT(uid('el'), 64, 68, 620, 56, 'Interactive Roadmap', 42, '#121212'),
                 {
                   id: uid('el'), type: 'index-grid', x: 64, y: 152, w: 1152, h: 500, rot: 0, z: 3, locked: false,
@@ -2651,7 +2659,7 @@ function renderQuizPollComponent(el, container, context = {}) {
               bg: '',
               script: 'On the left is a Quiz & Poll block bound to {{score}}. On the right is a Slider Calculator bound to {{minutes}} — move the slider in Preview/Present mode and watch the live text below react immediately!',
               elements: [
-                dT(uid('el'), 56, 34, 520, 26, '03 // LIVE AUDIENCE QUIZ + VARIABLE SLIDER', 13, '#FF5500'),
+                dT(uid('el'), 56, 34, 520, 26, '03 // LIVE AUDIENCE QUIZ + VARIABLE SLIDER', 14, '#B84105'),
                 dT(uid('el'), 56, 60, 820, 50, 'Quizzes, Polls & What-If Sliders', 38, '#121212'),
                 {
                   id: uid('el'), type: 'quiz-poll', x: 56, y: 134, w: 580, h: 460, rot: 0, z: 3, locked: false,
@@ -2668,7 +2676,7 @@ function renderQuizPollComponent(el, container, context = {}) {
                   style: { bg: '#121212', color: '#FBF7F0', border: '#121212', borderWidth: 1.5, radius: 12, opacity: 1, shadow: true, fontFamily: 'JetBrains Mono', fontSize: 16, fontWeight: 700, textAlign: 'center', padding: 14 },
                   data: { text: 'Live Sync -> Score: {{score}} pts  |  Study: {{minutes}} min/day' }
                 },
-                dT(uid('el'), 56, 616, 1168, 36, 'Bonus: Great commitment! Over 60 min/day unlocks rapid mastery.', 18, '#FF5500', { showIf: { name: 'minutes', op: '>=', value: '60' } })
+                dT(uid('el'), 56, 616, 1168, 36, 'Bonus: Great commitment! Over 60 min/day unlocks rapid mastery.', 18, '#B84105', { showIf: { name: 'minutes', op: '>=', value: '60' } })
               ]
             },
             {
@@ -2677,7 +2685,7 @@ function renderQuizPollComponent(el, container, context = {}) {
               bg: '',
               script: 'Click the numbered pins on the diagram to inspect each component, and click the 3D Flashcard on the right to flip between prompt and explanation.',
               elements: [
-                dT(uid('el'), 56, 34, 520, 26, '04 // VISUAL EXPLORATION & ACTIVE RECALL', 13, '#FF5500'),
+                dT(uid('el'), 56, 34, 520, 26, '04 // VISUAL EXPLORATION & ACTIVE RECALL', 14, '#B84105'),
                 dT(uid('el'), 56, 60, 820, 50, 'Clickable Hotspots & 3D Flashcards', 38, '#121212'),
                 {
                   id: uid('el'), type: 'hotspot-reveal', x: 56, y: 134, w: 670, h: 520, rot: 0, z: 3, locked: false,
@@ -2697,7 +2705,7 @@ function renderQuizPollComponent(el, container, context = {}) {
               bg: '',
               script: 'On top, drag concepts onto their matching cards (or tap left then right). Below, click steps or Auto-Play the Timeline Stepper.',
               elements: [
-                dT(uid('el'), 56, 30, 520, 24, '05 // HANDS-ON ACTIVITIES & SEQUENCES', 13, '#FF5500'),
+                dT(uid('el'), 56, 28, 520, 26, '05 // HANDS-ON ACTIVITIES & SEQUENCES', 14, '#B84105'),
                 dT(uid('el'), 56, 54, 820, 44, 'Drag & Match + Timeline Stepper', 34, '#121212'),
                 {
                   id: uid('el'), type: 'drag-match', x: 56, y: 112, w: 1168, h: 288, rot: 0, z: 3, locked: false,
@@ -2717,7 +2725,7 @@ function renderQuizPollComponent(el, container, context = {}) {
               bg: '',
               script: 'Compare static vs. interactive slides with the drag curtain, switch views with Tabs, or drop in your own images and YouTube videos with the Media block.',
               elements: [
-                dT(uid('el'), 56, 30, 520, 24, '06 // COMPARE, TABS & MEDIA EMBEDS', 13, '#FF5500'),
+                dT(uid('el'), 56, 28, 520, 26, '06 // COMPARE, TABS & MEDIA EMBEDS', 14, '#B84105'),
                 dT(uid('el'), 56, 54, 820, 44, 'Before / After, Tabs & Visual Media', 34, '#121212'),
                 {
                   id: uid('el'), type: 'diff-slider', x: 56, y: 116, w: 620, h: 544, rot: 0, z: 3, locked: false,
@@ -2740,12 +2748,12 @@ function renderQuizPollComponent(el, container, context = {}) {
               id: 's7', title: 'Custom Actions & Variables', bg: '',
               script: 'Click +1 POINT three times to unlock the message. Hover the dark card to reveal its tooltip (and move out to hide it), and watch the bottom line appear automatically after 1 second.',
               elements: [
-                dT('d-tag', 56, 34, 480, 26, '07 // CLICK ACTIONS, HOVER, CONDITIONS', 13, '#FF5500'),
+                dT('d-tag', 56, 34, 480, 26, '07 // CLICK ACTIONS, HOVER, CONDITIONS', 14, '#B84105'),
                 dT('d-head', 56, 62, 900, 52, 'Build Custom Rules on Any Element', 38, '#121212'),
                 dT('d-score', 56, 150, 520, 80, 'Score: {{score}}', 64, '#121212'),
-                dB('d-add', 56, 260, 220, '+1 POINT', '#FF5500', '#FBF7F0', [{ on: 'click', type: 'addvar', name: 'score', value: '1' }, { on: 'click', type: 'anim', target: 'd-score', anim: 'pulse' }]),
+                dB('d-add', 56, 260, 220, '+1 POINT', '#B84105', '#FBF7F0', [{ on: 'click', type: 'addvar', name: 'score', value: '1' }, { on: 'click', type: 'anim', target: 'd-score', anim: 'pulse' }]),
                 dB('d-reset', 296, 260, 160, 'RESET', '#FBF7F0', '#121212', [{ on: 'click', type: 'setvar', name: 'score', value: '0' }]),
-                dT('d-win', 56, 340, 640, 40, 'UNLOCKED: you reached 3 points!', 24, '#FF5500', { showIf: { name: 'score', op: '>=', value: '3' } }),
+                dT('d-win', 56, 340, 640, 40, 'UNLOCKED: you reached 3 points!', 24, '#B84105', { showIf: { name: 'score', op: '>=', value: '3' } }),
                 { id: 'd-hover', type: 'rect', x: 720, y: 150, w: 440, h: 130, rot: 0, z: 2, locked: false, style: { bg: '#121212', color: '#FBF7F0', border: '#121212', borderWidth: 1.5, radius: 12, opacity: 1, shadow: true, fontFamily: 'JetBrains Mono', fontSize: 20, fontWeight: 700, textAlign: 'center', padding: 8 }, data: { text: 'HOVER ME' }, actions: [{ on: 'hover', type: 'show', target: 'd-tip' }, { on: 'leave', type: 'hide', target: 'd-tip' }] },
                 dT('d-tip', 720, 296, 440, 60, 'Shows while hovering and hides when you leave!', 16, '#5A554D', { startHidden: true }),
                 dT('d-auto', 56, 460, 640, 40, 'Appeared by itself, 1 second after the slide opened.', 18, '#121212', { startHidden: true, actions: [{ on: 'enter', delay: 1, type: 'show', target: 'self' }, { on: 'enter', delay: 1, type: 'anim', target: 'self', anim: 'bounce' }] }),
@@ -2756,7 +2764,7 @@ function renderQuizPollComponent(el, container, context = {}) {
               id: 's8', title: 'Clicker Steps & Block Triggers', bg: '',
               script: 'Press Space or Right Arrow to reveal Step 1, Step 2, and Step 3 one click at a time! Also click Flip Card on the left — its When Card Flips trigger unlocks the bonus callout below it.',
               elements: [
-                dT('d8-tag', 56, 34, 560, 26, '08 // CLICKER BUILDS + BLOCK EVENTS', 13, '#FF5500'),
+                dT('d8-tag', 56, 34, 560, 26, '08 // CLICKER BUILDS + BLOCK EVENTS', 14, '#B84105'),
                 dT('d8-head', 56, 60, 920, 48, 'Step-by-Step Reveals & Smart Triggers', 36, '#121212'),
                 {
                   id: 'd8-flip', type: 'flip-card', x: 56, y: 130, w: 500, h: 390, rot: 0, z: 3, locked: false,
@@ -2774,7 +2782,7 @@ function renderQuizPollComponent(el, container, context = {}) {
                 },
                 {
                   id: 'd8-bonus', type: 'rect', x: 56, y: 540, w: 500, h: 110, rot: 0, z: 4, locked: false, startHidden: true,
-                  style: { bg: '#FF5500', color: '#FBF7F0', border: '#121212', borderWidth: 1.5, radius: 12, opacity: 1, shadow: true, fontFamily: 'Space Grotesk', fontSize: 18, fontWeight: 700, textAlign: 'center', padding: 14 },
+                  style: { bg: '#B84105', color: '#FBF7F0', border: '#121212', borderWidth: 1.5, radius: 12, opacity: 1, shadow: true, fontFamily: 'Space Grotesk', fontSize: 18, fontWeight: 700, textAlign: 'center', padding: 14 },
                   data: { text: 'UNLOCKED BY FLASHCARD FLIP!\nEvery interactive block can now drive actions.' }
                 },
                 dT('d8-hint', 590, 130, 620, 36, 'PRESS [SPACE] OR [->] TO REVEAL STEPS:', 14, '#5A554D'),
@@ -2800,7 +2808,7 @@ function renderQuizPollComponent(el, container, context = {}) {
               script: 'This text lives on this slide, but a button on slide 7 made it visible.',
               elements: [
                 dT('d-h8', 56, 60, 900, 52, 'Actions Can Reach Other Slides', 38, '#121212'),
-                dT('d-secret', 56, 200, 900, 90, 'You unlocked this from slide 7.', 44, '#FF5500', { startHidden: true }),
+                dT('d-secret', 56, 200, 900, 90, 'You unlocked this from slide 7.', 44, '#B84105', { startHidden: true }),
                 dB('d-back', 56, 360, 260, '<- BACK TO SLIDE 7', '#FBF7F0', '#121212', [{ on: 'click', type: 'goto', target: 's7' }])
               ]
             },
@@ -2808,7 +2816,7 @@ function renderQuizPollComponent(el, container, context = {}) {
               id: 's10', title: 'Graph Systems', bg: '',
               script: 'Left: drag the a and b sliders to reshape the curves, hover to trace, click to pin a point, toggle TANGENT, scroll to zoom and drag to pan. Right: click a node to see its connections, or switch to PATH mode and pick two nodes to find the cheapest route.',
               elements: [
-                dT('d10-tag', 40, 30, 600, 26, '10 // GRAPH SYSTEMS', 13, '#FF5500'),
+                dT('d10-tag', 40, 30, 600, 26, '10 // GRAPH SYSTEMS', 14, '#B84105'),
                 dT('d10-head', 40, 54, 1100, 52, 'Plot It. Link It. Explore It.', 38, '#121212'),
                 {
                   id: 'd10-plot', type: 'graph-plot', x: 40, y: 124, w: 610, h: 440, rot: 0, z: 3, locked: false,
@@ -3373,6 +3381,407 @@ function renderQuizPollComponent(el, container, context = {}) {
           tx.onabort = () => reject(tx.error || new Error('IDB write aborted'));
         });
       }
+      async function idbDel(key) {
+        const db = await idbOpen();
+        return new Promise((resolve, reject) => {
+          let tx;
+          try { tx = db.transaction(IDB_STORE, 'readwrite'); }
+          catch (err) { reject(err); return; }
+          const req = tx.objectStore(IDB_STORE).delete(key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || req.error || new Error('IDB delete failed'));
+          tx.onabort = () => reject(tx.error || new Error('IDB delete aborted'));
+        });
+      }
+
+      /* Multi-deck local library keys & helpers (local-first: IndexedDB + localStorage fallback) */
+      const DECK_INDEX_KEY = SAVE_KEY + ':library-index';
+      const DECK_ITEM_PREFIX = SAVE_KEY + ':deck:';
+      const ACTIVE_DECK_KEY = SAVE_KEY + ':active-deck-id';
+      let activeDeckId = null;
+      let deckLibrary = [];
+      let deckLibraryModal = null;
+      let deckLibrarySearch = '';
+      let renamingDeckId = null;
+
+      async function storageReadStr(key) {
+        let val = null;
+        try { val = await idbGet(key); } catch (_) {}
+        let lsVal = null;
+        try { lsVal = localStorage.getItem(key); } catch (_) {}
+        if (lsVal && !val) return lsVal;
+        if (lsVal && val) {
+          try {
+            const sA = Number(JSON.parse(lsVal)?.savedAt) || 0;
+            const sB = Number(JSON.parse(val)?.savedAt) || 0;
+            if (sA > sB) return lsVal;
+          } catch (_) {}
+        }
+        return val;
+      }
+      async function storageWriteStr(key, str) {
+        let idbOk = false;
+        try { await idbSet(key, str); idbOk = true; } catch (_) {}
+        let lsOk = false;
+        if (!idbOk || str.length < 1200000) {
+          try { localStorage.setItem(key, str); lsOk = true; } catch (_) {}
+        }
+        return { idbOk, lsOk };
+      }
+      async function storageDelKey(key) {
+        try { await idbDel(key); } catch (_) {}
+        try { localStorage.removeItem(key); } catch (_) {}
+      }
+      async function saveDeckIndex() {
+        const json = JSON.stringify({ savedAt: Date.now(), decks: deckLibrary });
+        await storageWriteStr(DECK_INDEX_KEY, json);
+        if (activeDeckId) {
+          try { localStorage.setItem(ACTIVE_DECK_KEY, activeDeckId); } catch (_) {}
+        }
+      }
+      function syncActiveDeckMeta(ts = Date.now()) {
+        if (!activeDeckId || !deck) return;
+        const title = String(deck.title || 'Untitled Deck').trim() || 'Untitled Deck';
+        const slideCount = Array.isArray(deck.slides) ? deck.slides.length : 0;
+        const existing = deckLibrary.find(d => d.id === activeDeckId);
+        if (existing) {
+          existing.title = title;
+          existing.slideCount = slideCount;
+          existing.updatedAt = ts;
+        } else {
+          deckLibrary.unshift({ id: activeDeckId, title, slideCount, updatedAt: ts });
+        }
+      }
+      async function loadDeckLibrary() {
+        try {
+          const raw = await storageReadStr(DECK_INDEX_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed?.decks)) {
+              deckLibrary = parsed.decks.filter(d => d && typeof d.id === 'string');
+            }
+          }
+        } catch (_) {}
+        try {
+          const storedActive = localStorage.getItem(ACTIVE_DECK_KEY);
+          if (storedActive && deckLibrary.some(d => d.id === storedActive)) activeDeckId = storedActive;
+        } catch (_) {}
+        if (!activeDeckId) {
+          if (deckLibrary.length) {
+            activeDeckId = deckLibrary[0].id;
+          } else {
+            activeDeckId = uid('deck');
+            syncActiveDeckMeta(Date.now());
+            await storageWriteStr(DECK_ITEM_PREFIX + activeDeckId, serializeDeck());
+            await saveDeckIndex();
+          }
+        } else {
+          syncActiveDeckMeta(deckLibrary.find(d => d.id === activeDeckId)?.updatedAt || Date.now());
+        }
+      }
+      function buildBlankDeck(title = 'Untitled Interactive Deck', theme = null) {
+        const firstId = uid('s');
+        return {
+          v: 2,
+          title,
+          currentSlideId: firstId,
+          theme: theme ? deepClone(theme) : deepClone(createStarterDeck().theme),
+          slides: [{ id: firstId, title: 'Slide 01', bg: '', script: '', elements: [] }]
+        };
+      }
+      async function activateDeckModel(targetId, nextDeck, { toast = '', persist = true } = {}) {
+        activeDeckId = targetId;
+        deck = nextDeck;
+        undoStack = [];
+        redoStack = [];
+        setSelection([], null);
+        resetInteractionRuntime();
+        invalidateFilmstripThumbs();
+        layersDirty = true;
+        applyThemeToDOM();
+        renderAll();
+        fitArtboard();
+        updateHistoryUI();
+        if (persist) {
+          const now = Date.now();
+          syncActiveDeckMeta(now);
+          const json = serializeDeck();
+          await saveToLocalStorage(json);
+          await saveDeckIndex();
+        }
+        refreshSaveStatus();
+        if (toast) showToast(toast);
+      }
+      async function switchToDeck(id) {
+        if (!id || id === activeDeckId) { closeDeckLibrary(); return; }
+        await saveToLocalStorage();
+        let nextDeck = null;
+        try {
+          const raw = await storageReadStr(DECK_ITEM_PREFIX + id);
+          if (raw) nextDeck = normalizeDeck(JSON.parse(raw));
+        } catch (_) {}
+        if (!nextDeck) {
+          showToast('COULD NOT OPEN SAVED DECK', 4000);
+          return;
+        }
+        renamingDeckId = null;
+        await activateDeckModel(id, nextDeck, { toast: `OPENED: ${nextDeck.title || 'Untitled Deck'}` });
+        closeDeckLibrary();
+      }
+      async function createNewDeckInLibrary(kind = 'blank') {
+        await saveToLocalStorage();
+        const id = uid('deck');
+        const nextDeck = kind === 'starter'
+          ? createStarterDeck()
+          : buildBlankDeck(`Untitled Deck ${deckLibrary.length + 1}`, deck?.theme);
+        deckLibrary.unshift({
+          id,
+          title: nextDeck.title || 'Untitled Deck',
+          slideCount: nextDeck.slides.length,
+          updatedAt: Date.now()
+        });
+        renamingDeckId = null;
+        await activateDeckModel(id, nextDeck, { toast: kind === 'starter' ? 'NEW STARTER DEMO CREATED' : 'NEW BLANK DECK CREATED' });
+        closeDeckLibrary();
+      }
+      async function duplicateDeckInLibrary(id) {
+        const entry = deckLibrary.find(d => d.id === id);
+        if (!entry) return;
+        let raw = null;
+        if (id === activeDeckId) {
+          raw = serializeDeck();
+        } else {
+          raw = await storageReadStr(DECK_ITEM_PREFIX + id);
+        }
+        let cloned = null;
+        try { cloned = raw ? normalizeDeck(JSON.parse(raw)) : null; } catch (_) {}
+        if (!cloned) { showToast('COULD NOT DUPLICATE DECK', 4000); return; }
+        const newId = uid('deck');
+        cloned.title = `${cloned.title || entry.title || 'Untitled Deck'} Copy`;
+        const now = Date.now();
+        const json = JSON.stringify({ ...cloned, savedAt: now });
+        await storageWriteStr(DECK_ITEM_PREFIX + newId, json);
+        deckLibrary.unshift({ id: newId, title: cloned.title, slideCount: cloned.slides.length, updatedAt: now });
+        await saveDeckIndex();
+        renderDeckLibrary();
+        showToast('DECK DUPLICATED');
+      }
+      async function commitDeckRename(id, nextTitleRaw) {
+        const nextTitle = String(nextTitleRaw || '').trim();
+        const entry = deckLibrary.find(d => d.id === id);
+        renamingDeckId = null;
+        if (!entry || !nextTitle || nextTitle === entry.title) { renderDeckLibrary(); return; }
+        entry.title = nextTitle;
+        entry.updatedAt = Date.now();
+        if (id === activeDeckId) {
+          deck.title = nextTitle;
+          deckTitleInput.value = nextTitle;
+          await saveToLocalStorage();
+        } else {
+          try {
+            const raw = await storageReadStr(DECK_ITEM_PREFIX + id);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              parsed.title = nextTitle;
+              parsed.savedAt = entry.updatedAt;
+              await storageWriteStr(DECK_ITEM_PREFIX + id, JSON.stringify(parsed));
+            }
+          } catch (_) {}
+        }
+        await saveDeckIndex();
+        renderDeckLibrary();
+        showToast('DECK RENAMED');
+      }
+      function requestDeleteDeck(id) {
+        const entry = deckLibrary.find(d => d.id === id);
+        if (!entry) return;
+        const msg = deckLibrary.length <= 1
+          ? `Delete "${entry.title}"? A fresh blank deck will be created in its place.`
+          : `Permanently delete "${entry.title}" from this browser?`;
+        openConfirm('Delete Saved Deck?', msg, async () => {
+          deckLibrary = deckLibrary.filter(d => d.id !== id);
+          await storageDelKey(DECK_ITEM_PREFIX + id);
+          if (id === activeDeckId) {
+            if (deckLibrary.length) {
+              const nextEntry = deckLibrary[0];
+              let nextDeck = null;
+              try {
+                const raw = await storageReadStr(DECK_ITEM_PREFIX + nextEntry.id);
+                if (raw) nextDeck = normalizeDeck(JSON.parse(raw));
+              } catch (_) {}
+              if (!nextDeck) nextDeck = buildBlankDeck();
+              await activateDeckModel(nextEntry.id, nextDeck, { toast: 'DECK DELETED' });
+            } else {
+              const freshId = uid('deck');
+              const freshDeck = buildBlankDeck('Untitled Interactive Deck');
+              await activateDeckModel(freshId, freshDeck, { toast: 'DECK DELETED · FRESH DECK READY' });
+            }
+          } else {
+            await saveDeckIndex();
+            showToast('DECK DELETED');
+          }
+          renderDeckLibrary();
+        });
+      }
+      function ensureDeckLibraryModal() {
+        if (deckLibraryModal) return deckLibraryModal;
+        const modal = document.createElement('div');
+        modal.id = 'deck-library-modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'deck-library-title');
+        modal.innerHTML = `
+          <div class="kds-modal-card">
+            <div class="kds-modal-head">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                <span id="deck-library-title">ALL SAVED DECKS</span>
+                <span id="deck-library-count" class="text-xs text-muted font-bold"></span>
+              </div>
+              <button type="button" data-decks-close aria-label="Close decks manager">CLOSE</button>
+            </div>
+            <div class="kds-modal-body">
+              <div id="deck-library-toolbar">
+                <input id="deck-library-search" type="search" placeholder="Search saved decks…" aria-label="Search saved decks" />
+                <button type="button" id="btn-deck-new-blank" class="brutal-btn-orange px-3 py-1.5 rounded text-xs font-bold">+ New blank deck</button>
+                <button type="button" id="btn-deck-new-starter" class="brutal-btn bg-cream px-3 py-1.5 rounded text-xs font-bold">+ Starter demo deck</button>
+              </div>
+              <div id="deck-library-grid"></div>
+            </div>
+          </div>`;
+        document.body.appendChild(modal);
+        modal.addEventListener('click', (e) => { if (e.target === modal) closeDeckLibrary(); });
+        modal.querySelector('[data-decks-close]').addEventListener('click', closeDeckLibrary);
+        modal.querySelector('#deck-library-search').addEventListener('input', (e) => {
+          deckLibrarySearch = e.target.value || '';
+          renderDeckLibrary();
+        });
+        modal.querySelector('#btn-deck-new-blank').addEventListener('click', () => createNewDeckInLibrary('blank'));
+        modal.querySelector('#btn-deck-new-starter').addEventListener('click', () => createNewDeckInLibrary('starter'));
+        modal.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            if (renamingDeckId) {
+              e.preventDefault();
+              e.stopPropagation();
+              renamingDeckId = null;
+              renderDeckLibrary();
+              return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            closeDeckLibrary();
+          }
+        });
+        deckLibraryModal = modal;
+        return modal;
+      }
+      function renderDeckLibrary() {
+        const modal = ensureDeckLibraryModal();
+        const grid = modal.querySelector('#deck-library-grid');
+        const countEl = modal.querySelector('#deck-library-count');
+        const q = deckLibrarySearch.trim().toLowerCase();
+        const sorted = [...deckLibrary].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        const filtered = q ? sorted.filter(d => String(d.title || '').toLowerCase().includes(q)) : sorted;
+        countEl.textContent = `${deckLibrary.length} local deck${deckLibrary.length === 1 ? '' : 's'}`;
+        grid.replaceChildren();
+        if (!filtered.length) {
+          const empty = document.createElement('div');
+          empty.className = 'text-sm text-muted py-8 text-center';
+          empty.style.gridColumn = '1 / -1';
+          empty.textContent = q ? `No decks match “${deckLibrarySearch.trim()}”.` : 'No saved decks yet.';
+          grid.appendChild(empty);
+          return;
+        }
+        filtered.forEach(entry => {
+          const isActive = entry.id === activeDeckId;
+          const card = document.createElement('div');
+          card.className = 'kds-deck-card' + (isActive ? ' active' : '');
+          card.dataset.deckId = entry.id;
+
+          const meta = document.createElement('div');
+          meta.className = 'kds-deck-meta';
+          const countSpan = document.createElement('span');
+          countSpan.textContent = `${entry.slideCount || 1} slide${entry.slideCount === 1 ? '' : 's'} · ${entry.updatedAt ? fmtStamp(entry.updatedAt) : 'Saved'}`;
+          meta.appendChild(countSpan);
+          if (isActive) {
+            const badge = document.createElement('span');
+            badge.className = 'kds-deck-badge';
+            badge.textContent = 'OPEN';
+            meta.appendChild(badge);
+          }
+          card.appendChild(meta);
+
+          if (renamingDeckId === entry.id) {
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'kds-deck-rename-input';
+            input.value = entry.title || 'Untitled Deck';
+            input.setAttribute('aria-label', 'Rename deck');
+            input.addEventListener('click', (e) => e.stopPropagation());
+            input.addEventListener('keydown', (e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') { e.preventDefault(); commitDeckRename(entry.id, input.value); }
+              else if (e.key === 'Escape') { e.preventDefault(); renamingDeckId = null; renderDeckLibrary(); }
+            });
+            card.appendChild(input);
+            const actions = document.createElement('div');
+            actions.className = 'kds-deck-actions';
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button'; saveBtn.textContent = 'Save name';
+            saveBtn.addEventListener('click', (e) => { e.stopPropagation(); commitDeckRename(entry.id, input.value); });
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button'; cancelBtn.textContent = 'Cancel';
+            cancelBtn.addEventListener('click', (e) => { e.stopPropagation(); renamingDeckId = null; renderDeckLibrary(); });
+            actions.append(saveBtn, cancelBtn);
+            card.appendChild(actions);
+            __lc.setTimeout(() => { input.focus(); input.select(); }, 0);
+          } else {
+            const titleEl = document.createElement('div');
+            titleEl.className = 'kds-deck-title';
+            titleEl.textContent = entry.title || 'Untitled Deck';
+            titleEl.title = entry.title || 'Untitled Deck';
+            card.appendChild(titleEl);
+
+            const actions = document.createElement('div');
+            actions.className = 'kds-deck-actions';
+            const openBtn = document.createElement('button');
+            openBtn.type = 'button'; openBtn.dataset.dact = 'open';
+            openBtn.textContent = isActive ? 'Current' : 'Open';
+            openBtn.addEventListener('click', (e) => { e.stopPropagation(); switchToDeck(entry.id); });
+            const renBtn = document.createElement('button');
+            renBtn.type = 'button'; renBtn.dataset.dact = 'rename'; renBtn.textContent = 'Rename';
+            renBtn.addEventListener('click', (e) => { e.stopPropagation(); renamingDeckId = entry.id; renderDeckLibrary(); });
+            const dupBtn = document.createElement('button');
+            dupBtn.type = 'button'; dupBtn.dataset.dact = 'duplicate'; dupBtn.textContent = 'Duplicate';
+            dupBtn.addEventListener('click', (e) => { e.stopPropagation(); duplicateDeckInLibrary(entry.id); });
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button'; delBtn.dataset.dact = 'delete'; delBtn.textContent = 'Delete';
+            delBtn.addEventListener('click', (e) => { e.stopPropagation(); requestDeleteDeck(entry.id); });
+            actions.append(openBtn, renBtn, dupBtn, delBtn);
+            card.appendChild(actions);
+            card.addEventListener('click', () => { switchToDeck(entry.id); });
+          }
+          grid.appendChild(card);
+        });
+      }
+      function openDeckLibrary() {
+        if (isPlayerOnly) return;
+        fileDropdown?.classList.add('hidden');
+        syncActiveDeckMeta(lastSaveAt || Date.now());
+        deckLibrarySearch = '';
+        renamingDeckId = null;
+        const modal = ensureDeckLibraryModal();
+        const searchEl = modal.querySelector('#deck-library-search');
+        if (searchEl) searchEl.value = '';
+        renderDeckLibrary();
+        modal.classList.add('open');
+        __lc.setTimeout(() => { modal.querySelector('[data-decks-close]')?.focus(); }, 0);
+      }
+      function closeDeckLibrary() {
+        renamingDeckId = null;
+        deckLibraryModal?.classList.remove('open');
+      }
+      document.getElementById('btn-deck-library')?.addEventListener('click', openDeckLibrary);
+      document.getElementById('file-deck-library')?.addEventListener('click', openDeckLibrary);
 
       function scheduleSave() {
         if (isPlayerOnly) return;
@@ -3459,6 +3868,10 @@ function renderQuizPollComponent(el, container, context = {}) {
           const recovered = saveFailed;
           saveFailed = false;
           lastSaveAt = Date.now();
+          if (activeDeckId) {
+            syncActiveDeckMeta(lastSaveAt);
+            try { await storageWriteStr(DECK_ITEM_PREFIX + activeDeckId, json); await saveDeckIndex(); } catch (_) {}
+          }
           refreshSaveStatus();
           if (recovered) showToast('AUTOSAVE WORKING AGAIN');
         } else {
@@ -3580,6 +3993,7 @@ function renderQuizPollComponent(el, container, context = {}) {
         pruneHistoryImages();
         setSelection(Array.from(selectedIds), selectedId);
         updateHistoryUI();
+        invalidateFilmstripThumbs();
         applyThemeToDOM();
         renderAll();
         scheduleSave();
@@ -3598,6 +4012,7 @@ function renderQuizPollComponent(el, container, context = {}) {
         pruneHistoryImages();
         setSelection(Array.from(selectedIds), selectedId);
         updateHistoryUI();
+        invalidateFilmstripThumbs();
         applyThemeToDOM();
         renderAll();
         scheduleSave();
@@ -3630,10 +4045,13 @@ function renderQuizPollComponent(el, container, context = {}) {
       let zoom = 1, panX = 0, panY = 0, spaceDown = false, handOn = false, pan = null;
       function fitArtboard() {
         const W = artboardWrapper.clientWidth, H = artboardWrapper.clientHeight;
-        stageScale = Math.max(.1, Math.min((W - 20) / STAGE_W, (H - 20) / STAGE_H)) * (isEditMode ? zoom : 1);
+        const topPad = 10;
+        const bottomPad = isEditMode ? (W <= 600 ? 96 : 54) : 10;
+        const availH = Math.max(120, H - topPad - bottomPad);
+        stageScale = Math.max(.1, Math.min((W - 20) / STAGE_W, availH / STAGE_H)) * (isEditMode ? zoom : 1);
         artboardScaleBox.style.transform = `scale(${stageScale})`;
         const centeredLeft = (W - STAGE_W * stageScale) / 2;
-        const centeredTop = (H - STAGE_H * stageScale) / 2;
+        const centeredTop = topPad + (availH - STAGE_H * stageScale) / 2;
         if (isEditMode) {
           const maxPanX = (STAGE_W * stageScale + W) / 2 - 80;
           const maxPanY = (STAGE_H * stageScale + H) / 2 - 80;
@@ -3641,7 +4059,7 @@ function renderQuizPollComponent(el, container, context = {}) {
           panY = clamp(panY, -maxPanY, maxPanY);
         }
         artboardScaleBox.style.left = (isEditMode ? centeredLeft + panX : Math.max(10, centeredLeft)) + 'px';
-        artboardScaleBox.style.top = (isEditMode ? centeredTop + panY : Math.max(10, centeredTop)) + 'px';
+        artboardScaleBox.style.top = (isEditMode ? centeredTop + panY : Math.max(topPad, centeredTop)) + 'px';
         const zoomControls = document.getElementById('zoom-ctl');
         if (zoomControls) {
           zoomControls.style.display = isEditMode ? '' : 'none';
@@ -3699,7 +4117,10 @@ function renderQuizPollComponent(el, container, context = {}) {
         Object.entries(themeVars).forEach(([k, val]) => targetEl.style.setProperty(k, val));
         if (themeStudioHelpers?.buildTypographyGeometryCssVars) {
           const tgVars = themeStudioHelpers.buildTypographyGeometryCssVars(t.typography, t.geometry, cfg);
-          Object.entries(tgVars).forEach(([k, val]) => targetEl.style.setProperty(k, val));
+          Object.entries(tgVars).forEach(([k, val]) => {
+            if (!t.themeStudio && (k === '--card-radius' || k === '--card-shadow')) return;
+            targetEl.style.setProperty(k, val);
+          });
         }
         targetEl.dataset.themeDark = themeVars['--theme-is-dark'] || '0';
         targetEl.dataset.themeId = cfg.id || '';
@@ -3959,6 +4380,7 @@ function renderQuizPollComponent(el, container, context = {}) {
       };
 
       function applyThemeToDOM() {
+        invalidateFilmstripThumbs();
         const cfg = themeHelpers.resolveThemeConfig(deck.theme);
         deck.theme = { ...deck.theme, ...cfg, ...(deck.theme?.fx ? { fx: deck.theme.fx } : {}) };
         const t = deck.theme;
@@ -4689,12 +5111,19 @@ function renderQuizPollComponent(el, container, context = {}) {
       let partsIntervalId = null;
       function syncParts() {
         const editing = isEditMode && !isFullView;
+        if (!editing && !partsId && ui.style.display === 'none' && box.style.display === 'none') {
+          if (partsIntervalId) { __lc.clearInterval(partsIntervalId); partsIntervalId = null; }
+          return;
+        }
         const sel = getCurrentSlide()?.elements.find(x => selectedIds.size === 1 && selectedIds.has(x.id));
         if (partsId && (!editing || !sel || sel.id !== partsId)) partsId = partSel = null;
-        const show = editing && sel && INTERACTIVE_TYPES.has(sel.type) && !sel.locked && testingId !== sel.id;
-        ui.style.display = show ? 'flex' : 'none';
-        ui.title = partsId ? '' : 'Edit parts inside this block (or Alt+click an item)';
-        pill.classList.toggle('parts-on', !!(show && partsId));
+        const show = !!(editing && sel && INTERACTIVE_TYPES.has(sel.type) && !sel.locked && testingId !== sel.id);
+        const nextUiDisplay = show ? 'flex' : 'none';
+        if (ui.style.display !== nextUiDisplay) ui.style.display = nextUiDisplay;
+        const nextTitle = partsId ? '' : 'Edit parts inside this block (or Alt+click an item)';
+        if (ui.title !== nextTitle) ui.title = nextTitle;
+        const nextPartsOn = !!(show && partsId);
+        if (pill.classList.contains('parts-on') !== nextPartsOn) pill.classList.toggle('parts-on', nextPartsOn);
         if (show && ui.parentElement !== pill) pill.append(ui);
         const n = partsId && current();
         const hasText = !!(n && String(n.textContent || '').trim());
@@ -4714,7 +5143,8 @@ function renderQuizPollComponent(el, container, context = {}) {
           if (sizeInput && document.activeElement !== sizeInput) sizeInput.value = part.fontSize ?? Math.round(parseFloat(getComputedStyle(sample).fontSize) || 14);
           if (colorInput && document.activeElement !== colorInput) colorInput.value = safeHexColor(part.color) || rgbToHex(getComputedStyle(sample).color);
         }
-        box.style.display = n ? 'block' : 'none';
+        const nextBoxDisplay = n ? 'block' : 'none';
+        if (box.style.display !== nextBoxDisplay) box.style.display = nextBoxDisplay;
         if (n) { const r = n.getBoundingClientRect(); Object.assign(box.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); }
         if (partsId && !partsIntervalId) {
           partsIntervalId = __lc.setInterval(syncParts, 150);
@@ -4735,7 +5165,7 @@ function renderQuizPollComponent(el, container, context = {}) {
       }
       __lc.on(window, 'pointerdown', e => {
         if (!isEditMode || isFullView || ui.contains(e.target) || e.button) return;
-        if (document.getElementById('kds-visual-builder-modal')?.classList.contains('open')) return;
+        if (isStudioModalOpen()) return;
         if (e.altKey && !partsId) {
           const hit = [...artboardElements.querySelectorAll('.el-fit')].reverse().find(f => { const r = f.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
           const el = hit && findEl(hit.closest('[data-el-id]').dataset.elId);
@@ -4780,7 +5210,7 @@ function renderQuizPollComponent(el, container, context = {}) {
         if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) { e.preventDefault(); e.stopImmediatePropagation(); }
       }, true));
       __lc.on(window, 'keydown', e => {
-        if (document.getElementById('kds-visual-builder-modal')?.classList.contains('open')) return;
+        if (isStudioModalOpen()) return;
         if (!partsId || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return;
         const step = e.shiftKey ? 10 : 1;
         const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
@@ -5163,11 +5593,11 @@ function renderQuizPollComponent(el, container, context = {}) {
           node.style.filter = 'none';
           node.style.backgroundColor = st.bg || 'transparent';
           node.style.color = st.color || 'var(--ink-black)';
-          const isExplicitShapeRadius = el.type === 'circle' || Number(st.radius) >= 900;
+          const isExplicitShapeRadius = el.type === 'circle' || Number(st.radius) >= 900 || !!st.cornerRadiusTouched;
           node.style.borderRadius = el.type === 'circle'
             ? '9999px'
-            : (useTs && !st.geometryFixed && !isExplicitShapeRadius && Number(st.radius ?? 0) > 0)
-              ? 'var(--ts-radius, ' + `${st.radius ?? 0}px)`
+            : (!isExplicitShapeRadius && !st.geometryFixed && Number(st.radius ?? 0) > 0)
+              ? (useTs ? 'var(--ts-radius, ' : 'var(--card-radius, ') + `${st.radius ?? 0}px)`
               : `${st.radius ?? 0}px`;
           node.style.border = (st.borderWidth > 0)
             ? (useTs && !st.geometryFixed
@@ -5507,91 +5937,120 @@ function renderQuizPollComponent(el, container, context = {}) {
       // Keep slide previews across full editor renders. Slide/theme JSON is the
       // invalidation key, so every content or theme edit refreshes its preview.
       const filmstripThumbCache = new Map();
+      const filmstripCardCache = new Map();
+      function getOrCreateFilmCard(thumbKey) {
+        let entry = filmstripCardCache.get(thumbKey);
+        if (entry) return entry;
+        const card = document.createElement('div');
+        card.draggable = true;
+        card.className = 'film';
+        const num = document.createElement('span');
+        num.className = 'num';
+        const more = document.createElement('button');
+        more.textContent = '⋯';
+        more.title = 'Slide options';
+        const getIdx = () => Number(card.dataset.slideIdx);
+        const menu = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const idx = getIdx();
+          const total = deck.slides.length;
+          openMenu(e.clientX, e.clientY, [
+            ['Duplicate slide', () => duplicateSlide(idx)],
+            ['Move left', () => moveSlide(idx, idx - 1), idx === 0],
+            ['Move right', () => moveSlide(idx, idx + 1), idx === total - 1],
+            ['Delete slide', () => deleteSlide(idx), total < 2],
+          ]);
+        };
+        more.onclick = menu;
+        card.oncontextmenu = menu;
+        card.addEventListener('dragstart', (e) => {
+          dragSlideIdx = getIdx();
+          try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragSlideIdx)); } catch (_) {}
+        });
+        card.addEventListener('dragover', (e) => {
+          const idx = getIdx();
+          if (dragSlideIdx === null || dragSlideIdx === idx) return;
+          e.preventDefault();
+          card.classList.add('film-drop-target');
+        });
+        card.addEventListener('dragleave', () => card.classList.remove('film-drop-target'));
+        card.addEventListener('drop', (e) => {
+          e.preventDefault();
+          card.classList.remove('film-drop-target');
+          const idx = getIdx();
+          if (dragSlideIdx !== null && dragSlideIdx !== idx) {
+            const from = dragSlideIdx;
+            dragSlideIdx = null;
+            moveSlide(from, idx);
+          }
+        });
+        card.addEventListener('dragend', () => {
+          dragSlideIdx = null;
+          filmstripList.querySelectorAll('.film-drop-target').forEach(x => x.classList.remove('film-drop-target'));
+        });
+        card.addEventListener('click', () => {
+          goToSlideById(card.dataset.slideId);
+        });
+        card.append(num, more);
+        entry = { card, num, more, thumbNode: null };
+        filmstripCardCache.set(thumbKey, entry);
+        return entry;
+      }
       function renderFilmstrip() {
         const curIdx = getSlideIndex();
-        const total = deck.slides.length;
         updateSlideCounters();
         if (!isEditMode) return;   // the filmstrip is hidden in Present mode
 
-        filmstripList.innerHTML = '';
         const liveThumbIds = new Set();
         const themeSignature = JSON.stringify(deck.theme || {});
+        const existing = filmstripList.children;
+        const needsReorder = existing.length !== deck.slides.length ||
+          deck.slides.some((s, i) => existing[i]?.dataset?.slideId !== String(s.id));
+
+        const activeSlide = getCurrentSlide();
         deck.slides.forEach((s, idx) => {
           const thumbKey = String(s.id);
           liveThumbIds.add(thumbKey);
-          const thumbSignature = themeSignature + '|' + JSON.stringify(s);
           let cachedThumb = filmstripThumbCache.get(thumbKey);
-          if (!cachedThumb || cachedThumb.signature !== thumbSignature) {
-            cachedThumb = { signature: thumbSignature, node: thumbOf(s) };
-            filmstripThumbCache.set(thumbKey, cachedThumb);
-          }
-          const active = idx === curIdx;
-          const card = document.createElement('div');
-          card.draggable = true;
-          card.className = `group relative shrink-0 w-40 h-14 rounded-lg border-[1.5px] p-1.5 flex flex-col justify-between cursor-pointer transition-all ${
-            active ? 'border-orange bg-obsidian text-cream shadow-[2.5px_2.5px_0_var(--accent-orange)]' : 'border-obsidian bg-cream hover:bg-soft'
-          }`;
-          card.innerHTML = `
-            <div class="flex items-center justify-between font-mono-code text-[9px]">
-              <span class="font-bold text-orange">${String(idx + 1).padStart(2, '0')}</span>
-              <div class="flex items-center gap-0.5 opacity-60 group-hover:opacity-100 transition-opacity">
-                ${idx > 0 ? '<button data-sact="left" class="px-1.5 py-1 text-[10px] rounded border border-obsidian/30 hover:bg-orange hover:text-cream" title="Move slide left">&lsaquo;</button>' : ''}
-                ${idx < total - 1 ? '<button data-sact="right" class="px-1.5 py-1 text-[10px] rounded border border-obsidian/30 hover:bg-orange hover:text-cream" title="Move slide right">&rsaquo;</button>' : ''}
-                <button data-sact="dup" class="px-1.5 py-1 text-[10px] rounded border border-obsidian/30 hover:bg-orange hover:text-cream" title="Duplicate slide">COPY</button>
-                ${total > 1 ? '<button data-sact="del" class="px-1.5 py-1 text-[10px] rounded border border-obsidian/30 hover:bg-[#D92626] hover:text-cream" title="Delete slide">DEL</button>' : ''}
-              </div>
-            </div>
-            <div class="font-display text-[11px] font-bold truncate">${escHtml(s.title)}</div>
-          `;
-          card.addEventListener('dragstart', (e) => {
-            dragSlideIdx = idx;
-            try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(idx)); } catch (_) {}
-          });
-          card.addEventListener('dragover', (e) => {
-            if (dragSlideIdx === null || dragSlideIdx === idx) return;
-            e.preventDefault();
-            card.classList.add('film-drop-target');
-          });
-          card.addEventListener('dragleave', () => card.classList.remove('film-drop-target'));
-          card.addEventListener('drop', (e) => {
-            e.preventDefault();
-            card.classList.remove('film-drop-target');
-            if (dragSlideIdx !== null && dragSlideIdx !== idx) {
-              const from = dragSlideIdx;
-              dragSlideIdx = null;
-              moveSlide(from, idx);
+          const canSkipStringify = !filmstripThumbsDirty && s !== activeSlide && cachedThumb && cachedThumb.slideRef === s && cachedThumb.themeSig === themeSignature;
+          if (!canSkipStringify) {
+            const thumbSignature = themeSignature + '|' + JSON.stringify(s);
+            if (!cachedThumb || cachedThumb.signature !== thumbSignature) {
+              cachedThumb = { signature: thumbSignature, slideRef: s, themeSig: themeSignature, node: thumbOf(s) };
+              filmstripThumbCache.set(thumbKey, cachedThumb);
+            } else {
+              cachedThumb.slideRef = s;
+              cachedThumb.themeSig = themeSignature;
             }
-          });
-          card.addEventListener('dragend', () => {
-            dragSlideIdx = null;
-            filmstripList.querySelectorAll('.film-drop-target').forEach(x => x.classList.remove('film-drop-target'));
-          });
-          card.addEventListener('click', (e) => {
-            const act = e.target.closest('button')?.dataset.sact;
-            if (act === 'left') { e.stopPropagation(); moveSlide(idx, idx - 1); return; }
-            if (act === 'right') { e.stopPropagation(); moveSlide(idx, idx + 1); return; }
-            if (act === 'dup') { e.stopPropagation(); duplicateSlide(idx); return; }
-            if (act === 'del') { e.stopPropagation(); deleteSlide(idx); return; }
-            goToSlideById(s.id);
-          });
-          // Retain the existing drag/drop and click listeners, but compose the
-          // production thumbnail and slide-options affordance directly in core.
-          card.className = 'film' + (idx === curIdx ? ' on' : '');
-          card.title = s.title;
-          card.innerHTML = '';
-          const more = document.createElement('button'); more.textContent = '⋯'; more.title = 'Slide options';
-          const menu = e => { e.preventDefault(); e.stopPropagation(); openMenu(e.clientX, e.clientY, [
-            ['Duplicate slide', () => duplicateSlide(idx)], ['Move left', () => moveSlide(idx, idx - 1), idx === 0],
-            ['Move right', () => moveSlide(idx, idx + 1), idx === total - 1], ['Delete slide', () => deleteSlide(idx), total < 2]
-          ]); };
-          more.onclick = menu; card.oncontextmenu = menu;
-          const num = document.createElement('span'); num.className = 'num'; num.textContent = idx + 1;
-          card.append(cachedThumb.node, num, more);
-          filmstripList.appendChild(card);
+          }
+          const entry = getOrCreateFilmCard(thumbKey);
+          const { card, num } = entry;
+          card.dataset.slideId = thumbKey;
+          card.dataset.slideIdx = String(idx);
+          const active = idx === curIdx;
+          if (card.classList.contains('on') !== active) card.classList.toggle('on', active);
+          if (card.title !== s.title) card.title = s.title;
+          const idxLabel = String(idx + 1);
+          if (num.textContent !== idxLabel) num.textContent = idxLabel;
+          if (entry.thumbNode !== cachedThumb.node) {
+            if (entry.thumbNode) entry.thumbNode.replaceWith(cachedThumb.node);
+            else card.prepend(cachedThumb.node);
+            entry.thumbNode = cachedThumb.node;
+          }
+          if (needsReorder) filmstripList.appendChild(card);
         });
-        for (const id of filmstripThumbCache.keys()) {
-          if (!liveThumbIds.has(id)) filmstripThumbCache.delete(id);
+        filmstripThumbsDirty = false;
+        for (const id of [...filmstripThumbCache.keys()]) {
+          if (!liveThumbIds.has(id)) {
+            filmstripCardCache.get(id)?.card.remove();
+            filmstripThumbCache.delete(id);
+            filmstripCardCache.delete(id);
+          }
         }
+        [...filmstripList.children].forEach(ch => {
+          if (!liveThumbIds.has(ch.dataset?.slideId)) ch.remove();
+        });
       }
 
       function describeElement(el) {
@@ -5602,14 +6061,20 @@ function renderQuizPollComponent(el, container, context = {}) {
       }
 
       function renderLayers() {
+        const layersPanel = layersList.closest('[data-rail-panel="layers"]');
+        if (railDrawer.classList.contains('hidden') || layersPanel?.classList.contains('hidden')) {
+          layersDirty = true;
+          return;
+        }
+        layersDirty = false;
         const slide = getCurrentSlide();
         if (!slide) return;
         const ordered = [...slide.elements].sort((a, b) => (b.z || 0) - (a.z || 0));
-        layersList.innerHTML = '';
         if (!ordered.length) {
           layersList.innerHTML = '<div class="text-muted text-[10px] py-4 text-center">No elements on this slide.</div>';
           return;
         }
+        const frag = document.createDocumentFragment();
         ordered.forEach(el => {
           const row = document.createElement('div');
           const active = selectedIds.has(el.id);
@@ -5624,8 +6089,9 @@ function renderQuizPollComponent(el, container, context = {}) {
           row.addEventListener('click', (e) => {
             selectElement(el.id, e.shiftKey);
           });
-          layersList.appendChild(row);
+          frag.appendChild(row);
         });
+        layersList.replaceChildren(frag);
       }
 
       const renderAllHooks = new Set();
@@ -6529,18 +6995,41 @@ function renderQuizPollComponent(el, container, context = {}) {
          11. RIGHT-HAND INTERACTIVE BLOCK CUSTOMIZER (ZERO-CODE SCHEMA EDITOR)
          ---------------------------------------------------------------------- */
       let railAutoCollapsed = false;
+      const drawerBackdrop = document.createElement('div');
+      drawerBackdrop.id = 'kds-drawer-backdrop';
+      document.body.appendChild(drawerBackdrop);
+      __lc.add(() => { drawerBackdrop.remove(); deckLibraryModal?.remove(); });
+      function syncDrawerBackdrop() {
+        const narrow = window.innerWidth <= 960;
+        const anyOpen = !railDrawer.classList.contains('hidden') || !rightInspector.classList.contains('hidden');
+        drawerBackdrop.classList.toggle('open', narrow && anyOpen);
+      }
+      drawerBackdrop.addEventListener('click', () => {
+        railAutoCollapsed = false;
+        if (!railDrawer.classList.contains('hidden')) {
+          railDrawer.classList.add('hidden');
+          btnCollapseRail.innerHTML = '&raquo;';
+        }
+        rightInspector.classList.add('hidden');
+        syncDrawerBackdrop();
+        fitArtboard();
+      });
+
       function openRightBlockInspector() {
         const el = getSelectedElement();
         if (!el) return;
         rightInspector.classList.remove('hidden');
         if (window.innerWidth < 1400 && !railDrawer.classList.contains('hidden')) { btnCollapseRail.click(); railAutoCollapsed = true; }
+        syncDrawerBackdrop();
         renderRightBlockInspector();
         fitArtboard();
       }
 
       document.getElementById('btn-close-right-insp').addEventListener('click', () => {
         rightInspector.classList.add('hidden');
-        if (railAutoCollapsed) { railAutoCollapsed = false; btnCollapseRail.click(); }
+        if (railAutoCollapsed && window.innerWidth > 960) { railAutoCollapsed = false; btnCollapseRail.click(); }
+        else railAutoCollapsed = false;
+        syncDrawerBackdrop();
         fitArtboard();
       });
 
@@ -9343,7 +9832,7 @@ function inspectQuizPollComponent(el, api) {
       });
       bindContinuousStyle(ctxRadius, 'Corner Radius', (el, v) => {
         el.style.radius = clamp(Number(v), 0, 120);
-        if (el.type === 'shape') el.style.cornerRadiusTouched = true;
+        el.style.cornerRadiusTouched = true;
       });
       ctxRadius.addEventListener('input', () => { if (ctxRadiusNum) ctxRadiusNum.value = ctxRadius.value; });
       ctxRadiusNum.addEventListener('change', () => {
@@ -9351,7 +9840,7 @@ function inspectQuizPollComponent(el, api) {
         ctxRadiusNum.value = v; ctxRadius.value = v;
         mutateSelectedStyle('Corner Radius', el => {
           el.style.radius = v;
-          if (el.type === 'shape') el.style.cornerRadiusTouched = true;
+          el.style.cornerRadiusTouched = true;
         }, el => el.type !== 'circle' && el.type !== 'arrow' && el.type !== 'triangle' && el.type !== 'divider');
       });
       bindContinuousStyle(ctxArrowColor, 'Arrowhead Color', (el, v) => {
@@ -9585,6 +10074,10 @@ function inspectQuizPollComponent(el, api) {
       document.querySelectorAll('.rail-tab').forEach(tab => {
         tab.addEventListener('click', () => {
           const target = tab.dataset.rail;
+          if (window.innerWidth <= 960 && !rightInspector.classList.contains('hidden')) {
+            railAutoCollapsed = false;
+            rightInspector.classList.add('hidden');
+          }
           railDrawer.classList.remove('hidden');
           btnCollapseRail.innerHTML = '&laquo;';
           document.querySelectorAll('.rail-tab').forEach(t => {
@@ -9597,6 +10090,8 @@ function inspectQuizPollComponent(el, api) {
             panel.classList.toggle('hidden', panel.dataset.railPanel !== target);
           });
           if (target === 'vars' && typeof renderVarsPanel === 'function') renderVarsPanel();
+          if (target === 'layers' && layersDirty) renderLayers();
+          syncDrawerBackdrop();
           fitArtboard();
         });
       });
@@ -9604,6 +10099,11 @@ function inspectQuizPollComponent(el, api) {
       btnCollapseRail.addEventListener('click', () => {
         const collapsed = railDrawer.classList.toggle('hidden');
         btnCollapseRail.innerHTML = collapsed ? '&raquo;' : '&laquo;';
+        if (!collapsed && window.innerWidth <= 960 && !rightInspector.classList.contains('hidden')) {
+          railAutoCollapsed = false;
+          rightInspector.classList.add('hidden');
+        }
+        syncDrawerBackdrop();
         fitArtboard();
       });
 
@@ -9635,8 +10135,22 @@ function inspectQuizPollComponent(el, api) {
       bindThemeControl(document.getElementById('pick-black'), 'Theme Ink', v => updateCoreThemeColor('black', 'ink', v));
       bindThemeControl(document.getElementById('pick-orange'), 'Theme Accent', v => updateCoreThemeColor('orange', 'accent', v));
       bindThemeControl(document.getElementById('pick-border'), 'Theme Border', v => updateCoreThemeColor('border', 'border', v));
-      bindThemeControl(document.getElementById('theme-radius'), 'Card Radius', v => { deck.theme.radius = Number(v); });
-      bindThemeControl(document.getElementById('theme-shadow'), 'Shadow Depth', v => { deck.theme.shadow = Number(v); });
+      bindThemeControl(document.getElementById('theme-radius'), 'Card Radius', v => {
+        const r = Number(v);
+        deck.theme.radius = r;
+        if (deck.theme.geometry) deck.theme.geometry = { ...deck.theme.geometry, radius: r };
+      });
+      bindThemeControl(document.getElementById('theme-shadow'), 'Shadow Depth', v => {
+        const s = Number(v);
+        deck.theme.shadow = s;
+        if (deck.theme.geometry) {
+          deck.theme.geometry = {
+            ...deck.theme.geometry,
+            shadowStyle: s <= 0 ? 'none' : (deck.theme.geometry.shadowStyle === 'none' ? 'crisp' : deck.theme.geometry.shadowStyle),
+            shadowIntensity: s <= 0 ? 0 : clamp(Math.round(s * 10), 10, 100),
+          };
+        }
+      });
 
       document.querySelectorAll('[data-theme-token]').forEach(inp => {
         const key = inp.dataset.themeToken;
@@ -11151,7 +11665,7 @@ function inspectQuizPollComponent(el, api) {
          16. GLOBAL KEYBOARD SHORTCUTS & STUDIO BOOTSTRAP
          ---------------------------------------------------------------------- */
       __lc.on(document, 'keydown', (e) => {
-        if (document.getElementById('kds-visual-builder-modal')?.classList.contains('open')) return;
+        if (isStudioModalOpen()) return;
         const active = document.activeElement;
         const tag = active?.tagName;
         const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active?.isContentEditable;
@@ -11204,7 +11718,7 @@ function inspectQuizPollComponent(el, api) {
           }
           if (k === 'v' && isEditMode && elementClipboard.length) {
             // Let native paste event handle clipboard images if present; otherwise paste elements on keydown
-            setTimeout(() => {
+            __lc.setTimeout(() => {
               if (!window.__kineticImagePasted) pasteClipboardElements();
               window.__kineticImagePasted = false;
             }, 0);
@@ -11430,12 +11944,13 @@ function inspectQuizPollComponent(el, api) {
               } else {
                 // Keep the unreadable copy so it is not silently overwritten by the next autosave.
                 try { localStorage.setItem(SAVE_KEY + ':unreadable-copy', saved); } catch (_) {}
-                setTimeout(() => showToast('SAVED DECK COULD NOT BE READ. STARTER DECK LOADED', 6000), 400);
+                __lc.setTimeout(() => showToast('SAVED DECK COULD NOT BE READ. STARTER DECK LOADED', 6000), 400);
               }
             }
           } catch (err) {
             console.warn('Could not load saved studio deck:', err);
           }
+          try { await loadDeckLibrary(); } catch (_) {}
         }
 
         const hashIdx = parseInt(location.hash.replace('#', ''), 10);
@@ -11443,13 +11958,14 @@ function inspectQuizPollComponent(el, api) {
           deck.currentSlideId = deck.slides[hashIdx - 1].id;
         }
 
+        invalidateFilmstripThumbs();
         applyThemeToDOM();
         applyEditMode(!isPlayerOnly);
         try { renderAll(); } catch (err) {
           console.error('Render failed:', err);
           try { localStorage.setItem(SAVE_KEY + ':unreadable-copy', serializeDeck()); } catch (_) {}
-          try { deck = createStarterDeck(); applyThemeToDOM(); renderAll(); } catch (_) {}
-          setTimeout(() => showToast('DECK FAILED TO RENDER. BACKUP KEPT, FALLBACK LOADED', 6000), 400);
+          try { deck = createStarterDeck(); invalidateFilmstripThumbs(); applyThemeToDOM(); renderAll(); } catch (_) {}
+          __lc.setTimeout(() => showToast('DECK FAILED TO RENDER. BACKUP KEPT, FALLBACK LOADED', 6000), 400);
         }
         updateHistoryUI();
         fitArtboard();
@@ -11457,9 +11973,11 @@ function inspectQuizPollComponent(el, api) {
 
         // Narrow screens: start with the drawer closed, and keep side panels below the toolbar
         if (window.innerWidth <= 960 && !railDrawer.classList.contains('hidden')) btnCollapseRail.click();
+        syncDrawerBackdrop();
         const placePanels = () => {
           const b = document.getElementById('ctx-toolbar').getBoundingClientRect().bottom;
           if (b > 0) document.documentElement.style.setProperty('--studio-top', b + 'px');
+          syncDrawerBackdrop();
           fitArtboard();
         };
         if (window.ResizeObserver) {
@@ -11483,7 +12001,7 @@ function inspectQuizPollComponent(el, api) {
           menuEl.appendChild(b);
         });
         document.body.appendChild(menuEl);
-        menuEl.style.left = Math.min(x, innerWidth - menuEl.offsetWidth - 8) + 'px';
+        menuEl.style.left = Math.max(8, Math.min(x, innerWidth - menuEl.offsetWidth - 8)) + 'px';
         menuEl.style.top = Math.max(8, Math.min(y, innerHeight - menuEl.offsetHeight - 8)) + 'px';
       }
       __lc.on(window, 'pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
@@ -11502,7 +12020,7 @@ function inspectQuizPollComponent(el, api) {
       artboardWrapper.addEventListener('contextmenu', e => {
         if (!isEditMode || editingTextId) return;
         e.preventDefault();
-        const hit = document.elementsFromPoint(e.clientX, e.clientY).map(n => n.closest('[data-el-id]')).find(Boolean);
+        const hit = document.elementsFromPoint(e.clientX, e.clientY).map(n => n.closest?.('[data-el-id]')).find(Boolean);
         const id = hit?.dataset.elId;
         if (id && !selectedIds.has(id)) { setSelection([id], id); renderAll(); }
         if (!id && !e.target.closest('#selection-overlay')) { finishInlineTextEdit(); setSelection([], null); renderAll(); }
@@ -11558,7 +12076,7 @@ function inspectQuizPollComponent(el, api) {
       artboardWrapper.parentElement.appendChild(zc);
       artboardWrapper.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)); } }, { passive: false });
       __lc.on(window, 'keydown', e => {
-        if (document.getElementById('kds-visual-builder-modal')?.classList.contains('open')) return;
+        if (isStudioModalOpen()) return;
         if (!(e.ctrlKey || e.metaKey) || !['0', '=', '+', '-'].includes(e.key)) return;
         const ae = document.activeElement;   // leave browser zoom alone in Present and while typing
         if (!isEditMode || (ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable))) return;
@@ -11629,12 +12147,12 @@ function inspectQuizPollComponent(el, api) {
       });
 
       /* 13: sentence case for interface text */
-      const ACR = /\b(html|pdf|csv|json|svg|url|ui|id|3d|2d|ai|qr|png)\b/gi;
+      const ACR = /\b(html|pdf|csv|json|svg|url|ui|id|3d|2d|ai|qr|png|bg|wcag|rgb|hsl|css)\b/gi;
       function calm(root) {
         const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         for (let n = root.nodeType === 3 ? root : w.nextNode(); n; n = w.nextNode()) {
           const t = n.nodeValue;
-          if (!/[A-Z]{3}/.test(t) || /[a-z]/.test(t) || n.parentElement?.closest('#artboard,#print-root,#kds-visual-builder-modal,.thumb,textarea,script,style,code,pre')) continue;
+          if (!/[A-Z]{3}/.test(t) || /[a-z]/.test(t) || /#[0-9A-F]{3,8}\b/i.test(t) || n.parentElement?.closest('#artboard,#print-root,#kds-visual-builder-modal,#kds-theme-studio-modal,.thumb,textarea,script,style,code,pre')) continue;
           n.nodeValue = t.toLowerCase().replace(/[a-z]/, c => c.toUpperCase()).replace(ACR, a => a.toUpperCase());
         }
       }
@@ -11663,7 +12181,7 @@ function inspectQuizPollComponent(el, api) {
       artboardWrapper.addEventListener('pointercancel', endPan);
       artboardWrapper.addEventListener('wheel', e => { if (isEditMode && !e.ctrlKey && !e.metaKey) { e.preventDefault(); panX -= e.shiftKey ? e.deltaY : e.deltaX; panY -= e.shiftKey ? 0 : e.deltaY; fitArtboard(); } }, { passive: false });
       __lc.on(window, 'keydown', e => {
-        if (document.getElementById('kds-visual-builder-modal')?.classList.contains('open')) return;
+        if (isStudioModalOpen()) return;
         if ((e.ctrlKey || e.metaKey) && e.key === '0') { panX = panY = 0; fitArtboard(); }
         if (e.code !== 'Space' || !isEditMode || editingTextId || e.target.closest?.('input,textarea,select,button,[contenteditable=true]')) return;
         e.preventDefault(); e.stopPropagation(); spaceDown = true; cursor();
@@ -11751,9 +12269,14 @@ function inspectQuizPollComponent(el, api) {
         tab.innerHTML = '<b style="font-size:18px;line-height:16px">T</b><span>Text</span>';
         blocksTab.before(tab);
         tab.addEventListener('click', () => {
+          if (window.innerWidth <= 960 && !rightInspector.classList.contains('hidden')) {
+            railAutoCollapsed = false;
+            rightInspector.classList.add('hidden');
+          }
           railDrawer.classList.remove('hidden'); btnCollapseRail.innerHTML = '&laquo;';
           document.querySelectorAll('.rail-tab').forEach(t => { const on = t === tab; t.classList.toggle('bg-obsidian', on); t.classList.toggle('text-cream', on); t.classList.toggle('hover:bg-cream', !on); });
           document.querySelectorAll('[data-rail-panel]').forEach(p => p.classList.toggle('hidden', p !== panel));
+          syncDrawerBackdrop();
           fitArtboard();
         });
 
@@ -11882,6 +12405,7 @@ function inspectQuizPollComponent(el, api) {
           if (!deck.slides.some(s => (s.transition || 'none') !== pick.value)) return;
           const before = deepClone(deck);
           deck.slides.forEach(s => s.transition = pick.value);
+          invalidateFilmstripThumbs();
           recordHistory('Apply Transition to All Slides', before);
         });
         const FRAMES = { fade: { opacity: [0, 1] }, slide: { opacity: [0, 1], translate: ['60px 0', '0 0'] }, zoom: { opacity: [0, 1], scale: ['0.92', '1'] } };
@@ -11925,32 +12449,49 @@ function inspectQuizPollComponent(el, api) {
           }
         });
 
+        let presenterTimer = null;
         item('Open presenter window (notes)', () => {
           let w = null;
-          try { w = window.open('', 'presenter', 'width=720,height=560'); w.document.title = 'Presenter view'; } catch (_) { w = null; }
-          if (!w) {
-            const m = Object.assign(document.createElement('div'), { textContent: 'The presenter window was blocked. Download this file, open it in Chrome or Edge, and allow pop-ups. (In-app previews block new windows.) Click to close.', style: 'position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:99999;max-width:420px;padding:14px 18px;border-radius:8px;background:#16181d;color:#fff;cursor:pointer;font-size:14px' });
-            m.onclick = () => m.remove(); document.body.appendChild(m); return;
+          try { w = window.open('', 'presenter', 'width=720,height=560'); if (w && w.document) w.document.title = 'Presenter view'; } catch (_) { w = null; }
+          if (!w || !w.document) {
+            if (!document.getElementById('kds-presenter-blocked-msg')) {
+              const m = Object.assign(document.createElement('div'), { id: 'kds-presenter-blocked-msg', textContent: 'The presenter window was blocked. Download this file, open it in Chrome or Edge, and allow pop-ups. (In-app previews block new windows.) Click to close.', style: 'position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:99999;max-width:420px;padding:14px 18px;border-radius:8px;background:#16181d;color:#fff;cursor:pointer;font-size:14px' });
+              m.onclick = () => m.remove(); document.body.appendChild(m);
+            }
+            return;
           }
+          document.getElementById('kds-presenter-blocked-msg')?.remove();
+          if (presenterTimer) { __lc.clearInterval(presenterTimer); presenterTimer = null; }
           speakerDrawer.classList.add('closed');
           w.document.body.style.cssText = 'margin:0;padding:20px;background:#16181d;color:#fff;font:16px/1.5 system-ui,sans-serif';
           w.document.body.innerHTML = '<p><b id="n"></b> &nbsp; <span id="t"></span></p><p><button id="b">Back</button> <button id="f">Next</button></p><div id="s" style="font-size:22px;white-space:pre-wrap"></div><hr><div id="x" style="color:#aab"></div>';
-          const $ = id => w.document.getElementById(id), start = Date.now();
-          $('b').onclick = () => stepBack(); $('f').onclick = () => stepForward();
+          const $ = id => w.document?.getElementById(id), start = Date.now();
+          const btnB = $('b'), btnF = $('f');
+          if (btnB) btnB.onclick = () => stepBack();
+          if (btnF) btnF.onclick = () => stepForward();
           w.document.onkeydown = e => {
             if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); stepForward(); }
             if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); stepBack(); }
           };
-          const set = (id, v) => { if ($(id).textContent !== v) $(id).textContent = v; };
+          const set = (id, v) => { const el = $(id); if (el && el.textContent !== v) el.textContent = v; };
+          const slidePreviewText = (s) => {
+            const parts = [s.title || ''];
+            for (const el of (s.elements || [])) {
+              const d = el.data || {};
+              const txt = d.text || d.question || d.title || d.frontTitle || '';
+              if (txt) parts.push(String(txt));
+            }
+            return parts.join(' · ').replace(/\s+/g, ' ').trim().slice(0, 140);
+          };
           const tick = () => {
-            if (w.closed) return clearInterval(timer);
+            if (!w || w.closed) { if (presenterTimer) { __lc.clearInterval(presenterTimer); presenterTimer = null; } return; }
             const i = getSlideIndex(), next = deck.slides[i + 1], sec = Math.floor((Date.now() - start) / 1000);
             set('n', `Slide ${i + 1} of ${deck.slides.length}`);
             set('t', `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`);
-            set('s', getCurrentSlide().script || 'No notes for this slide.');
-            set('x', next ? 'Next: ' + thumbOf(next).textContent.replace(/\s+/g, ' ').trim().slice(0, 140) : 'This is the last slide.');
+            set('s', getCurrentSlide()?.script || 'No notes for this slide.');
+            set('x', next ? 'Next: ' + slidePreviewText(next) : 'This is the last slide.');
           };
-          const timer = __trackedSetInterval(tick, 500); tick();
+          presenterTimer = __trackedSetInterval(tick, 500); tick();
         });
       }
 
@@ -11964,7 +12505,7 @@ function inspectQuizPollComponent(el, api) {
         const openKeys = () => { if (!dlg.open) dlg.showModal(); };
         document.getElementById('btn-keys').onclick = openKeys;
         __lc.on(window, 'keydown', e => {
-          if (document.getElementById('kds-visual-builder-modal')?.classList.contains('open')) return;
+          if (isStudioModalOpen()) return;
           if (dlg.open) return e.stopImmediatePropagation();
           if (e.key === '?' && !e.target.isContentEditable && !e.target.matches('input,textarea,select')) { e.preventDefault(); e.stopImmediatePropagation(); openKeys(); }
         }, true);
@@ -12022,7 +12563,7 @@ function inspectQuizPollComponent(el, api) {
           });
           const nodes = artboardElements.querySelectorAll('[data-el-id]');
           const byId = new Map();
-          if (nodes.length) for (const sl of deck.slides) for (const e of sl.elements) if (!byId.has(e.id)) byId.set(e.id, e);
+          if (nodes.length) for (const e of (getCurrentSlide()?.elements || [])) if (!byId.has(e.id)) byId.set(e.id, e);
           nodes.forEach(n => {
             const el = byId.get(n.dataset.elId) || null;
             if (el && isEditMode) {
@@ -12052,6 +12593,7 @@ function inspectQuizPollComponent(el, api) {
         });
         label(true);
         __lc.on(window, 'keydown', e => {
+          if (isStudioModalOpen()) return;
           if (e.key !== 'Enter' && e.key !== ' ') return;
           const t = e.target;
           if (t.parentElement === filmstripList) { e.preventDefault(); e.stopImmediatePropagation(); goToSlideIndex([...filmstripList.children].indexOf(t)); }
@@ -12171,7 +12713,7 @@ function inspectQuizPollComponent(el, api) {
         pasteStyleBtn?.addEventListener('click', pasteSelectedStyle);
         syncStyleButtons();
         __lc.on(document, 'keydown', e => {
-          if (document.getElementById('kds-visual-builder-modal')?.classList.contains('open')) return;
+          if (isStudioModalOpen()) return;
           const a = document.activeElement;
           const typing = a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable);
           if (!isEditMode || typing || !e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
@@ -12365,7 +12907,7 @@ function inspectQuizPollComponent(el, api) {
         function renderDiagnostics() {
           const issues = scanSlideDeck(); diagnosticsResults.replaceChildren();
           const warnings = issues.filter(x => x.severity === 'warning').length, info = issues.length - warnings;
-          diagnosticsModal.querySelector('#diagnostics-summary').textContent = `${issues.length} finding${issues.length === 1 ? '' : 's'} · ${warnings} warning${warnings === 1 ? '' : 's'} · ${info} potential overlap${info === 1 ? '' : 's'}`;
+          diagnosticsModal.querySelector('#diagnostics-summary').textContent = `${issues.length} finding${issues.length === 1 ? '' : 's'} · ${warnings} warning${warnings === 1 ? '' : 's'} · ${info} review item${info === 1 ? '' : 's'}`;
           if (!issues.length) { const good = document.createElement('div'); good.className = 'text-center p-8'; good.innerHTML = '<div style="font-size:28px">✓</div><div class="font-bold mt-2">No obvious slide issues found</div><div class="text-xs text-muted mt-1">Diagnostics checks geometry and selected readability signals. Always review the final presentation visually.</div>'; diagnosticsResults.appendChild(good); return; }
           issues.forEach(issue => {
             const row = document.createElement('button'); row.type = 'button'; row.className = 'kds-diagnostic-row';
@@ -12393,6 +12935,11 @@ function inspectQuizPollComponent(el, api) {
           if (e.key !== 'Escape') return;
           if (overviewModal.classList.contains('open')) closeSlideOverview();
           if (diagnosticsModal.classList.contains('open')) closeDiagnostics();
+          if (deckLibraryModal?.classList.contains('open') && confirmModal.classList.contains('hidden')) {
+            e.stopPropagation();
+            if (renamingDeckId) { renamingDeckId = null; renderDeckLibrary(); }
+            else closeDeckLibrary();
+          }
         }, true);
 
         // Register UI synchronization with the core render lifecycle instead of wrapping renderAll.
