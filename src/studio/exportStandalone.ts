@@ -12,7 +12,7 @@ export interface ExportStandaloneOptions {
   customComponentSources: string[];
 }
 
-const TEMPLATE_URL = '/assets/aistudio/presentation-v59_9d3051d9.html';
+const TEMPLATE_URL = `${import.meta.env.BASE_URL}assets/aistudio/presentation-v59_9d3051d9.html`;
 let cachedTemplate: string | null = null;
 
 async function loadStandaloneTemplate(): Promise<string> {

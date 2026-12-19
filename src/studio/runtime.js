@@ -14,7 +14,7 @@ export function mountStudioRuntime(deps) {
     if (window.htmlToImage) return Promise.resolve(window.htmlToImage);
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = '/vendor/html-to-image.js';
+      s.src = `${import.meta.env.BASE_URL}vendor/html-to-image.js`;
       s.async = true;
       s.onload = () => {
         if (window.htmlToImage) resolve(window.htmlToImage);
