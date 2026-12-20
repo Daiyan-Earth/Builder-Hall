@@ -11,8 +11,20 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "tsx --test src/studio/logic.test.ts src/studio/security.test.ts src/studio/theme.test.ts src/studio/themeStudio.test.ts src/studio/componentExport.test.ts",
+    "test:unit": "npm test",
+    "test:unit:export": "tsx --test src/studio/componentExport.test.ts",
+    "test:unit:theme": "tsx --test src/studio/theme.test.ts src/studio/themeStudio.test.ts",
     "test:security": "tsx --test src/studio/security.test.ts",
-    "test:e2e": "playwright test"
+    "pretest:e2e": "node scripts/ensure-dist.mjs",
+    "test:e2e": "playwright test",
+    "pretest:e2e:export": "node scripts/ensure-dist.mjs",
+    "test:e2e:export": "playwright test tests/e2e/component-export.spec.ts",
+    "pretest:e2e:security": "node scripts/ensure-dist.mjs",
+    "test:e2e:security": "playwright test tests/e2e/security.spec.ts",
+    "pretest:e2e:theme": "node scripts/ensure-dist.mjs",
+    "test:e2e:theme": "playwright test tests/e2e/theme-studio.spec.ts",
+    "verify:csp": "node scripts/verify-csp.mjs",
+    "verify": "npm run lint && npm run build && npm test && npm run verify:csp && npm run test:e2e"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

@@ -424,6 +424,21 @@ function buildExtensionsSeed() {
   ];
 }
 
+async function seedR2Fixtures(page: Page): Promise<void> {
+  const deck = buildSeededDeck();
+  const exts = buildExtensionsSeed();
+  await page.addInitScript(
+    ({ deckJson, extsJson }) => {
+      if (!sessionStorage.getItem('__r2_seeded')) {
+        localStorage.setItem('kinetic-deck-studio:v6b', deckJson);
+        localStorage.setItem('kds_component_extensions_v1', extsJson);
+        sessionStorage.setItem('__r2_seeded', '1');
+      }
+    },
+    { deckJson: JSON.stringify(deck), extsJson: JSON.stringify(exts) },
+  );
+}
+
 test.describe('Release 2 standalone component export suite', () => {
   test('modal breakdown matches exact download bytes, supports Escape + focus return, and hides EXPORT on multi-select', async ({ page }) => {
     await page.goto('/#6');
@@ -465,10 +480,8 @@ test.describe('Release 2 standalone component export suite', () => {
     console.log(`[benchmark] diff-slider (text) = ${exp.sizeBytes} bytes (${expectedDisplay})`);
   });
 
-  test('verifies demo-deck built-ins: index-grid, quiz-poll, slider-calc, hotspot-reveal, flip-card, drag-match, timeline-stepper, diff-slider, tabbed-view, graph-plot, network-graph', async ({ page, browser }) => {
-    test.setTimeout(120_000);
-
-    // 1. index-grid (Slide 2)
+  test('demo deck slides 2–4: index-grid, quiz-poll, slider-calc, hotspot-reveal, flip-card', async ({ page, browser }) => {
+    // Slide 2: index-grid
     await page.goto('/#2');
     await page.waitForSelector('#artboard-elements .el-node[data-el-type="index-grid"]');
     await selectElementByType(page, 'index-grid');
@@ -482,7 +495,7 @@ test.describe('Release 2 standalone component export suite', () => {
       await expect(ip.locator('.kds-component-toast')).toBeVisible();
     });
 
-    // 2. quiz-poll + slider-calc (Slide 3)
+    // Slide 3: quiz-poll + slider-calc
     await page.goto('/#3');
     await page.waitForSelector('#artboard-elements .el-node[data-el-type="quiz-poll"]');
     await selectElementByType(page, 'quiz-poll');
@@ -524,7 +537,7 @@ test.describe('Release 2 standalone component export suite', () => {
       await expect(ip.locator('.w-sc-result')).toHaveText(before);
     });
 
-    // 3. hotspot-reveal + flip-card (Slide 4)
+    // Slide 4: hotspot-reveal + flip-card
     await page.goto('/#4');
     await page.waitForSelector('#artboard-elements .el-node[data-el-type="hotspot-reveal"]');
     await selectElementByType(page, 'hotspot-reveal');
@@ -551,8 +564,10 @@ test.describe('Release 2 standalone component export suite', () => {
       await ip.locator('#kds-component-reset').click();
       await expect(inner).not.toHaveClass(/is-flipped/);
     });
+  });
 
-    // 4. drag-match + timeline-stepper (Slide 5)
+  test('demo deck slides 5–10: drag-match, timeline-stepper, diff-slider, tabbed-view, graph-plot, network-graph', async ({ page, browser }) => {
+    // Slide 5: drag-match + timeline-stepper
     await page.goto('/#5');
     await page.waitForSelector('#artboard-elements .el-node[data-el-type="drag-match"]');
     await selectElementByType(page, 'drag-match');
@@ -581,7 +596,7 @@ test.describe('Release 2 standalone component export suite', () => {
       await expect(ip.locator('.w-ts-node').first()).toHaveClass(/border-orange/);
     });
 
-    // 5. diff-slider + tabbed-view (Slide 6) + Reset touch vs desktop visibility
+    // Slide 6: diff-slider (touch + desktop Reset + viewports) + tabbed-view
     await page.goto('/#6');
     await page.waitForSelector('#artboard-elements .el-node[data-el-type="diff-slider"]');
     await selectElementByType(page, 'diff-slider');
@@ -619,7 +634,7 @@ test.describe('Release 2 standalone component export suite', () => {
       await expect(tabs.first()).toHaveClass(/bg-obsidian/);
     });
 
-    // 6. graph-plot + network-graph (Slide 10)
+    // Slide 10: graph-plot + network-graph
     await page.goto('/#10');
     await page.waitForSelector('#artboard-elements .el-node[data-el-type="graph-plot"]');
     await selectElementByType(page, 'graph-plot');
@@ -652,22 +667,9 @@ test.describe('Release 2 standalone component export suite', () => {
     });
   });
 
-  test('verifies seeded fixtures: rotated diff-slider, embedded PNG, chart-block, data-graph, table-block, code-walk, media variants, 8 primitives + baked arrow, declarative custom, and blocked states', async ({ page, browser }) => {
-    test.setTimeout(120_000);
-    const deck = buildSeededDeck();
-    const exts = buildExtensionsSeed();
-    await page.addInitScript(
-      ({ deckJson, extsJson }) => {
-        if (!sessionStorage.getItem('__r2_seeded')) {
-          localStorage.setItem('kinetic-deck-studio:v6b', deckJson);
-          localStorage.setItem('kds_component_extensions_v1', extsJson);
-          sessionStorage.setItem('__r2_seeded', '1');
-        }
-      },
-      { deckJson: JSON.stringify(deck), extsJson: JSON.stringify(exts) },
-    );
-
-    // Slide 1: rotated diff-slider, embedded PNG diff-slider, chart-block, data-graph
+  test('seeded slides 1–2: rotated & embedded PNG diff-slider, chart-block, data-graph, table-block, code-walk', async ({ page, browser }) => {
+    await seedR2Fixtures(page);
+    // Slide 1
     await page.goto('/#1');
     await page.waitForSelector('#artboard-elements .el-node[data-el-id="r2-diff-rot"]');
     await selectElementById(page, 'r2-diff-rot');
@@ -706,7 +708,7 @@ test.describe('Release 2 standalone component export suite', () => {
       await ip.locator('.w-dg-pt').first().click();
     });
 
-    // Slide 2: table-block + code-walk
+    // Slide 2
     await page.goto('/#2');
     await page.waitForSelector('#artboard-elements .el-node[data-el-id="r2-table"]');
     await selectElementById(page, 'r2-table');
@@ -735,7 +737,10 @@ test.describe('Release 2 standalone component export suite', () => {
       await expect(ip.locator('[data-cw-go]').nth(1)).toHaveAttribute('aria-pressed', 'true');
       await expect(ip.locator('[data-cw-copy]')).toBeVisible();
     });
+  });
 
+  test('seeded slide 3: media variants (embedded, external, YouTube sandbox, unsupported, missing)', async ({ page, browser }) => {
+    await seedR2Fixtures(page);
     // Slide 3: media variants
     await page.goto('/#3');
     await page.waitForSelector('#artboard-elements .el-node[data-el-id="r2-media-embed-ok"]');
@@ -773,8 +778,10 @@ test.describe('Release 2 standalone component export suite', () => {
     const mMiss = await exportSelectedComponent(page);
     expect(mMiss.modalText).toContain('Partial');
     expect(mMiss.modalText).toContain('Missing');
+  });
 
-    // Slide 4: 8 static primitives + baked arrow + declarative + blocked
+  test('seeded slide 4: 8 static primitives + baked arrow, declarative custom, blocked defense-in-depth', async ({ page, browser }) => {
+    await seedR2Fixtures(page);
     await page.goto('/#4');
     await page.waitForSelector('#artboard-elements .el-node[data-el-id="r2-text"]');
     for (const id of ['r2-text', 'r2-pill', 'r2-rect', 'r2-circle', 'r2-triangle', 'r2-divider', 'r2-shape']) {

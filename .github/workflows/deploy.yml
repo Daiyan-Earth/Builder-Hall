@@ -27,20 +27,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: npm run sync:export
-      - run: npm test
       - run: npm run build
+      - run: npm test
       - name: Verify production CSP & zero unsafe script directives
-        run: |
-          node -e "
-            const fs = require('fs');
-            const idx = fs.readFileSync('dist/index.html', 'utf8');
-            if (!idx.includes(\"script-src 'self'\")) throw new Error('Missing strict script-src in dist/index.html');
-            if (idx.includes(\"script-src 'unsafe-inline'\") || idx.includes(\"script-src 'unsafe-eval'\")) throw new Error('Unsafe script-src in dist/index.html');
-            const tpl = fs.readFileSync('dist/assets/aistudio/presentation-v59_9d3051d9.html', 'utf8');
-            if (!tpl.includes(\"script-src 'sha256-\")) throw new Error('Missing hash-locked script-src in standalone template');
-            if (tpl.includes(\"script-src 'unsafe-inline'\") || tpl.includes(\"script-src 'unsafe-eval'\")) throw new Error('Unsafe script-src in standalone template');
-          "
+        run: npm run verify:csp
+      - name: Upload built dist for E2E verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-build
+          path: ./dist
+          retention-days: 1
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
@@ -55,10 +51,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - name: Download built dist from build job
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-build
+          path: ./dist
       - name: Install Playwright Chromium
         run: npm exec -- playwright install --with-deps chromium
-      - name: Run browser security checks
+      - name: Run full E2E and browser security suite
         run: npm run test:e2e
 
   deploy:
