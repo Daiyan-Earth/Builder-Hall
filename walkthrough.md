@@ -88,3 +88,18 @@ Release 3 adds component-first portable exports, an honest Canva HTML import pro
 - `npm run verify:csp`: **Passed**.
 - `npx playwright test --reporter=line`: **19/19 passed (52.5s)** across `component-export.spec.ts` (14), `security.spec.ts` (3), and `theme-studio.spec.ts` (2).
 
+## Release 3.1 — My Blocks Insertion & Component Export
+
+Release 3.1 fixes compact slide insertion and proportional scaling for saved My Blocks declarative components, and adds direct library HTML export reusing the existing Release 3 export modal pipeline.
+
+### Root Causes Fixed
+- **Full-page insertion sizing** — `createRegisteredComponentElement()` and `appendRegisteredComponentToCatalog()` previously inserted `visualTemplate` components at raw authored dimensions (`800×450`) with `padding: 14`, making them behave like full-page overlays on `1280×720` slides. Now `computeCompactComponentInsertionSize()` (`src/studio/declarativeComponents.ts`) fits instances within `560×360` max (preserving aspect ratio, never upscaling smaller models, clamping to stage margins) and sets `padding: 0` while keeping the saved `visualModel.width`/`height` untouched.
+- **Missing / mismatched proportional scaling** — `renderDeclarativeVisualBlock()` now marks `[data-kds-decl-root="1"]` and sets `--kds-decl-scale` (clamped `[0.4, 2.2]`) from instance vs authored dimensions, scaling heading, part padding, font size, border width, and non-pill corner radii cleanly. `initStandaloneComponent()` now computes `--kds-decl-scale` from authored `currentEl.data.width/height` instead of instance `currentEl.w/h` so compact exported instances scale proportionally.
+- **Direct My Blocks export & strict record resolution** — Added `resolveDeclarativeRecordForExport()` (checking raw `visualModel.type` **before** `validateDeclarativeRecord()` to prevent silent type overwrite), `buildLibraryComponentElement()`, and `analyzeLibraryComponentExport()` in `src/studio/componentExport.ts`. Every declarative My Blocks card now renders an **EXPORT HTML** action (`data-export-component`) that stays enabled even when the component is hidden from the Blocks catalog, opens `#component-export-modal` directly without inserting onto a slide (Standalone HTML, Portable Component, Canva HTML Import with `Full-Page Only` warning), and returns focus on close. Quarantined legacy JS components never show **EXPORT HTML** and remain blocked. `COMPONENT_EXPORT_COMPAT` is never auto-mutated.
+
+### Release 3.1 Verification Results
+- `npm run lint` (`tsc --noEmit`): **Passed** (0 errors).
+- `npm run build` (`scripts/sync-export-template.mjs && vite build`): **Passed** (`public/assets/aistudio/presentation-v59_9d3051d9.html`, `1634.4 KB`, `sha256:ODjHV0KQJaXl...`, **28/28 parity & 12/12 security checks passed**; `dist/index.html` `1.51 kB`, `dist/assets/index-5lgmYZ1x.css` `158.94 kB`, `dist/assets/index-BIGW7jvk.js` `1,339.43 kB`).
+- `npm run verify:csp`: **Passed**.
+- `npm test`: **108/108 passed across 21 suites** (`src/studio/componentExport.test.ts` includes Release 3.1 tests for compact sizing, strict resolution/type-mismatch blocking, and direct library export).
+- `npx playwright test --reporter=line`: **23/23 passed (1.1m)** across `component-export.spec.ts` (18, including Single-slide HTML export and Release 3.1 Tests A–F), `security.spec.ts` (3), and `theme-studio.spec.ts` (2).

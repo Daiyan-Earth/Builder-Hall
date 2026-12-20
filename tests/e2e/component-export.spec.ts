@@ -1338,3 +1338,309 @@ test.describe('Single-slide HTML export', () => {
   });
 });
 
+async function openMyBlocksTab(page: Page): Promise<void> {
+  const tab = page.locator('.rail-tab[data-rail="components"]');
+  await expect(tab).toBeVisible();
+  await tab.click();
+  await expect(page.locator('#kds-visual-components-list')).toBeVisible();
+}
+
+async function downloadFromOpenExportModal(
+  page: Page,
+  target: 'standalone-html' | 'portable-component' | 'canva-html-import',
+): Promise<ExportResult> {
+  const modal = page.locator('#component-export-modal');
+  await expect(modal).toHaveClass(/open/);
+  await modal.locator(`.kds-exp-target-btn[data-target="${target}"]`).click();
+  await expect(modal.locator(`.kds-exp-target-btn[data-target="${target}"]`)).toHaveClass(/is-active/);
+  const displayedSize = await waitForMeasuredSize(page);
+  const modalText = (await modal.innerText()).trim();
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('#btn-component-export-download').click();
+  const download = await downloadPromise;
+  const filename = download.suggestedFilename();
+  const tmpPath = path.join(os.tmpdir(), `kds-r31-${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${filename}`);
+  await download.saveAs(tmpPath);
+  const html = fs.readFileSync(tmpPath, 'utf8');
+  const sizeBytes = Buffer.byteLength(html, 'utf8');
+  fs.unlinkSync(tmpPath);
+  await expect(modal).not.toHaveClass(/open/);
+  return { filename, html, sizeBytes, modalText, displayedSize };
+}
+
+test.describe('Release 3.1 — My Blocks insertion & component export', () => {
+  test('Tests A & B: create via Visual Builder at 800x450, save to My Blocks, insert compactly without new slide, scale/move/resize/interact cleanly', async ({ page }) => {
+    await page.goto('/#1');
+    await page.waitForSelector('#artboard-elements .el-node');
+    const initialSlideCount = await page.locator('#filmstrip-list .film').count();
+    const initialElCount = await page.locator('#artboard-elements .el-node').count();
+
+    // Test A: Create a real component via Visual Builder UI using Score Counter template, set 800x450, save.
+    await openMyBlocksTab(page);
+    await page.locator('#kds-open-visual-builder').click();
+    const vbModal = page.locator('#kds-visual-builder-modal');
+    await expect(vbModal).toBeVisible();
+
+    await vbModal.locator('#vb-templates').click();
+    await vbModal.locator('.vb-tpl-bar .vb-tpl-card:has-text("Score Counter")').click();
+    await vbModal.locator('#vb-name').fill('Team Pulse Card');
+    await vbModal.locator('#vb-name').dispatchEvent('input');
+    await vbModal.locator('#vb-width').fill('800');
+    await vbModal.locator('#vb-width').dispatchEvent('change');
+    await vbModal.locator('#vb-height').fill('450');
+    await vbModal.locator('#vb-height').dispatchEvent('change');
+    await vbModal.locator('#vb-save').click();
+    await expect(vbModal).not.toBeVisible();
+
+    // Confirm saved definition in My Blocks has EXPORT HTML button and retains 800x450 authored model.
+    const card = page.locator('#kds-visual-components-list article', { hasText: 'Team Pulse Card' });
+    await expect(card).toBeVisible();
+    const exportBtn = card.locator('button[data-export-component]');
+    await expect(exportBtn).toBeVisible();
+    await expect(exportBtn).toHaveText(/export html/i);
+    const compType = (await exportBtn.getAttribute('data-export-component')) || '';
+    expect(compType).toMatch(/^visual-/);
+
+    const savedDims = await page.evaluate((t) => {
+      const raw = JSON.parse(localStorage.getItem('kds_component_extensions_v1') || '[]');
+      const rec = raw.find((r: { type?: string }) => r.type === t);
+      return rec ? { w: rec.visualModel?.width, h: rec.visualModel?.height } : null;
+    }, compType);
+    expect(savedDims).toEqual({ w: 800, h: 450 });
+
+    // Test B: Insert onto current slide -> no new slide, compact proportional size (560x315), padding 0, --kds-decl-scale set.
+    await card.locator('button:has-text("INSERT")').click();
+    await expect(page.locator('#filmstrip-list .film')).toHaveCount(initialSlideCount);
+    await expect(page.locator('#artboard-elements .el-node')).toHaveCount(initialElCount + 1);
+
+    const inserted = page.locator(`#artboard-elements .el-node[data-el-type="${compType}"]`).first();
+    await expect(inserted).toBeVisible();
+    const metrics = await inserted.evaluate((el) => {
+      const h = el as HTMLElement;
+      const root = h.querySelector('[data-kds-decl-root="1"]') as HTMLElement | null;
+      const innerCard = h.querySelector('[data-kds-decl-root="1"] > *') as HTMLElement | null;
+      return {
+        w: parseFloat(h.style.width),
+        h: parseFloat(h.style.height),
+        x: parseFloat(h.style.left),
+        y: parseFloat(h.style.top),
+        padding: innerCard ? getComputedStyle(h).padding : '',
+        declScale: root ? root.style.getPropertyValue('--kds-decl-scale') : '',
+        hasOverflowX: h.scrollWidth > h.clientWidth + 2,
+      };
+    });
+    expect(metrics.w).toBe(560);
+    expect(metrics.h).toBe(315);
+    expect(Math.abs(metrics.w / metrics.h - 800 / 450)).toBeLessThan(0.01);
+    expect(Number(metrics.declScale)).toBeCloseTo(0.7, 2);
+    expect(metrics.w).toBeLessThan(1280 * 0.6);
+    expect(metrics.h).toBeLessThan(720 * 0.6);
+    expect(metrics.x).toBeGreaterThanOrEqual(0);
+    expect(metrics.y).toBeGreaterThanOrEqual(0);
+
+    // Ensure card action buttons inside narrow drawer do not overflow horizontally.
+    const cardOverflow = await card.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(cardOverflow).toBeLessThanOrEqual(2);
+
+    // Selection, move via Arrow key, resize via SE handle, and verify authored model remains 800x450.
+    const box = await inserted.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    await expect(inserted).toHaveClass(/is-selected/);
+    await page.keyboard.press('ArrowRight');
+    const afterMoveX = await inserted.evaluate((el) => parseFloat((el as HTMLElement).style.left));
+    expect(afterMoveX).toBeGreaterThan(metrics.x);
+
+    const se = page.locator('#selection-overlay .sel-handle[data-dir="se"]');
+    const seBox = await se.boundingBox();
+    expect(seBox).not.toBeNull();
+    await page.mouse.move(seBox!.x + seBox!.width / 2, seBox!.y + seBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(seBox!.x - 40, seBox!.y - 22, { steps: 4 });
+    await page.mouse.up();
+    const afterResizeW = await inserted.evaluate((el) => parseFloat((el as HTMLElement).style.width));
+    expect(afterResizeW).toBeLessThan(metrics.w);
+
+    // Verify original saved component definition in localStorage was NOT mutated by insert/move/resize.
+    const savedAfter = await page.evaluate((t) => {
+      const raw = JSON.parse(localStorage.getItem('kds_component_extensions_v1') || '[]');
+      const rec = raw.find((r: { type?: string }) => r.type === t);
+      return rec ? { w: rec.visualModel?.width, h: rec.visualModel?.height } : null;
+    }, compType);
+    expect(savedAfter).toEqual({ w: 800, h: 450 });
+  });
+
+  test('Tests C & D: direct My Blocks export (without inserting) & selected-instance export across Standalone, Portable, and Canva targets', async ({ page, browser }) => {
+    await page.goto('/#1');
+    await page.waitForSelector('#artboard-elements .el-node');
+    const initialSlideCount = await page.locator('#filmstrip-list .film').count();
+    const initialElCount = await page.locator('#artboard-elements .el-node').count();
+
+    // Seed a declarative component directly in My Blocks (NOT placed on any slide).
+    await page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem('kds_component_extensions_v1') || '[]');
+      raw.push({
+        type: 'visual-r31-direct',
+        name: 'Direct Export Pulse',
+        version: 1,
+        enabled: true,
+        kind: 'declarative',
+        schemaVersion: 1,
+        installedAt: '2026-12-20T00:00:00.000Z',
+        visualModel: {
+          name: 'Direct Export Pulse',
+          type: 'visual-r31-direct',
+          width: 600,
+          height: 300,
+          title: 'Pulse',
+          subtitle: 'Direct export test',
+          version: 1,
+          variables: [{ name: 'hits', value: 0 }],
+          elements: [
+            {
+              id: 'txt_hits', type: 'text', x: 32, y: 32, w: 320, h: 64,
+              text: 'Hits: {{hits}}', color: '#121212', bg: '#FBF7F0', border: '#121212',
+              fontSize: 28, bold: true, align: 'left', radius: 10, borderWidth: 2,
+              placeholder: '', min: 0, max: 100, value: '', bind: 'hits', src: '', alt: '', hidden: false,
+            },
+            {
+              id: 'btn_hit', type: 'button', x: 32, y: 120, w: 200, h: 52,
+              text: 'Tap +1', color: '#FFFFFF', bg: '#FF5500', border: '#121212',
+              fontSize: 18, bold: true, align: 'center', radius: 10, borderWidth: 2,
+              placeholder: '', min: 0, max: 100, value: '', bind: '', src: '', alt: '', hidden: false,
+              actions: [{ type: 'increment', variable: 'hits', amount: 1, condition: 'always' }],
+            },
+          ],
+        },
+      });
+      localStorage.setItem('kds_component_extensions_v1', JSON.stringify(raw));
+    });
+    await page.reload();
+    await page.waitForSelector('#artboard-elements .el-node');
+
+    // Test C: Direct export from My Blocks card without inserting onto slide.
+    await openMyBlocksTab(page);
+    const libBtn = page.locator('button[data-export-component="visual-r31-direct"]');
+    await expect(libBtn).toBeVisible();
+    await libBtn.click();
+    const standExp = await downloadFromOpenExportModal(page, 'standalone-html');
+    assertStrictStandaloneShell(standExp.html);
+    expect(standExp.modalText).toContain('Preserved');
+    expect(standExp.html).not.toContain('kds-layout-req');
+    expect(standExp.html).not.toContain('kds-preview-probe');
+    // Focus returned to My Blocks EXPORT HTML trigger after close.
+    await expect(libBtn).toBeFocused();
+    // Zero slides or elements created.
+    await expect(page.locator('#filmstrip-list .film')).toHaveCount(initialSlideCount);
+    await expect(page.locator('#artboard-elements .el-node')).toHaveCount(initialElCount);
+
+    await withIsolatedExport(browser, standExp.html, {}, async (ip) => {
+      await expect(ip.locator('#kds-component-frame')).toContainText('Hits: 0');
+      await ip.locator('#kds-component-frame button:has-text("Tap +1")').click();
+      await expect(ip.locator('#kds-component-frame')).toContainText('Hits: 1');
+      await ip.locator('#kds-component-reset').click();
+      await expect(ip.locator('#kds-component-frame')).toContainText('Hits: 0');
+    });
+
+    // Direct Portable export from My Blocks.
+    await libBtn.click();
+    const portExp = await downloadFromOpenExportModal(page, 'portable-component');
+    assertStrictStandaloneShell(portExp.html);
+    expect(portExp.filename).toMatch(/-portable\.html$/);
+    expect(portExp.html).not.toContain('kds-layout-req');
+    await withIsolatedExport(browser, portExp.html, { viewport: { width: 1024, height: 768 } }, async (ip) => {
+      const bg = await ip.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      expect(bg).toBe('rgba(0, 0, 0, 0)');
+      await ip.locator('#kds-component-frame button:has-text("Tap +1")').click();
+      await expect(ip.locator('#kds-component-frame')).toContainText('Hits: 1');
+      // Shrink viewport -> proportional --kds-decl-scale updates from authored 600x300, state persists.
+      await ip.setViewportSize({ width: 360, height: 180 });
+      await ip.waitForTimeout(100);
+      await expect(ip.locator('#kds-component-frame')).toContainText('Hits: 1');
+      const scaled = await ip.locator('#kds-component-frame [data-kds-decl-root="1"]').evaluate((el) =>
+        Number((el as HTMLElement).style.getPropertyValue('--kds-decl-scale')),
+      );
+      expect(scaled).toBeLessThan(1);
+    });
+
+    // Direct Canva HTML Import export shows Full-Page Only honesty warning.
+    await libBtn.click();
+    const canvaExp = await downloadFromOpenExportModal(page, 'canva-html-import');
+    assertStrictStandaloneShell(canvaExp.html);
+    expect(canvaExp.filename).toMatch(/-canva\.html$/);
+    expect(canvaExp.modalText).toMatch(/full-page/i);
+
+    // Test D: Now insert compactly onto slide, select instance, and export from the selection pill.
+    const card = page.locator('#kds-visual-components-list article', { hasText: 'Direct Export Pulse' });
+    await card.locator('button:has-text("INSERT")').click();
+    await selectElementByType(page, 'visual-r31-direct');
+    const instExp = await exportWithTarget(page, 'portable-component');
+    assertStrictStandaloneShell(instExp.html);
+    expect(instExp.modalText).toContain('Preserved');
+    await withIsolatedExport(browser, instExp.html, {}, async (ip) => {
+      const dims = await ip.evaluate(() => {
+        const body = document.body;
+        const root = document.querySelector('#kds-component-frame [data-kds-decl-root="1"]') as HTMLElement | null;
+        return {
+          intW: Number(body.getAttribute('data-intrinsic-width')),
+          intH: Number(body.getAttribute('data-intrinsic-height')),
+          declScale: root ? Number(root.style.getPropertyValue('--kds-decl-scale')) : 0,
+        };
+      });
+      // Authored 600x300 fits compactly as 560x280 on slide; scale inside portable frame reflects 560/600 (~0.9333).
+      expect(dims.intW).toBe(560);
+      expect(dims.intH).toBe(280);
+      expect(dims.declScale).toBeCloseTo(560 / 600, 1);
+      await ip.locator('#kds-component-frame button:has-text("Tap +1")').click();
+      await expect(ip.locator('#kds-component-frame')).toContainText('Hits: 1');
+    });
+  });
+
+  test('Tests E & F: hide/reload/duplicate keep export working; legacy quarantined JS & invalid records fail closed', async ({ page }) => {
+    await seedR2Fixtures(page);
+    await page.goto('/#1');
+    await page.waitForSelector('#artboard-elements .el-node');
+    await openMyBlocksTab(page);
+
+    const card = page.locator('#kds-visual-components-list article', { hasText: 'Counter Card' });
+    await expect(card).toBeVisible();
+
+    // Hide from Blocks catalog -> INSERT disabled, but EXPORT HTML stays enabled and working.
+    await card.locator('button:has-text("HIDE FROM BLOCKS")').click();
+    await expect(card.locator('button:has-text("INSERT")')).toBeDisabled();
+    const expBtn = card.locator('button[data-export-component="visual-counter-card"]');
+    await expect(expBtn).toBeEnabled();
+
+    // Reload page -> hidden state persists, EXPORT HTML still works.
+    await page.reload();
+    await page.waitForSelector('#artboard-elements .el-node');
+    await openMyBlocksTab(page);
+    const cardAfterReload = page.locator('#kds-visual-components-list article', { hasText: 'Counter Card' });
+    await expect(cardAfterReload).toContainText(/hidden/i);
+    await expect(cardAfterReload.locator('button[data-export-component="visual-counter-card"]')).toBeEnabled();
+    await cardAfterReload.locator('button[data-export-component="visual-counter-card"]').click();
+    const hiddenExp = await downloadFromOpenExportModal(page, 'standalone-html');
+    assertStrictStandaloneShell(hiddenExp.html);
+    expect(hiddenExp.modalText).toContain('Preserved');
+
+    // Duplicate creates an independent exportable copy.
+    await cardAfterReload.locator('button:has-text("DUPLICATE")').click();
+    const vbModal = page.locator('#kds-visual-builder-modal');
+    await expect(vbModal).toBeVisible();
+    await vbModal.locator('#vb-name').fill('Counter Card Copy');
+    await vbModal.locator('#vb-name').dispatchEvent('input');
+    await vbModal.locator('#vb-save').click();
+    await expect(vbModal).not.toBeVisible();
+    const dupCard = page.locator('#kds-visual-components-list article', { hasText: 'Counter Card Copy' });
+    await expect(dupCard).toBeVisible();
+    await expect(dupCard.locator('button[data-export-component]')).toBeEnabled();
+
+    // Test F: Legacy quarantined JS card must NEVER expose EXPORT HTML.
+    const legacyCard = page.locator('#kds-visual-components-list article[data-legacy-component="visual-legacy-js"]');
+    await expect(legacyCard).toBeVisible();
+    await expect(legacyCard).toContainText(/disabled/i);
+    await expect(legacyCard.locator('button[data-export-component]')).toHaveCount(0);
+  });
+});
+
+

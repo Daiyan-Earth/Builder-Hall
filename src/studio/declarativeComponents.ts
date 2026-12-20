@@ -1118,3 +1118,64 @@ export function validateComponentLibraryImport(raw: unknown): ValidationResult<{
 
   return { ok: true, value: { declarative, legacy } };
 }
+
+export const COMPACT_COMPONENT_INSERTION_DEFAULTS = Object.freeze({
+  maxWidth: 560,
+  maxHeight: 360,
+  minWidth: 120,
+  minHeight: 80,
+});
+
+/**
+ * Computes a sensible compact slide-instance size for a declarative visual
+ * component while preserving exact aspect ratio and never upscaling small models.
+ * Keeps authored model dimensions untouched as the internal coordinate system.
+ */
+export function computeCompactComponentInsertionSize(
+  authoredWidth: unknown,
+  authoredHeight: unknown,
+  opts: {
+    stageWidth?: number;
+    stageHeight?: number;
+    maxWidth?: number;
+    maxHeight?: number;
+    minWidth?: number;
+    minHeight?: number;
+  } = {},
+): { width: number; height: number; scale: number } {
+  const rawW = Number(authoredWidth);
+  const rawH = Number(authoredHeight);
+  const baseW = Number.isFinite(rawW) && rawW > 0 ? rawW : 800;
+  const baseH = Number.isFinite(rawH) && rawH > 0 ? rawH : 450;
+
+  const stageW = Number.isFinite(Number(opts.stageWidth)) && Number(opts.stageWidth) > 0 ? Number(opts.stageWidth) : 1280;
+  const stageH = Number.isFinite(Number(opts.stageHeight)) && Number(opts.stageHeight) > 0 ? Number(opts.stageHeight) : 720;
+  const maxW = Math.min(stageW - 64, Number.isFinite(Number(opts.maxWidth)) ? Number(opts.maxWidth) : COMPACT_COMPONENT_INSERTION_DEFAULTS.maxWidth);
+  const maxH = Math.min(stageH - 64, Number.isFinite(Number(opts.maxHeight)) ? Number(opts.maxHeight) : COMPACT_COMPONENT_INSERTION_DEFAULTS.maxHeight);
+  const minW = Math.max(24, Number.isFinite(Number(opts.minWidth)) ? Number(opts.minWidth) : COMPACT_COMPONENT_INSERTION_DEFAULTS.minWidth);
+  const minH = Math.max(24, Number.isFinite(Number(opts.minHeight)) ? Number(opts.minHeight) : COMPACT_COMPONENT_INSERTION_DEFAULTS.minHeight);
+
+  // Never upscale components that already fit within the compact target box.
+  const fitScale = Math.min(1, maxW / baseW, maxH / baseH);
+  let width = Math.round(baseW * fitScale);
+  let height = Math.round(baseH * fitScale);
+
+  // Respect readable minimums only when downscaling would shrink below floor
+  // and without exceeding the compact maximum or distorting aspect ratio.
+  if (width < minW && baseW >= minW) {
+    const bump = Math.min(maxW / baseW, maxH / baseH, minW / baseW);
+    width = Math.round(baseW * bump);
+    height = Math.round(baseH * bump);
+  }
+  if (height < minH && baseH >= minH) {
+    const bump = Math.min(maxW / baseW, maxH / baseH, minH / baseH);
+    width = Math.round(baseW * bump);
+    height = Math.round(baseH * bump);
+  }
+
+  width = Math.max(24, Math.min(Math.max(24, Math.round(maxW)), width));
+  height = Math.max(24, Math.min(Math.max(24, Math.round(maxH)), height));
+  const scale = Number(Math.min(width / baseW, height / baseH).toFixed(4));
+  return { width, height, scale };
+}
+
