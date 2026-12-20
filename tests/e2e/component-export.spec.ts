@@ -95,7 +95,7 @@ function assertStrictStandaloneShell(html: string): void {
 async function withIsolatedExport(
   browser: Browser,
   html: string,
-  opts: { hasTouch?: boolean; viewport?: { width: number; height: number } } = {},
+  opts: { hasTouch?: boolean; viewport?: { width: number; height: number }; stubExternalEmbeds?: boolean } = {},
   fn: (page: Page) => Promise<void>,
 ): Promise<void> {
   const tmpFile = path.join(os.tmpdir(), `kds-cexp-iso-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.html`);
@@ -106,6 +106,14 @@ async function withIsolatedExport(
   });
   try {
     const isoPage = await ctx.newPage();
+    if (opts.stubExternalEmbeds) {
+      await isoPage.route('https://www.youtube-nocookie.com/**', (route) =>
+        route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Embed Stub</title>' }),
+      );
+      await isoPage.route('https://player.vimeo.com/**', (route) =>
+        route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Embed Stub</title>' }),
+      );
+    }
     const pageErrors: string[] = [];
     const consoleErrors: string[] = [];
     await isoPage.addInitScript(() => {
@@ -570,7 +578,7 @@ test.describe('Release 2 standalone component export suite', () => {
       }
       // Step 0 should remain active (autoplay timer cleaned up cleanly).
       await ip.waitForTimeout(300);
-      await expect(ip.locator('.w-ts-node').first()).toHaveClass(/bg-obsidian/);
+      await expect(ip.locator('.w-ts-node').first()).toHaveClass(/border-orange/);
     });
 
     // 5. diff-slider + tabbed-view (Slide 6) + Reset touch vs desktop visibility
@@ -744,7 +752,15 @@ test.describe('Release 2 standalone component export suite', () => {
     await selectElementById(page, 'r2-media-yt');
     const mYt = await exportSelectedComponent(page);
     expect(mYt.modalText).toContain('Partial');
-    expect(mYt.html).toContain('youtube-nocookie.com/embed/dQw4w9WgXcQ');
+    expect(mYt.modalText).toContain('Embeds an external YouTube player');
+    await withIsolatedExport(browser, mYt.html, { stubExternalEmbeds: true }, async (ip) => {
+      const iframe = ip.locator('#kds-component-frame iframe');
+      await expect(iframe).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+      const sandbox = await iframe.getAttribute('sandbox');
+      expect(sandbox).toContain('allow-scripts');
+      expect(sandbox).toContain('allow-presentation');
+      expect(sandbox).not.toContain('allow-same-origin');
+    });
 
     await selectElementById(page, 'r2-media-unsupported');
     const mUnsup = await exportSelectedComponent(page);
@@ -769,7 +785,14 @@ test.describe('Release 2 standalone component export suite', () => {
       if (id === 'r2-text') console.log(`[benchmark] text = ${exp.sizeBytes} bytes (${exp.displayedSize})`);
     }
 
-    await selectElementById(page, 'r2-arrow');
+    await page.keyboard.press('Escape');
+    const arrowNode = page.locator('#artboard-elements .el-node[data-el-id="r2-arrow"]').first();
+    await expect(arrowNode).toBeVisible();
+    const arrowBox = await arrowNode.boundingBox();
+    expect(arrowBox).not.toBeNull();
+    await page.mouse.click(arrowBox!.x + arrowBox!.width / 2, arrowBox!.y + arrowBox!.height / 2);
+    await expect(arrowNode).toHaveClass(/is-selected/);
+    await expect(page.locator('#sel-pill')).toBeVisible();
     const arrExp = await exportSelectedComponent(page);
     expect(arrExp.html).not.toContain('r2-anchor-a');
     expect(arrExp.html).not.toContain('r2-anchor-b');
@@ -792,18 +815,16 @@ test.describe('Release 2 standalone component export suite', () => {
       await expect(ip.locator('#kds-component-frame')).toContainText('Count: 0');
     });
 
-    // Blocked: quarantined legacy JS
-    await selectElementById(page, 'r2-legacy-blocked');
-    const legText = await openExportModal(page);
-    expect(legText).toContain('Blocked');
-    await expect(page.locator('#btn-component-export-download')).toBeDisabled();
-    await page.keyboard.press('Escape');
-
-    // Blocked: unknown / unregistered component type
-    await selectElementById(page, 'r2-unknown-blocked');
-    const unkText = await openExportModal(page);
-    expect(unkText).toContain('Blocked');
-    await expect(page.locator('#btn-component-export-download')).toBeDisabled();
-    await page.keyboard.press('Escape');
+    // Blocked defense-in-depth: normalizeDeck() drops quarantined legacy JS and unknown types before rendering
+    await expect(page.locator('#artboard-elements .el-node[data-el-id="r2-legacy-blocked"]')).toHaveCount(0);
+    await expect(page.locator('#artboard-elements .el-node[data-el-id="r2-unknown-blocked"]')).toHaveCount(0);
+    const quarantinedTypes = await page.evaluate(() => {
+      const mgr = (window as unknown as {
+        KineticComponentManager?: { getLegacyRecords?: () => Array<{ type?: string }> };
+      }).KineticComponentManager;
+      return (mgr?.getLegacyRecords?.() || []).map((r) => r.type);
+    });
+    expect(quarantinedTypes).toContain('visual-legacy-js');
+    expect(quarantinedTypes).not.toContain('visual-counter-card');
   });
 });

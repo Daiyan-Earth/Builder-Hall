@@ -552,7 +552,9 @@ async function syncExportTemplate() {
     format: 'iife',
     platform: 'browser',
     target: 'es2020',
-    minify: false,
+    minifyWhitespace: true,
+    minifySyntax: true,
+    minifyIdentifiers: false,
     define: {
       'import.meta.env.BASE_URL': '"./"',
     },

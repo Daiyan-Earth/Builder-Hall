@@ -573,13 +573,15 @@ export function prepareExportedElement(
   // Inline ONLY the single referenced mediaLibrary asset for media-block.
   if (typeof data.libraryAssetId === 'string' && data.libraryAssetId.trim()) {
     const assetId = data.libraryAssetId.trim();
+    const hasCustomSrc = typeof data.src === 'string' && data.src.trim().length > 0 && !isTrustedStarterSvg(data.src);
     const match = (opts.mediaLibrary || []).find(a => a && a.id === assetId);
     if (match && typeof match.src === 'string' && match.src.trim()) {
-      if (!data.src) data.src = match.src;
+      if (!hasCustomSrc) data.src = match.src;
       delete data.libraryAssetId;
-    } else if (!data.src) {
+    } else if (!hasCustomSrc) {
       missingAssetId = assetId;
       missingCount++;
+      delete data.libraryAssetId;
     } else {
       delete data.libraryAssetId;
     }
