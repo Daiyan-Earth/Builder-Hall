@@ -49,6 +49,11 @@ export function mountStudioRuntime(deps) {
         rafIds.add(id);
         return id;
       },
+      add(fn) {
+        if (typeof fn !== 'function') return;
+        if (disposed) { try { fn(); } catch {} return; }
+        cleanups.push(fn);
+      },
       dispose() {
         if (disposed) return;
         disposed = true;
@@ -1674,7 +1679,9 @@ function renderQuizPollComponent(el, container, context = {}) {
             pts: (se.points || []).filter(q => ok(q.x) && ok(q.y)).map(q => ({ x: Number(q.x), y: Number(q.y) })).sort((a, b) => a.x - b.x)
           }));
           const all = series.flatMap(se => se.pts);
-          const W = Math.max(240, el.w - 34), H = Math.max(140, el.h - 100);
+          const liveW = isComponentOnly && container.clientWidth > 60 ? container.clientWidth : el.w;
+          const liveH = isComponentOnly && container.clientHeight > 60 ? container.clientHeight : el.h;
+          const W = Math.max(220, Math.round(liveW - 34)), H = Math.max(120, Math.round(liveH - 100));
           const L = 62, R = 16, T = 12, B = 40;
           const range = key => {
             let lo = Math.min(...all.map(q => q[key])), hi = Math.max(...all.map(q => q[key]));
@@ -5846,7 +5853,7 @@ function renderQuizPollComponent(el, container, context = {}) {
             padding: (p.type === 'image' || p.type === 'divider' || p.type === 'progress' || p.type === 'toggle' || p.type === 'slider') ? '0' : '8px 12px',
             margin: '0',
             fontFamily: 'inherit',
-            fontSize: `${Math.max(8, Math.min(120, Number(p.fontSize) || 16))}px`,
+            fontSize: `clamp(9px, calc(${Math.max(8, Math.min(120, Number(p.fontSize) || 16))}px * var(--kds-decl-scale, 1)), ${Math.max(9, Math.min(120, Number(p.fontSize) || 16))}px)`,
             fontWeight: p.bold ? '800' : '500',
             textAlign: (p.align === 'left' || p.align === 'right') ? p.align : 'center',
             color: roleCss(p.colorRole, p.color, 'var(--theme-ink, var(--ink-black))'),
@@ -6043,14 +6050,63 @@ function renderQuizPollComponent(el, container, context = {}) {
         }
         root.dataset.themeDark = rootVars['--theme-is-dark'] || '0';
         root.dataset.themeId = minimalTheme.id || '';
-        document.body.style.backgroundColor = 'var(--theme-surface, var(--bg-cream))';
+        const exportTarget = String(document.body.getAttribute('data-kds-target') || 'standalone-html');
+        const outerBgMode = String(document.body.getAttribute('data-kds-bg') || 'theme');
+        const isPortableTarget = exportTarget === 'portable-component' || exportTarget === 'canva-html-import';
+        if (outerBgMode === 'transparent') {
+          document.body.style.backgroundColor = 'transparent';
+        } else {
+          document.body.style.backgroundColor = 'var(--theme-surface, var(--bg-cream))';
+        }
         document.title = `${meta.name || 'Interactive Component'} — Kinetic Component`;
 
+        // Hold reference to Reset button before mountSnapshot() calls frame.replaceChildren().
+        const resetBtnEl = document.getElementById('kds-component-reset');
         let currentEl = null;
         let currentElId = null;
+        let lastObsW = 0;
+        let lastObsH = 0;
+        let roRafId = 0;
+
+        const updateResponsiveMetrics = (w, h, forceRedraw) => {
+          const cw = Math.max(0, Math.round(w || frame.clientWidth || 0));
+          const ch = Math.max(0, Math.round(h || frame.clientHeight || 0));
+          if (!cw || !ch) return;
+          const bp = cw < 420 ? 'compact' : cw < 640 ? 'medium' : 'wide';
+          if (frame.dataset.kdsBp !== bp) frame.dataset.kdsBp = bp;
+          if (currentEl) {
+            const baseW = Math.max(48, Number(currentEl.w) || 480);
+            const baseH = Math.max(48, Number(currentEl.h) || 280);
+            const scale = Math.max(0.65, Math.min(1.05, Math.min(cw / baseW, ch / baseH)));
+            frame.style.setProperty('--kds-decl-scale', scale.toFixed(3));
+          }
+          const delta = Math.abs(cw - lastObsW) + Math.abs(ch - lastObsH);
+          if (!forceRedraw && delta < 4) return;
+          lastObsW = cw;
+          lastObsH = ch;
+          // Refresh only geometry-sensitive SVG graph dimensions without rebuilding state.
+          if (isPortableTarget && currentEl && currentEl.type === 'data-graph') {
+            const contentEl = frame.querySelector('.el-content');
+            if (contentEl) {
+              const prevTip = contentEl.querySelector('.w-dg-info')?.textContent || '';
+              renderDataGraphComponent(currentEl, contentEl, {});
+              if (prevTip) {
+                const nextInfo = contentEl.querySelector('.w-dg-info');
+                if (nextInfo) nextInfo.textContent = prevTip;
+              }
+            }
+          }
+        };
 
         const fitComponentToViewport = () => {
           if (!currentEl) return;
+          if (isPortableTarget) {
+            frame.style.width = '100%';
+            frame.style.height = '100%';
+            frame.style.transform = '';
+            updateResponsiveMetrics(frame.clientWidth, frame.clientHeight, false);
+            return;
+          }
           const w = Math.max(24, Number(currentEl.w) || 600);
           const h = Math.max(24, Number(currentEl.h) || 360);
           const rad = ((Number(currentEl.rot) || 0) * Math.PI) / 180;
@@ -6125,13 +6181,14 @@ function renderQuizPollComponent(el, container, context = {}) {
 
           const def = getComponentDefinition(el.type);
           frame.replaceChildren(node);
+          if (isPortableTarget && resetBtnEl) frame.appendChild(resetBtnEl);
           renderedElementNodes.clear();
           renderedElementNodes.set(el.id, node);
 
           const isKnownStatic = ['text', 'pill', 'rect', 'circle', 'shape', 'triangle', 'arrow', 'divider'].includes(el.type);
           if (!def && !isKnownStatic) {
-            node.style.width = `${Math.max(120, Number(el.w) || 480)}px`;
-            node.style.height = `${Math.max(80, Number(el.h) || 240)}px`;
+            node.style.width = isPortableTarget ? '100%' : `${Math.max(120, Number(el.w) || 480)}px`;
+            node.style.height = isPortableTarget ? '100%' : `${Math.max(80, Number(el.h) || 240)}px`;
             content.innerHTML = `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;border:1.5px solid var(--ink-black);border-radius:12px;background:var(--surface-soft);font-family:var(--font-mono);font-size:12px;">Component type "${escHtml(String(el.type || 'unknown'))}" is unavailable in this standalone export.</div>`;
           } else {
             try {
@@ -6144,6 +6201,10 @@ function renderQuizPollComponent(el, container, context = {}) {
             node.style.left = '0';
             node.style.top = '0';
             node.style.margin = '0';
+            if (isPortableTarget) {
+              node.style.width = '100%';
+              node.style.height = '100%';
+            }
             if (el.startHidden) node.style.display = 'none';
             buildElementContent(el, content);
             syncLiveBindings();
@@ -6164,6 +6225,28 @@ function renderQuizPollComponent(el, container, context = {}) {
             });
           }
 
+          // Single scoped rAF-debounced ResizeObserver for portable/canva exports.
+          if (isPortableTarget && typeof ResizeObserver === 'function') {
+            const ro = new ResizeObserver((entries) => {
+              const entry = entries && entries[0];
+              const rect = entry && entry.contentRect;
+              const nextW = rect ? rect.width : frame.clientWidth;
+              const nextH = rect ? rect.height : frame.clientHeight;
+              if (roRafId) cancelAnimationFrame(roRafId);
+              roRafId = requestAnimationFrame(() => {
+                roRafId = 0;
+                updateResponsiveMetrics(nextW, nextH, false);
+              });
+            });
+            ro.observe(frame);
+            activeMountScope.add(() => {
+              if (roRafId) { cancelAnimationFrame(roRafId); roRafId = 0; }
+              ro.disconnect();
+            });
+          }
+
+          lastObsW = 0;
+          lastObsH = 0;
           fitComponentToViewport();
         };
 
@@ -6187,9 +6270,8 @@ function renderQuizPollComponent(el, container, context = {}) {
 
         // App-level listeners live on __lc and survive every Reset.
         __lc.on(window, 'resize', fitComponentToViewport);
-        const resetBtn = document.getElementById('kds-component-reset');
-        if (resetBtn) {
-          __lc.on(resetBtn, 'click', (e) => {
+        if (resetBtnEl) {
+          __lc.on(resetBtnEl, 'click', (e) => {
             e.stopPropagation();
             resetStandaloneComponent();
           });
@@ -6447,6 +6529,9 @@ function renderQuizPollComponent(el, container, context = {}) {
         slideCounter.textContent = label;
         fvCounter.textContent = label;
         progressBar.style.width = `${((curIdx + 1) / Math.max(1, total)) * 100}%`;
+        if (document.body.classList.contains('single-slide')) {
+          document.body.classList.toggle('kds-no-steps', total <= 1 && maxStep === 0);
+        }
       }
 
       function moveSlide(fromIdx, toIdx) {
@@ -6482,6 +6567,7 @@ function renderQuizPollComponent(el, container, context = {}) {
           const total = deck.slides.length;
           openMenu(e.clientX, e.clientY, [
             ['Duplicate slide', () => duplicateSlide(idx)],
+            ['Export slide as HTML', () => { const s = deck.slides[idx]; if (s) exportPlayableHtml('play', { onlySlideId: s.id }); }],
             ['Move left', () => moveSlide(idx, idx - 1), idx === 0],
             ['Move right', () => moveSlide(idx, idx + 1), idx === total - 1],
             ['Delete slide', () => deleteSlide(idx), total < 2],
@@ -7310,6 +7396,7 @@ function renderQuizPollComponent(el, container, context = {}) {
       let activeComponentExportBuild = null;
       let activeComponentExportTriggerEl = null;
       let activeComponentExportSeq = 0;
+      let activeComponentExportController = null;
 
       function fmtExportKb(bytes) {
         const n = Math.max(0, Number(bytes) || 0);
@@ -7319,8 +7406,15 @@ function renderQuizPollComponent(el, container, context = {}) {
       }
 
       function closeComponentExportModal() {
+        if (activeComponentExportController) {
+          try { activeComponentExportController.dispose(); } catch {}
+          activeComponentExportController = null;
+        }
         const modal = document.getElementById('component-export-modal');
-        if (modal) modal.classList.remove('open');
+        if (modal) {
+          modal.classList.remove('open');
+          modal.querySelector('.kds-modal-card')?.classList.remove('has-preview');
+        }
         activeComponentExportAnalysis = null;
         activeComponentExportBuild = null;
         activeComponentExportSeq++;
@@ -7373,10 +7467,14 @@ function renderQuizPollComponent(el, container, context = {}) {
         const btn = document.getElementById('btn-component-export-download');
         if (btn) { btn.disabled = true; btn.textContent = 'Exporting...'; }
         try {
-          const out = activeComponentExportBuild || (await deps.buildStandaloneComponentHtml({
+          const opts = activeComponentExportController?.getOptions?.() || {};
+          const out = activeComponentExportBuild || activeComponentExportController?.getCachedBuild?.() || (await deps.buildStandaloneComponentHtml({
             filename: analysis.filename,
             title: analysis.componentName,
             payload: analysis.payload,
+            target: opts.target,
+            outerBackground: opts.outerBackground,
+            includeReset: opts.includeReset,
             assetDecodedBytes: analysis.assetSummary?.embeddedDecodedBytes || 0,
           }));
           const link = document.createElement('a');
@@ -7468,7 +7566,15 @@ function renderQuizPollComponent(el, container, context = {}) {
             </div>`
           : '';
 
-        body.innerHTML = `
+        if (activeComponentExportController) {
+          try { activeComponentExportController.dispose(); } catch {}
+          activeComponentExportController = null;
+        }
+        const canPreview = Boolean(!analysis.blocked && analysis.payload && deps.exportPreviewHelpers?.mountComponentExportPreviewController && typeof deps.buildPreviewHtmlWithProbe === 'function');
+        const card = modal.querySelector('.kds-modal-card');
+        if (card) card.classList.toggle('has-preview', canPreview);
+
+        const controlsBlock = `
           <div class="kds-export-head-row">
             <div style="min-width:0">
               <div style="font-size:18px;font-weight:800;line-height:1.2;overflow-wrap:anywhere">${escHtml(analysis.componentName)}</div>
@@ -7476,11 +7582,12 @@ function renderQuizPollComponent(el, container, context = {}) {
             </div>
             <span class="kds-export-badge ${escHtml(badgeCode)}">${escHtml(analysis.interactionStatus.label)}</span>
           </div>
+          <div id="kds-exp-target-controls"></div>
           <div class="kds-export-meta-grid">
             <div class="kds-export-stat">
               <div class="kds-export-stat-label">Format &amp; File Size</div>
               <div class="kds-export-stat-val" id="kds-export-size-val">${analysis.blocked ? 'Blocked' : 'Measuring...'}</div>
-              <div class="kds-export-stat-detail">Standalone ${escHtml(analysis.format)} · Reset included</div>
+              <div class="kds-export-stat-detail" id="kds-export-format-detail">Standalone ${escHtml(analysis.format)} · Reset included</div>
             </div>
             <div class="kds-export-stat">
               <div class="kds-export-stat-label">Compatibility</div>
@@ -7501,11 +7608,18 @@ function renderQuizPollComponent(el, container, context = {}) {
           <div class="kds-export-breakdown" id="kds-export-breakdown" style="display:none"></div>
           ${unavailableHtml}
           ${warningsHtml}
+        `;
+
+        const actionsBlock = `
           <div class="kds-export-actions">
-            <span class="kds-export-filename" title="${escHtml(analysis.filename)}">${escHtml(analysis.filename)}</span>
+            <span class="kds-export-filename" id="kds-export-filename" title="${escHtml(analysis.filename)}">${escHtml(analysis.filename)}</span>
             <button type="button" id="btn-component-export-download" class="brutal-btn-orange px-4 py-2 rounded-lg font-mono-code text-xs font-bold" ${analysis.blocked ? 'disabled aria-disabled="true"' : ''}>${analysis.blocked ? 'Export Blocked' : 'Download HTML'}</button>
           </div>
         `;
+
+        body.innerHTML = canPreview
+          ? `<div class="kds-exp-layout"><div class="kds-exp-col-controls">${controlsBlock}</div><div class="kds-exp-col-preview" id="kds-exp-preview-host"></div></div>${actionsBlock}`
+          : `${controlsBlock}${actionsBlock}`;
 
         const dlBtn = body.querySelector('#btn-component-export-download');
         dlBtn?.addEventListener('click', downloadActiveComponentExport);
@@ -7513,8 +7627,87 @@ function renderQuizPollComponent(el, container, context = {}) {
         if (analysis.blocked) modal.querySelector('[data-cexp-close]')?.focus();
         else dlBtn?.focus();
 
-        // Build and cache exact HTML output ONCE so displayed size & breakdown match the download verbatim.
-        if (!analysis.blocked && analysis.payload && typeof deps.buildStandaloneComponentHtml === 'function') {
+        const renderBuildSummary = (built, targetOpts) => {
+          activeComponentExportBuild = built;
+          const sizeVal = body.querySelector('#kds-export-size-val');
+          const fmtDetail = body.querySelector('#kds-export-format-detail');
+          const fileEl = body.querySelector('#kds-export-filename');
+          const bdEl = body.querySelector('#kds-export-breakdown');
+          const b = built.sizeBreakdown;
+          if (sizeVal) sizeVal.textContent = fmtExportKb(b.totalBytes);
+          if (fileEl) {
+            fileEl.textContent = built.filename;
+            fileEl.title = built.filename;
+          }
+          if (fmtDetail && targetOpts) {
+            const prof = deps.exportTargetsHelpers?.getExportTargetProfile?.(targetOpts.target);
+            fmtDetail.textContent = `${prof ? prof.label : 'Standalone HTML'} · Reset ${targetOpts.includeReset ? 'included' : 'omitted'}`;
+          }
+          if (bdEl) {
+            const savedBytes =
+              Math.max(0, (b.fontBytesBefore || b.fontBytes) - b.fontBytes) +
+              Math.max(0, (b.cssBytesBefore || b.cssBytes) - b.cssBytes);
+            bdEl.style.display = 'flex';
+            bdEl.innerHTML = [
+              `<span>Engine <strong>${fmtExportKb(b.engineBytes)}</strong></span>`,
+              `<span>Fonts <strong>${fmtExportKb(b.fontBytes)}</strong></span>`,
+              `<span>CSS <strong>${fmtExportKb(b.cssBytes)}</strong></span>`,
+              `<span>Payload <strong>${fmtExportKb(b.payloadBytes)}</strong></span>`,
+              b.assetDecodedBytes ? `<span>Assets <strong>${fmtExportKb(b.assetDecodedBytes)}</strong></span>` : '',
+              `<span>Shell/CSP <strong>${fmtExportKb(b.overheadBytes)}</strong></span>`,
+              savedBytes > 0 ? `<span>Saved <strong>${fmtExportKb(savedBytes)}</strong></span>` : '',
+            ].filter(Boolean).join('');
+          }
+          if (dlBtn) { dlBtn.disabled = false; dlBtn.textContent = 'Download HTML'; }
+        };
+
+        const handleBuildError = (err) => {
+          const sizeVal = body.querySelector('#kds-export-size-val');
+          if (sizeVal) sizeVal.textContent = 'Unavailable';
+          if (dlBtn) { dlBtn.disabled = true; dlBtn.textContent = 'Export Blocked'; }
+          showToast('EXPORT PRECHECK FAILED: ' + (err?.message || 'Unable to build HTML'), 4000);
+        };
+
+        // Mount interactive preview + target switcher (single cached build per target/options).
+        if (canPreview) {
+          const controlsHost = body.querySelector('#kds-exp-target-controls');
+          const previewHost = body.querySelector('#kds-exp-preview-host');
+          const intrinsic = deps.exportPreviewHelpers.computeIntrinsicForPayloadElement(
+            { type: el.type, w: el.w, h: el.h, rot: el.rot },
+            Boolean(declRecord && declRecord.visualModel),
+            Number(declRecord?.visualModel?.width) || undefined,
+            Number(declRecord?.visualModel?.height) || undefined,
+          );
+          activeComponentExportController = deps.exportPreviewHelpers.mountComponentExportPreviewController(
+            controlsHost,
+            previewHost,
+            {
+              elementType: String(el.type || 'component'),
+              isDeclarative: Boolean(declRecord && declRecord.visualModel),
+              intrinsic,
+              initialOptions: { target: 'standalone-html' },
+              buildCleanHtml: (targetOpts) => deps.buildStandaloneComponentHtml({
+                filename: analysis.filename,
+                title: analysis.componentName,
+                payload: analysis.payload,
+                target: targetOpts.target,
+                outerBackground: targetOpts.outerBackground,
+                includeReset: targetOpts.includeReset,
+                assetDecodedBytes: as.embeddedDecodedBytes || 0,
+              }),
+              buildPreviewSrcdoc: (cleanHtml, nonce) => deps.buildPreviewHtmlWithProbe(cleanHtml, nonce),
+              onBuildReady: (built, targetOpts) => {
+                if (seq !== activeComponentExportSeq || !modal.classList.contains('open')) return;
+                renderBuildSummary(built, targetOpts);
+              },
+              onBuildError: (err) => {
+                if (seq !== activeComponentExportSeq || !modal.classList.contains('open')) return;
+                handleBuildError(err);
+              },
+              formatBytes: fmtExportKb,
+            },
+          );
+        } else if (!analysis.blocked && analysis.payload && typeof deps.buildStandaloneComponentHtml === 'function') {
           deps.buildStandaloneComponentHtml({
             filename: analysis.filename,
             title: analysis.componentName,
@@ -7522,28 +7715,10 @@ function renderQuizPollComponent(el, container, context = {}) {
             assetDecodedBytes: as.embeddedDecodedBytes || 0,
           }).then((built) => {
             if (seq !== activeComponentExportSeq || !modal.classList.contains('open')) return;
-            activeComponentExportBuild = built;
-            const sizeVal = body.querySelector('#kds-export-size-val');
-            const bdEl = body.querySelector('#kds-export-breakdown');
-            const b = built.sizeBreakdown;
-            if (sizeVal) sizeVal.textContent = fmtExportKb(b.totalBytes);
-            if (bdEl) {
-              bdEl.style.display = 'flex';
-              bdEl.innerHTML = [
-                `<span>Engine <strong>${fmtExportKb(b.engineBytes)}</strong></span>`,
-                `<span>Fonts <strong>${fmtExportKb(b.fontBytes)}</strong></span>`,
-                `<span>CSS <strong>${fmtExportKb(b.cssBytes)}</strong></span>`,
-                `<span>Payload <strong>${fmtExportKb(b.payloadBytes)}</strong></span>`,
-                b.assetDecodedBytes ? `<span>Assets <strong>${fmtExportKb(b.assetDecodedBytes)}</strong></span>` : '',
-                `<span>Shell/CSP <strong>${fmtExportKb(b.overheadBytes)}</strong></span>`,
-              ].filter(Boolean).join('');
-            }
+            renderBuildSummary(built, { target: 'standalone-html', includeReset: true });
           }).catch((err) => {
             if (seq !== activeComponentExportSeq || !modal.classList.contains('open')) return;
-            const sizeVal = body.querySelector('#kds-export-size-val');
-            if (sizeVal) sizeVal.textContent = 'Unavailable';
-            if (dlBtn) { dlBtn.disabled = true; dlBtn.textContent = 'Export Blocked'; }
-            showToast('EXPORT PRECHECK FAILED: ' + (err?.message || 'Unable to build HTML'), 4000);
+            handleBuildError(err);
           });
         }
       }
@@ -10137,6 +10312,7 @@ function inspectQuizPollComponent(el, api) {
       let _selfJumpT = 0;
       let onSlideNavigationComplete = () => {};
       function goToSlideById(id, initialStep = 0) {
+        if (!deck.slides.some(s => s.id === id)) return;
         const moved = id !== deck.currentSlideId;
         if (id === deck.currentSlideId) { const _n = Date.now(); if (_n - _selfJumpT < 400) return; _selfJumpT = _n; }   // stops enter-action self-jump loops
         if (editingTextId) finishInlineTextEdit();
@@ -11583,21 +11759,29 @@ function inspectQuizPollComponent(el, api) {
         }
       });
 
-      function customComponentExportWarnings() {
+      function customComponentExportWarnings(slidesList) {
         const missing = new Set();
-        (deck.slides || []).forEach(slide => (slide.elements || []).forEach(el => {
+        (slidesList || deck.slides || []).forEach(slide => (slide.elements || []).forEach(el => {
           if (!BUILTIN_COMPONENT_TYPES.has(el.type) && !COMPONENT_REGISTRY.has(el.type)) missing.add(el.type);
         }));
         return Array.from(missing);
       }
 
-      async function exportPlayableHtml(mode) {
-        const missingTypes = customComponentExportWarnings();
-        if (missingTypes.length) showToast(`CUSTOM COMPONENTS NOT AVAILABLE: ${missingTypes.join(', ')}`, 6500);
+      async function exportPlayableHtml(mode, opts = {}) {
+        const onlySlideId = typeof opts?.onlySlideId === 'string' && opts.onlySlideId ? opts.onlySlideId : undefined;
         if (editingTextId) finishInlineTextEdit();
+        const slidesAll = deck.slides || [];
+        const targetIdx = onlySlideId ? slidesAll.findIndex(s => s && String(s.id) === onlySlideId) : -1;
+        if (onlySlideId && targetIdx < 0) {
+          showToast('EXPORT FAILED: SLIDE NOT FOUND', 5000);
+          return;
+        }
+        const targetSlides = onlySlideId ? [slidesAll[targetIdx]] : slidesAll;
+        const missingTypes = customComponentExportWarnings(targetSlides);
+        if (missingTypes.length) showToast(`CUSTOM COMPONENTS NOT AVAILABLE: ${missingTypes.join(', ')}`, 6500);
         try {
           const usedTypes = new Set();
-          (deck.slides || []).forEach(slide => (slide.elements || []).forEach(el => usedTypes.add(el.type)));
+          targetSlides.forEach(slide => (slide.elements || []).forEach(el => usedTypes.add(el.type)));
           const payload = serializeDeckModel();
           const usedDeclarative = [];
           const records = window.KineticComponentManager?.getDeclarativeRecords?.() || [];
@@ -11614,6 +11798,7 @@ function inspectQuizPollComponent(el, api) {
             deckTitle: deck.title || 'Interactive Presentation',
             payload,
             customComponentSources: [],
+            ...(onlySlideId ? { onlySlideId } : {}),
           });
           const link = document.createElement('a');
           link.href = URL.createObjectURL(new Blob([out.html], { type: 'text/html;charset=utf-8' }));
@@ -11623,8 +11808,12 @@ function inspectQuizPollComponent(el, api) {
           link.remove();
           setTimeout(() => URL.revokeObjectURL(link.href), 1500);
           fileDropdown.classList.add('hidden');
-          if (exportMode !== 'present') markBackupDone();
-          showToast(exportMode === 'edit' ? 'EXPORTED EDITABLE HTML' : 'EXPORTED HTML');
+          if (!onlySlideId && exportMode !== 'present') markBackupDone();
+          showToast(
+            onlySlideId
+              ? `EXPORTED SLIDE ${targetIdx + 1} AS HTML`
+              : (exportMode === 'edit' ? 'EXPORTED EDITABLE HTML' : 'EXPORTED HTML'),
+          );
         } catch (err) {
           console.error(err);
           showToast('EXPORT FAILED: ' + (err?.message || 'Unable to generate HTML'), 5000);
@@ -11632,6 +11821,11 @@ function inspectQuizPollComponent(el, api) {
       }
 
       document.getElementById('file-export-html').addEventListener('click', () => exportPlayableHtml());
+      document.getElementById('file-export-slide-html')?.addEventListener('click', () => {
+        const cur = getCurrentSlide();
+        if (!cur) { showToast('NO SLIDE TO EXPORT', 4000); return; }
+        exportPlayableHtml('play', { onlySlideId: cur.id });
+      });
       document.getElementById('file-export-edit-html').addEventListener('click', () => exportPlayableHtml('edit'));
 
       document.getElementById('file-export').addEventListener('click', () => {
@@ -12688,9 +12882,14 @@ function inspectQuizPollComponent(el, api) {
             console.warn('Could not read embedded presentation:', err);
           }
           document.body.classList.add('player-only');
+          if (embeddedDeckEl?.dataset.singleSlide === '1') {
+            document.body.classList.add('single-slide');
+          }
           deckTitleInput.readOnly = true;
           speakerTextarea.readOnly = true;
-          document.title = `${deck.title || 'Interactive Presentation'} — Kinetic Player`;
+          document.title = embeddedDeckEl?.dataset.singleSlide === '1'
+            ? (document.title || `${deck.title || 'Interactive Presentation'} — Kinetic Player`)
+            : `${deck.title || 'Interactive Presentation'} — Kinetic Player`;
         } else {
           try {
             let saved = null;

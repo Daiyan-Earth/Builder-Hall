@@ -1,0 +1,932 @@
+# BUILDER HALL — RELEASE 3: PORTABILITY
+## Full Implementation Instructions
+
+Repository: https://github.com/Daiyan-Earth/Builder-Hall
+
+You are acting as the principal software architect and senior full-stack engineer responsible for implementing Builder Hall Release 3.
+
+The Release 3 architecture and implementation plan has been reviewed and approved in principle.
+
+**Your task is now to IMPLEMENT Release 3, not produce another planning document.**
+
+Implement all required milestones, integrate them into the existing application, test the result, and provide a complete implementation report.
+
+Do not stop after creating an architecture, writing placeholder modules, or completing only the first milestone.
+
+---
+
+# 1. PRODUCT OBJECTIVE
+
+Builder Hall is an interactive presentation and artifact-building application.
+
+Users create interactive components and should be able to export individual components for independent use.
+
+Our product philosophy:
+
+- Easy to design.
+- Easy to build.
+- No unnecessary complexity.
+- Reusable and portable components.
+- Unique and visually appealing designs.
+- Components should function independently of the original presentation.
+
+The central Release 3 objective is:
+
+**Transform exported Builder Hall components from full-page HTML applications into compact, intrinsically sized, transparent-capable, container-responsive portable components.**
+
+A user should be able to:
+
+1. Create an interactive component in Builder Hall.
+2. Export only that component.
+3. Import or use it through a supported external workflow.
+4. Position it alongside other design elements.
+5. Resize it.
+6. Keep its content responsive and functional.
+7. Continue using the surrounding design normally.
+
+Our primary target is Canva, but do not make promises about capabilities that Canva has not demonstrated.
+
+---
+
+# 2. START BY VERIFYING THE CURRENT REPOSITORY
+
+Before making changes:
+
+1. Inspect the current working directory.
+2. Identify the current branch and latest commit if Git metadata is available.
+3. Compare the working copy with the latest intended main-branch state.
+4. Check for uncommitted changes.
+5. Identify any changes already made since the reviewed Release 3 plan.
+6. Inspect the current export implementation, runtime, templates, and test architecture.
+7. Run the existing baseline tests and production build.
+
+Previously reviewed baseline:
+- 88 unit tests passed.
+- 14 Playwright E2E tests passed.
+- Production build passed.
+- CSP verification passed.
+
+These are historical reference results, not guaranteed current results. Verify the actual current workspace.
+
+If Git metadata is unavailable, say so explicitly. Do not pretend that the workspace has been verified against the latest remote main branch.
+
+**Do not overwrite unrelated user changes.**
+
+Do not reset or discard existing work.
+
+Do not make assumptions about files based only on the earlier implementation plan. Inspect the actual code and call graph.
+
+---
+
+# 3. PRESERVE RELEASE 1 AND RELEASE 2.1
+
+These releases are completed foundations.
+
+## Release 1 — Export Foundation
+
+- Universal component export engine.
+- Export interface.
+- Isolated standalone runtime.
+- Component-only HTML export.
+- Working Before/After export example.
+
+## Release 2 — Component Compatibility
+
+- Interactive component support.
+- Static element support.
+- Declarative component support.
+- Dependency and asset handling.
+- Compatibility registry.
+- Export-time validation.
+- Standalone boot validation.
+- Fail-closed initialization.
+- Asset budgets.
+- Security and CSP validation.
+- E2E verification.
+
+Release 2.1 introduced additional hardening.
+
+### Non-negotiable protections
+
+Preserve the existing:
+
+- `COMPONENT_EXPORT_COMPAT` own-property validation.
+- `BASIC_STATIC_TYPES` validation.
+- `validateStandaloneComponentPayload()`.
+- `validateDeclarativeRecord()`.
+- Compatibility checks at export time and runtime boot.
+- Fail-closed initialization.
+- SHA-256 hash-locked script CSP.
+- Asset validation and decoded-byte accounting.
+- Unsafe-key and unsafe-scheme rejection.
+- Declarative schema validation.
+- Export payload isolation.
+
+Previously established asset limits were:
+
+- 1.50 MB per embedded asset.
+- 3.50 MB combined decoded embedded assets.
+- 200,000 characters for declarative image URLs.
+- 5.50 MB serialized UTF-8 payload.
+
+Verify these limits in the current source before changing anything.
+
+Do not weaken them or bypass them.
+
+**The existing standalone HTML export must continue working.**
+
+Do not rewrite Release 1 or Release 2 to make Release 3 easier.
+
+---
+
+# 4. MILESTONE 3.0 — CANVA FEASIBILITY AND INTEGRATION
+
+Implement the feasibility tools and controlled test artifacts first.
+
+This milestone must not become an excuse to stop the rest of Release 3.
+
+If a real Canva Desktop session is unavailable, complete the controlled PoC files and documentation, mark the manual test as pending, and continue with the portable component implementation.
+
+## A. Create controlled PoC artifacts
+
+Prepare these test variants using a scratch area or development-only fixtures.
+
+Do not replace the production exporter merely to create test files.
+
+**Test A — Static HTML without CSP**
+
+A small, explicitly sized HTML component with no JavaScript.
+
+**Test B — Interactive HTML without CSP**
+
+The same basic structure with a simple interactive counter.
+
+**Test C — Identical interactive HTML with CSP**
+
+Exactly the same content as Test B, with a strict CSP added.
+
+**Test D — Actual Builder Hall component**
+
+Use an actual exported interactive component, preferably `quiz-poll` or `diff-slider`, with the production runtime and existing validation.
+
+For each test, document what variable it isolates.
+
+## B. Test Canva Desktop where possible
+
+Test:
+
+1. HTML import.
+2. Whether JavaScript executes.
+3. Whether the result becomes a Code design or individual element.
+4. Whether it can be placed inside an existing presentation.
+5. Whether it can be independently resized.
+6. Whether it can be repositioned.
+7. Whether its internal layout adapts.
+8. Whether ordinary surrounding elements remain selectable.
+9. Whether transparency survives.
+10. Whether CSS, fonts, assets, and CSP survive.
+11. Whether interactions work in Preview.
+12. Whether interactions work in Published View.
+
+Do not claim these tests passed without actual evidence.
+
+If Canva access is unavailable, record them as pending manual tests.
+
+## C. Separate the export promises
+
+Keep these products distinct:
+
+**Standalone HTML**
+- Existing browser and offline use.
+- Existing full-page viewing experience.
+- Preserved compatibility.
+
+**Portable Component HTML**
+- Component-first dimensions.
+- Compact outer shell.
+- Transparent outer background by default.
+- No unnecessary viewport sizing.
+- Responsive internal layout.
+- Single-file export.
+- Suitable for supported HTML/iframe environments.
+
+**Canva HTML Import**
+- A Canva-oriented profile of the portable component export.
+- Available with an honest compatibility notice.
+- Do not claim that it becomes a native independent Canva widget unless demonstrated.
+
+Do not create a false native Canva component export.
+
+A native Canva integration is a separate future initiative requiring its own feasibility and application architecture.
+
+---
+
+# 5. MILESTONE 3.1 — COMPONENT-FIRST EXPORT FOUNDATION
+
+This is the highest-priority implementation.
+
+Inspect the complete export pipeline and identify where the existing full-page behavior is introduced.
+
+Investigate:
+
+- HTML and body styles.
+- `#kds-component-host`.
+- `#kds-component-frame`.
+- Intrinsic component dimensions.
+- Outer padding.
+- Background painting.
+- Reset button positioning.
+- Viewport sizing.
+- Transform scaling.
+- Exported CSS.
+- Runtime initialization.
+- Component rendering.
+
+## A. Intrinsic dimensions
+
+The export must use the actual component geometry, not the presentation dimensions.
+
+Derive initial width and height from:
+
+- Authored element dimensions.
+- Declarative visual model dimensions where relevant.
+- Rotation bounding dimensions.
+- Actual component visual geometry.
+
+Do not default a small component to 1280 × 720 or 1920 × 1080.
+
+Expose appropriate intrinsic sizing metadata.
+
+Maintain the correct dimensions for rotated components.
+
+Avoid adding arbitrary whitespace around a component.
+
+## B. Independent export profiles
+
+Implement a small, maintainable export-target architecture.
+
+At minimum:
+
+- `standalone-html`
+- `portable-component`
+- `canva-html-import` where the workflow is sufficiently documented and accurately labelled.
+
+Reuse the shared analyzer, payload validation, asset collection, and runtime engine.
+
+Do not duplicate the entire exporter.
+
+Do not create a separate forked mini-runtime.
+
+## C. Component-first shell
+
+For `portable-component` and the Canva-oriented profile:
+
+- Remove unnecessary viewport-height dependencies.
+- Remove unnecessary viewport-width dependencies.
+- Remove full-page background painting.
+- Remove unnecessary exterior padding.
+- Remove full-screen centering containers.
+- Avoid viewport-anchored fixed overlays.
+- Set explicit component dimensions.
+- Keep the outer container transparent by default.
+- Preserve the component's own internal visual design.
+- Keep all styles appropriately scoped.
+
+Do not blindly remove every use of `100vh`, `100vw`, or fixed positioning from the shared runtime. Apply target-specific changes.
+
+Do not break the standalone viewing experience.
+
+## D. Reset control
+
+Reset must be optional at export time.
+
+Recommended defaults:
+
+- Standalone HTML: preserve its existing Reset behavior unless a deliberate, tested improvement is necessary.
+- Portable Component: Reset inside the component's own bounds.
+- Canva HTML Import: Reset off by default, with the option to enable it.
+
+When enabled inside a component-first export:
+
+- Position it relative to the component frame.
+- Do not anchor it to the browser viewport.
+- Do not create invisible overlays.
+- Ensure it does not block surrounding content.
+- Keep it keyboard accessible.
+- Ensure it does not clip outside the component.
+
+---
+
+# 6. MILESTONE 3.2 — RESPONSIVE COMPONENT RUNTIME
+
+An imported component must not merely become smaller.
+
+Its internal layout should adapt to its available width and height.
+
+This is critical.
+
+## A. Use browser-native responsive techniques
+
+Prefer:
+
+- CSS Grid.
+- Flexbox.
+- CSS container queries.
+- `clamp()`.
+- Responsive typography.
+- Responsive spacing.
+- Appropriate aspect ratios.
+- `ResizeObserver` when JavaScript recalculation is genuinely necessary.
+
+Use `container-type: inline-size` as the default for width-responsive components.
+
+Use `container-type: size` only where both dimensions are explicitly definite and testing confirms no intrinsic-sizing problems.
+
+Do not rely on universal `transform: scale()`.
+
+Scaling may remain appropriate for SVG geometry and other proportionally scalable visuals, but not as the universal text/control layout strategy.
+
+## B. Responsive behavior by component type
+
+Inspect all supported built-in components and implement responsive behavior appropriate to each type.
+
+Pay particular attention to:
+
+- Quiz and poll.
+- Calculator and slider.
+- Before/After comparison.
+- Hotspot reveal.
+- Flip card.
+- Drag and match.
+- Timeline.
+- Media block.
+- Tabs.
+- Index grid.
+- Chart block.
+- Data graph.
+- Function graph.
+- Network graph.
+- Table.
+- Code walkthrough.
+- Custom declarative components.
+
+Examples:
+
+- Quiz choices should wrap and stack when necessary.
+- Chart labels and legends should adapt to available space.
+- Tables should use an appropriate compact layout or internal horizontal scrolling.
+- Timelines should wrap their navigation.
+- Code walkthroughs should stack their explanation panel when narrow.
+- Declarative components should adapt font sizes, spacing, and text wrapping without clipping.
+
+Do not make all components use identical responsive rules.
+
+## C. Minimum dimensions
+
+Define sensible per-component minimum-size guidance.
+
+These dimensions should usually produce warnings rather than silently changing the user's chosen size.
+
+Examples of useful warnings:
+
+- "Some text may become clipped at this size."
+- "Chart labels may be difficult to read."
+- "Controls may become too small."
+- "Consider increasing the component height."
+
+Only enforce a hard minimum where a component genuinely cannot function below it.
+
+Explain the reason for any hard minimum.
+
+## D. ResizeObserver
+
+Use one carefully scoped observer where practical.
+
+Requirements:
+
+- Attach only when a component needs live JS geometry updates.
+- Keep it within the disposable component mount lifecycle.
+- Disconnect it on Reset and unmount.
+- Avoid duplicate observers.
+- Debounce expensive calculations using `requestAnimationFrame`.
+- Preserve interaction state.
+- Preserve keyboard focus.
+- Update chart/graph geometry without rebuilding the component.
+
+Do not introduce resize loops.
+
+Test repeated shrinking and expanding.
+
+---
+
+# 7. MILESTONE 3.3 — INTERACTIVE EXPORT PREVIEW
+
+Create a preview that behaves as closely as possible to the downloaded HTML.
+
+Do not build a fake preview with different rendering behavior.
+
+## A. Export modal
+
+Introduce a clean target selector:
+
+- Standalone HTML.
+- Portable Component.
+- Canva HTML Import, with an appropriate experimental/unverified notice until confirmed.
+
+Keep the current export interface recognizable.
+
+Provide:
+
+- Component information.
+- Selected export target.
+- Component width and height.
+- Background options.
+- Reset visibility option.
+- File size.
+- Asset information.
+- Compatibility notes.
+- Warnings.
+- Download action.
+- Canva import instructions where applicable.
+
+Avoid making the export UI unnecessarily complicated.
+
+## B. Live preview
+
+Render the actual generated export HTML inside a sandboxed iframe.
+
+Use:
+
+`sandbox="allow-scripts"`
+
+Do not add `allow-same-origin` or unnecessary permissions simply to make preview diagnostics easier.
+
+Preview must support:
+
+- Original size.
+- Compact preset.
+- Medium preset.
+- Wide preset.
+- Manual width.
+- Manual height.
+- Aspect-ratio lock.
+- Transparent checkerboard backdrop.
+- Light backdrop.
+- Dark backdrop.
+
+The component must remain interactive in the preview.
+
+## C. Diagnostic messaging
+
+The downloaded HTML must contain zero preview-only diagnostic or messaging code.
+
+Use an ephemeral diagnostic probe only in the preview HTML.
+
+Implement a strict nonce-gated message protocol.
+
+Requirements:
+
+- Generate a fresh cryptographically random nonce for each preview.
+- Parent and preview must validate the expected message type and nonce.
+- Parent must validate `event.source`.
+- Preview must validate that the message came from its parent.
+- Validate all numeric fields.
+- Reject unexpected keys and malformed messages.
+- Return only numeric layout measurements and boolean status.
+- Never expose HTML, payloads, variables, or user content.
+- Never weaken sandbox isolation.
+- Do not rely solely on `window.parent !== window`.
+
+The preview may report:
+
+- Horizontal overflow.
+- Vertical overflow.
+- Clipped child count.
+- Scroll width and height.
+- Client width and height.
+- Below-minimum dimension warnings.
+
+If robust diagnostics cannot be implemented without weakening isolation or CSP, deliver the secure preview first and clearly label diagnostics as unavailable rather than bypassing protections.
+
+## D. Exact export parity
+
+Use one cached clean export build for:
+
+- Displayed file size.
+- Downloaded HTML.
+- Asset breakdown.
+- Preview source before the isolated diagnostic probe is appended.
+
+When export target or material export options change, invalidate the cache correctly.
+
+The preview must use the same payload, styles, fonts, and runtime as the downloaded output.
+
+Document the small preview-only diagnostic difference.
+
+---
+
+# 8. MILESTONE 3.4 — ASSET OPTIMIZATION AND HARDENING
+
+Optimize exported HTML without sacrificing appearance or reliability.
+
+The current template reportedly includes substantial amounts of engine, fonts, and Studio CSS.
+
+Verify current production measurements before optimizing.
+
+## A. Keep the single-source engine
+
+Continue using the existing shared engine.
+
+Do not create a second runtime just to reduce file size.
+
+Only reconsider this if actual measurements demonstrate a compelling technical need.
+
+## B. Font trimming
+
+Implement deterministic font selection based on:
+
+- Theme typography.
+- Component styles.
+- Declarative component parts.
+- CSS custom properties.
+- Renderer defaults.
+- Runtime-dependent font requirements.
+
+Account for dynamically applied font classes.
+
+Preserve all necessary fallback font stacks.
+
+Do not remove a font simply because it is not directly referenced in the initial component HTML.
+
+## C. CSS optimization
+
+Be conservative.
+
+Prefer an explicit, tested denylist of exclusively editor-only selectors.
+
+Do not use broad regular expressions to delete CSS.
+
+Do not assume every utility class used by a component is statically visible in the initial HTML. The runtime may construct classes dynamically.
+
+Preserve:
+
+- Theme tokens.
+- Font and color variables.
+- Keyframes.
+- Component styles.
+- Runtime-generated utility styles.
+- Base and reset rules.
+- Responsive rules.
+- Declarative component styles.
+
+Only introduce a CSS parsing dependency if the existing project lacks a suitable capability and the benefit justifies the dependency.
+
+If reliable CSS trimming cannot be achieved safely, defer aggressive trimming rather than breaking components.
+
+## D. Measure real savings
+
+Report before-and-after byte sizes for representative exports:
+
+- Static text.
+- Before/After comparison.
+- Quiz/poll.
+- Chart.
+- Graph.
+- Declarative component.
+
+Report total output sizes as well as savings by segment.
+
+Do not invent or estimate test results.
+
+---
+
+# 9. SECURITY AND CSP
+
+Security protections must remain effective across every export target.
+
+Preserve:
+
+- Release 2.1 payload validation.
+- Compatibility registration.
+- Asset size limits.
+- Unsafe URL scheme checks.
+- Unsafe SVG restrictions.
+- Declarative schema validation.
+- Unsafe-key rejection.
+- Fail-closed standalone boot.
+- No arbitrary JavaScript execution from declarative content.
+- No `eval()`.
+- No `new Function()`.
+- No unsafe dynamic script loaders.
+- No weakening of `script-src` CSP.
+- No accidental exposure of editor application state.
+
+Recompute SHA-256 script hashes whenever generated HTML scripts change.
+
+Ensure the export template synchronization script remains in parity with the production HTML builder.
+
+Any new preview-only script must be included in the appropriate preview CSP hash without changing the downloadable export's CSP unnecessarily.
+
+Security must be verified, not merely described.
+
+---
+
+# 10. MODULARITY AND FILE ORGANIZATION
+
+The existing `runtime.js` is very large.
+
+Avoid adding hundreds of lines of unrelated export logic to it.
+
+Where the current build system permits, create focused modules such as:
+
+- `src/studio/exportTargets.ts`
+- `src/studio/exportTargets.test.ts`
+- `src/studio/exportPreview.ts`
+- `src/studio/exportOptimizer.ts`
+- `src/studio/exportOptimizer.test.ts`
+
+These are suggested names. Follow existing naming, import, and build conventions if they differ.
+
+Keep each module focused and testable.
+
+Suggested responsibilities:
+
+`exportTargets.ts`
+- Export target registry.
+- Export defaults.
+- Intrinsic dimension calculations.
+- Rotation geometry.
+- Minimum-size guidance.
+- Target-specific documentation.
+
+`exportPreview.ts`
+- Preview iframe lifecycle.
+- Dimension presets.
+- Manual size controls.
+- Aspect-ratio lock.
+- Backdrop controls.
+- Nonce-gated diagnostics.
+- Message validation.
+
+`exportOptimizer.ts`
+- Font reference collection.
+- Conservative CSS trimming.
+- Byte-size measurement.
+- Optimization report.
+
+Avoid circular dependencies.
+
+Avoid unnecessary abstractions.
+
+Do not introduce a generic plugin platform.
+
+---
+
+# 11. PERFORMANCE AND TESTING
+
+The implementation must include reliable automated testing without creating an unnecessarily slow test suite.
+
+Previously, the project had a problem where comprehensive tests took too long.
+
+Do not repeat that mistake.
+
+## A. Unit testing
+
+Add focused tests for:
+
+- Export target profiles.
+- Target defaults.
+- Intrinsic dimension calculation.
+- Rotation bounds.
+- Minimum-size warnings.
+- HTML shell generation.
+- Transparent background rules.
+- Reset option behavior.
+- Font trimming.
+- CSS trimming.
+- Preview message validation.
+- Invalid nonces.
+- Invalid message sources.
+- NaN and infinite values.
+- Unexpected message keys.
+- CSP generation.
+- Export cache invalidation.
+
+Preserve existing Release 2.1 tests.
+
+## B. Browser tests
+
+Add representative Playwright tests for:
+
+- Standalone export regression.
+- Portable component export.
+- Component transparency.
+- Initial dimensions.
+- Responsive resizing.
+- Interactive state preservation.
+- Reset behavior.
+- Preview interaction.
+- Preview diagnostic messaging.
+- Download integrity.
+- CSP checks.
+
+Use a representative set of component types for browser E2E tests.
+
+Cover the broader compatibility matrix through unit tests and focused renderer checks where practical.
+
+Do not run every component at every size in multiple redundant browser suites.
+
+## C. Required regression checks
+
+Run:
+
+- Lint.
+- Type checking.
+- Unit tests.
+- Production build.
+- CSP verification.
+- Focused export E2E tests.
+- Full existing regression suite at the appropriate final verification stage.
+
+Avoid repeatedly running the entire E2E suite after every small edit.
+
+Use targeted tests during implementation and the full suite before declaring completion.
+
+If a test fails:
+
+1. Identify the actual cause.
+2. Fix the underlying issue.
+3. Rerun the relevant tests.
+4. Do not silently skip or delete the failing test.
+
+Do not inflate test counts with meaningless tests.
+
+---
+
+# 12. DOCUMENTATION
+
+Update `walkthrough.md` or the existing documentation structure.
+
+Document:
+
+- Export target differences.
+- Standalone vs Portable Component.
+- Canva HTML import instructions.
+- Current verified Canva capabilities.
+- Current unverified Canva limitations.
+- Component sizing behavior.
+- Responsive behavior.
+- Reset options.
+- Asset optimization.
+- Export size measurements.
+- Security guarantees.
+- Manual Canva acceptance test procedure.
+
+Do not document unverified behavior as a completed feature.
+
+Maintain a clear distinction between automated test results and manual Canva test results.
+
+---
+
+# 13. IMPLEMENT ALL MILESTONES
+
+Implement the following sequence:
+
+### Milestone 3.0 — Canva Feasibility and Integration
+- Controlled PoC files.
+- Canva test documentation.
+- Export workflow distinctions.
+- Honest compatibility status.
+- Continue implementation even if live Canva testing is unavailable.
+
+### Milestone 3.1 — Component-First Export
+- Target registry.
+- Portable component export.
+- Intrinsic geometry.
+- Transparent outer shell.
+- Component-scoped Reset.
+- Preserve standalone export.
+
+### Milestone 3.2 — Responsive Runtime
+- Container-aware CSS.
+- Component-specific compact layouts.
+- Targeted ResizeObserver.
+- Interaction-state preservation.
+
+### Milestone 3.3 — Interactive Preview
+- Export target selector.
+- Real-runtime sandboxed preview.
+- Dimension presets.
+- Manual controls.
+- Aspect-ratio lock.
+- Background controls.
+- Secure diagnostics.
+- Download parity.
+
+### Milestone 3.4 — Optimization and Hardening
+- Font optimization.
+- Conservative CSS optimization.
+- Performance measurement.
+- Complete regression testing.
+- Documentation.
+- Final security verification.
+
+Complete the entire Release 3 implementation within the available working session.
+
+Do not stop after producing a plan.
+
+Do not ask for approval after each milestone.
+
+Make sensible implementation decisions consistent with the product objectives and document any decision that genuinely remains unresolved.
+
+---
+
+# 14. SPECIAL RULES FOR CANVA COMPATIBILITY
+
+This section is particularly important.
+
+Do not confuse the following:
+
+1. A correctly sized HTML document.
+2. A Canva Code design.
+3. A native interactive Canva Code element.
+4. A resizable rich-media embed.
+5. A Canva App.
+
+A successful portable HTML export does not automatically prove native Canva compatibility.
+
+If live Canva Desktop testing cannot be performed:
+
+- Implement the portable HTML target.
+- Prepare the Canva-oriented HTML profile if technically appropriate.
+- Display accurate compatibility information.
+- Include the import guide.
+- Keep the native Canva integration status as unverified.
+- Document the manual test.
+
+Do not add an arbitrary hosted iframe solution and call it complete.
+
+Do not tell users that the imported HTML will definitely behave like a native resizable Canva component unless the workflow has actually been demonstrated.
+
+If the direct HTML import approach fails, retain the portable export functionality and document the separate Canva App/native integration path for future work.
+
+---
+
+# 15. DEFINITION OF DONE
+
+Release 3 is complete only when:
+
+1. Existing standalone HTML export continues working.
+2. Portable component HTML exports individual components using their actual dimensions.
+3. Outer background and component background are handled separately.
+4. No unnecessary full-page overlays or backgrounds are generated.
+5. Reset is correctly scoped and configurable.
+6. Components respond appropriately to container resizing.
+7. Interaction state survives repeated resizing.
+8. The export preview uses the actual export runtime.
+9. Preview diagnostics are isolated and secure.
+10. Downloaded HTML contains no preview-only messaging code.
+11. Asset optimization produces measured improvements without visual regressions.
+12. Release 1 and Release 2.1 security protections remain intact.
+13. Existing and new automated tests pass.
+14. Production build and CSP checks pass.
+15. Documentation accurately explains verified and unverified Canva behavior.
+
+Most importantly:
+
+**The exported component must no longer behave like an entire presentation page when the intended export is a small component.**
+
+A user should be able to use the component as a compact, independently sized artifact wherever the destination platform supports that workflow.
+
+---
+
+# 16. FINAL IMPLEMENTATION REPORT
+
+After implementation, provide:
+
+1. Summary of completed milestones.
+2. Exact list of modified files.
+3. Exact list of newly created files.
+4. Architectural changes.
+5. Export target behavior.
+6. Responsive behavior by component category.
+7. Preview and diagnostics implementation.
+8. Asset optimization results and exact byte savings.
+9. Security measures preserved.
+10. Test commands executed and actual results.
+11. Production build status.
+12. CSP verification status.
+13. Canva Desktop verification status.
+14. Known limitations.
+15. Remaining manual steps, if any.
+16. Git diff summary.
+
+Clearly distinguish completed, partially completed, and unverified work.
+
+Do not claim success for tests that were not executed.
+
+Do not report Canva compatibility as verified without a real Canva Desktop test.
+
+Do not commit or push changes unless explicitly requested.
+
+**Begin implementation now.**

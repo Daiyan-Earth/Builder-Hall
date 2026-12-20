@@ -52,7 +52,7 @@ import {
 } from './patterns.ts';
 import * as themeStudioHelpers from './themeStudio.ts';
 import { mountThemeStudioUI } from './themeStudioUI.js';
-import { buildStandaloneHtml, buildStandaloneComponentHtml } from './exportStandalone.ts';
+import { buildStandaloneHtml, buildStandaloneComponentHtml, buildPreviewHtmlWithProbe } from './exportStandalone.ts';
 import {
   STARTER_DIAGRAM_SVG,
   STARTER_MEDIA_SVG,
@@ -60,6 +60,9 @@ import {
   safeImgSrcOrStarter,
 } from './starterAssets.ts';
 import * as componentExportHelpers from './componentExport.ts';
+import * as exportTargetsHelpers from './exportTargets.ts';
+import * as exportOptimizerHelpers from './exportOptimizer.ts';
+import * as exportPreviewHelpers from './exportPreview.ts';
 import htmlToImage from './vendor/htmlToImage.js';
 import {
   THEME_ROLE_CSS,
@@ -162,7 +165,11 @@ export function mountStudio(root: HTMLElement): () => void {
     highlightCodeLine,
     buildStandaloneHtml,
     buildStandaloneComponentHtml,
+    buildPreviewHtmlWithProbe,
     componentExportHelpers,
+    exportTargetsHelpers,
+    exportOptimizerHelpers,
+    exportPreviewHelpers,
     starterAssets: {
       STARTER_DIAGRAM_SVG,
       STARTER_MEDIA_SVG,

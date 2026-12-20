@@ -980,3 +980,361 @@ test.describe('Release 2 standalone component export suite', () => {
     expect(downloads).toEqual([]);
   });
 });
+
+async function exportWithTarget(
+  page: Page,
+  target: 'standalone-html' | 'portable-component' | 'canva-html-import',
+  opts: { includeReset?: boolean; outerBackground?: 'theme' | 'transparent' } = {},
+): Promise<ExportResult> {
+  const exportBtn = page.locator('#sel-pill button[data-act="export"]');
+  await expect(exportBtn).toBeVisible();
+  await exportBtn.click();
+
+  const modal = page.locator('#component-export-modal');
+  await expect(modal).toHaveClass(/open/);
+  await modal.locator(`.kds-exp-target-btn[data-target="${target}"]`).click();
+  await expect(modal.locator(`.kds-exp-target-btn[data-target="${target}"]`)).toHaveClass(/is-active/);
+
+  if (typeof opts.includeReset === 'boolean') {
+    const resetCb = modal.locator('#kds-exp-include-reset');
+    if ((await resetCb.isChecked()) !== opts.includeReset) await resetCb.click();
+  }
+  if (opts.outerBackground) {
+    const wantTransparent = opts.outerBackground === 'transparent';
+    const bgCb = modal.locator('#kds-exp-bg-transparent');
+    if ((await bgCb.isChecked()) !== wantTransparent) await bgCb.click();
+  }
+
+  const displayedSize = await waitForMeasuredSize(page);
+  const modalText = (await modal.innerText()).trim();
+
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('#btn-component-export-download').click();
+  const download = await downloadPromise;
+  const filename = download.suggestedFilename();
+  const tmpPath = path.join(os.tmpdir(), `kds-r3-${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${filename}`);
+  await download.saveAs(tmpPath);
+  const html = fs.readFileSync(tmpPath, 'utf8');
+  const sizeBytes = Buffer.byteLength(html, 'utf8');
+  fs.unlinkSync(tmpPath);
+
+  await expect(modal).not.toHaveClass(/open/);
+  return { filename, html, sizeBytes, modalText, displayedSize };
+}
+
+test.describe('Release 3 portability & live preview suite', () => {
+  test('portable component export uses intrinsic bounds, transparent outer body, zero 100vh/100vw, component-scoped Reset, and zero preview probe code', async ({ page, browser }) => {
+    await page.goto('/#6');
+    await page.waitForSelector('#artboard-elements .el-node[data-el-type="diff-slider"]');
+    await selectElementByType(page, 'diff-slider');
+
+    const portExp = await exportWithTarget(page, 'portable-component');
+    assertStrictStandaloneShell(portExp.html);
+    expect(portExp.filename).toBe('before-after-comparison-portable.html');
+    // Downloaded HTML must NEVER contain ephemeral preview probe/postMessage code.
+    expect(portExp.html).not.toContain('kds-layout-req');
+    expect(portExp.html).not.toContain('kds-layout-report');
+    expect(portExp.html).not.toContain('kds-preview-probe');
+
+    const expectedDisplay = portExp.sizeBytes >= 1024 * 1024
+      ? `${(portExp.sizeBytes / (1024 * 1024)).toFixed(2)} MB`
+      : `${(portExp.sizeBytes / 1024).toFixed(1)} KB`;
+    expect(portExp.displayedSize).toBe(expectedDisplay);
+
+    await withIsolatedExport(browser, portExp.html, { viewport: { width: 1440, height: 900 } }, async (ip) => {
+      const stats = await ip.evaluate(() => {
+        const html = document.documentElement;
+        const body = document.body;
+        const host = document.getElementById('kds-component-host')!;
+        const frame = document.getElementById('kds-component-frame')!;
+        const reset = document.getElementById('kds-component-reset')!;
+        const bStyle = getComputedStyle(body);
+        const hStyle = getComputedStyle(host);
+        const rStyle = getComputedStyle(reset);
+        const bRect = body.getBoundingClientRect();
+        const intW = Number(body.getAttribute('data-intrinsic-width'));
+        const intH = Number(body.getAttribute('data-intrinsic-height'));
+        return {
+          target: body.getAttribute('data-kds-target'),
+          bgMode: body.getAttribute('data-kds-bg'),
+          bgColor: bStyle.backgroundColor,
+          padX: parseFloat(hStyle.paddingLeft) + parseFloat(hStyle.paddingRight),
+          padY: parseFloat(hStyle.paddingTop) + parseFloat(hStyle.paddingBottom),
+          bodyW: Math.round(bRect.width),
+          bodyH: Math.round(bRect.height),
+          intW,
+          intH,
+          resetInsideFrame: frame.contains(reset),
+          resetPos: rStyle.position,
+        };
+      });
+      expect(stats.target).toBe('portable-component');
+      expect(stats.bgMode).toBe('transparent');
+      expect(stats.bgColor).toBe('rgba(0, 0, 0, 0)');
+      expect(stats.padX).toBe(0);
+      expect(stats.padY).toBe(0);
+      // Intrinsic sizing: must NOT stretch to 1440x900 browser viewport!
+      expect(stats.bodyW).toBe(stats.intW);
+      expect(stats.bodyH).toBe(stats.intH);
+      expect(stats.bodyW).toBeLessThan(1200);
+      expect(stats.resetInsideFrame).toBe(true);
+      expect(stats.resetPos).toBe('absolute');
+    });
+
+    // Reset toggle OFF completely omits #kds-component-reset from the exported DOM shell.
+    await selectElementByType(page, 'diff-slider');
+    const noResetExp = await exportWithTarget(page, 'portable-component', { includeReset: false });
+    const noResetShell = noResetExp.html.replace(/<script id="studio-engine-script">[\s\S]*?<\/script>/i, '');
+    expect(noResetShell).not.toContain('id="kds-component-reset"');
+    await withIsolatedExport(browser, noResetExp.html, {}, async (ip) => {
+      await expect(ip.locator('#kds-component-reset')).toHaveCount(0);
+    });
+  });
+
+  test('Canva HTML Import target is honestly marked experimental, shows import steps, defaults Reset off, and uses -canva suffix', async ({ page, browser }) => {
+    await page.goto('/#3');
+    await page.waitForSelector('#artboard-elements .el-node[data-el-type="quiz-poll"]');
+    await selectElementByType(page, 'quiz-poll');
+
+    const exportBtn = page.locator('#sel-pill button[data-act="export"]');
+    await exportBtn.click();
+    const modal = page.locator('#component-export-modal');
+    await expect(modal).toHaveClass(/open/);
+    await modal.locator('.kds-exp-target-btn[data-target="canva-html-import"]').click();
+    await waitForMeasuredSize(page);
+
+    await expect(modal.locator('#kds-exp-target-notice')).toContainText(/full-page/i);
+    await expect(modal.locator('#kds-exp-target-notice')).toContainText(/code content/i);
+    await expect(modal.locator('#kds-exp-canva-guide')).toBeVisible();
+    await expect(modal.locator('#kds-exp-include-reset')).not.toBeChecked();
+    await expect(modal.locator('#kds-exp-bg-transparent')).toBeChecked();
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#btn-component-export-download').click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/-canva\.html$/);
+    const tmpPath = path.join(os.tmpdir(), `kds-r3-canva-${Date.now()}.html`);
+    await download.saveAs(tmpPath);
+    const html = fs.readFileSync(tmpPath, 'utf8');
+    fs.unlinkSync(tmpPath);
+
+    assertStrictStandaloneShell(html);
+    const canvaShell = html.replace(/<script id="studio-engine-script">[\s\S]*?<\/script>/i, '');
+    expect(canvaShell).not.toContain('id="kds-component-reset"');
+    expect(html).not.toContain('kds-layout-req');
+    await withIsolatedExport(browser, html, { viewport: { width: 1280, height: 720 } }, async (ip) => {
+      await expect(ip.locator('body')).toHaveAttribute('data-kds-target', 'canva-html-import');
+      await expect(ip.locator('#kds-component-reset')).toHaveCount(0);
+      const box = await ip.locator('#kds-component-host').boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThan(100);
+      expect(box!.y).toBeGreaterThan(50);
+    });
+  });
+
+  test('preview modal uses sandbox="allow-scripts" without allow-same-origin, supports presets, manual W/H, aspect lock, and backdrop toggles', async ({ page }) => {
+    await page.goto('/#6');
+    await page.waitForSelector('#artboard-elements .el-node[data-el-type="diff-slider"]');
+    await selectElementByType(page, 'diff-slider');
+    await openExportModal(page);
+    await waitForMeasuredSize(page);
+
+    const modal = page.locator('#component-export-modal');
+    const iframe = modal.locator('#kds-exp-prev-iframe');
+    await expect(iframe).toBeVisible();
+    const sandbox = (await iframe.getAttribute('sandbox')) || '';
+    expect(sandbox).toContain('allow-scripts');
+    expect(sandbox).not.toContain('allow-same-origin');
+
+    // Preset switching updates manual W/H inputs and preview box.
+    await modal.locator('[data-preset="compact"]').click();
+    const compactW = Number(await modal.locator('#kds-exp-prev-w').inputValue());
+    await modal.locator('[data-preset="wide"]').click();
+    const wideW = Number(await modal.locator('#kds-exp-prev-w').inputValue());
+    expect(wideW).toBeGreaterThan(compactW);
+
+    // Aspect lock updates H automatically when W changes.
+    const prevRatio = wideW / Number(await modal.locator('#kds-exp-prev-h').inputValue());
+    await modal.locator('#kds-exp-prev-w').fill('400');
+    await modal.locator('#kds-exp-prev-w').dispatchEvent('input');
+    const lockedH = Number(await modal.locator('#kds-exp-prev-h').inputValue());
+    expect(Math.abs(400 / lockedH - prevRatio)).toBeLessThan(0.15);
+
+    // Backdrop toggles switch stage classes cleanly.
+    const stage = modal.locator('#kds-exp-prev-stage');
+    await modal.locator('[data-backdrop="dark"]').click();
+    await expect(stage).toHaveClass(/bg-dark/);
+    await modal.locator('[data-backdrop="light"]').click();
+    await expect(stage).toHaveClass(/bg-light/);
+    await modal.locator('[data-backdrop="transparent"]').click();
+    await expect(stage).toHaveClass(/bg-checker/);
+
+    // Tiny size triggers honest min-size warning without blocking preview.
+    await modal.locator('#kds-exp-prev-w').fill('160');
+    await modal.locator('#kds-exp-prev-w').dispatchEvent('input');
+    await expect(modal.locator('#kds-exp-prev-warnings')).toHaveClass(/is-warn/);
+
+    // Optimization savings displayed in breakdown.
+    const bd = await modal.locator('#kds-export-breakdown').innerText();
+    expect(bd).toContain('Saved');
+  });
+
+  test('portable interactive exports preserve state across repeated shrink/expand resizes (quiz-poll, diff-slider, declarative counter)', async ({ page, browser }) => {
+    // 1) quiz-poll state survives shrink/expand
+    await page.goto('/#3');
+    await page.waitForSelector('#artboard-elements .el-node[data-el-type="quiz-poll"]');
+    await selectElementByType(page, 'quiz-poll');
+    const qpExp = await exportWithTarget(page, 'portable-component');
+    await withIsolatedExport(browser, qpExp.html, { viewport: { width: 720, height: 480 } }, async (ip) => {
+      await ip.locator('.w-qp-opt').nth(1).click();
+      await expect(ip.locator('#kds-component-frame')).toContainText('CORRECT');
+      for (const vp of [
+        { width: 320, height: 220 },
+        { width: 480, height: 320 },
+        { width: 720, height: 400 },
+        { width: 320, height: 220 },
+      ]) {
+        await ip.setViewportSize(vp);
+        await ip.waitForTimeout(80);
+        await expect(ip.locator('#kds-component-frame')).toContainText('CORRECT');
+      }
+      const bp = await ip.locator('#kds-component-frame').getAttribute('data-kds-bp');
+      expect(bp).toBe('compact');
+    });
+
+    // 2) diff-slider value survives shrink/expand without transform: scale()
+    await page.goto('/#6');
+    await page.waitForSelector('#artboard-elements .el-node[data-el-type="diff-slider"]');
+    await selectElementByType(page, 'diff-slider');
+    const dsExp = await exportWithTarget(page, 'portable-component');
+    await withIsolatedExport(browser, dsExp.html, { viewport: { width: 720, height: 420 } }, async (ip) => {
+      const range = ip.locator('.w-diff-range');
+      await range.fill('22');
+      await range.dispatchEvent('input');
+      await expect(range).toHaveValue('22');
+      for (const vp of [
+        { width: 320, height: 220 },
+        { width: 480, height: 320 },
+        { width: 720, height: 400 },
+      ]) {
+        await ip.setViewportSize(vp);
+        await ip.waitForTimeout(80);
+        await expect(range).toHaveValue('22');
+        const transform = await ip.locator('#kds-component-frame').evaluate(el => getComputedStyle(el).transform);
+        expect(transform).toBe('none');
+      }
+    });
+
+  });
+
+  test('seeded portable declarative counter and data-graph preserve state and redraw cleanly on resize', async ({ page, browser }) => {
+    await seedR2Fixtures(page);
+    await page.goto('/#4');
+    await page.waitForSelector('#artboard-elements .el-node[data-el-id="r2-declarative"]');
+    await selectElementById(page, 'r2-declarative');
+    const decExp = await exportWithTarget(page, 'portable-component');
+    await withIsolatedExport(browser, decExp.html, { viewport: { width: 480, height: 320 } }, async (ip) => {
+      await ip.locator('#kds-component-frame button:has-text("+1")').click();
+      await ip.locator('#kds-component-frame button:has-text("+1")').click();
+      await expect(ip.locator('#kds-component-frame')).toContainText('Count: 2');
+      await ip.setViewportSize({ width: 300, height: 180 });
+      await ip.waitForTimeout(80);
+      await expect(ip.locator('#kds-component-frame')).toContainText('Count: 2');
+      await ip.setViewportSize({ width: 640, height: 360 });
+      await ip.waitForTimeout(80);
+      await expect(ip.locator('#kds-component-frame')).toContainText('Count: 2');
+    });
+
+    await page.goto('/#1');
+    await page.waitForSelector('#artboard-elements .el-node[data-el-id="r2-dgraph"]');
+    await selectElementById(page, 'r2-dgraph');
+    const dgExp = await exportWithTarget(page, 'portable-component');
+    await withIsolatedExport(browser, dgExp.html, { viewport: { width: 560, height: 320 } }, async (ip) => {
+      await ip.locator('.w-dg-pt').first().click();
+      const tipBefore = await ip.locator('.w-dg-info').innerText();
+      expect(tipBefore.length).toBeGreaterThan(0);
+      await ip.setViewportSize({ width: 340, height: 220 });
+      await ip.waitForTimeout(100);
+      const tipAfter = await ip.locator('.w-dg-info').innerText();
+      expect(tipAfter).toBe(tipBefore);
+      const vb = await ip.locator('#kds-component-frame svg').first().getAttribute('viewBox');
+      expect(vb).toBeTruthy();
+    });
+  });
+});
+
+test.describe('Single-slide HTML export', () => {
+  test('exports only the current slide from the File menu and keeps the filmstrip option', async ({ page, browser }) => {
+    await page.goto('/#3');
+    await page.waitForSelector('#artboard-elements .el-node');
+
+    const activeSlideId = await page.evaluate(() => {
+      const film = document.querySelector('#filmstrip-list .film.on') as HTMLElement | null;
+      return film?.dataset.slideId || '';
+    });
+    expect(activeSlideId).toBeTruthy();
+
+    // Filmstrip context menu exposes "Export slide as HTML".
+    await page.locator('#filmstrip-list .film.on button[title="Slide options"]').click();
+    await expect(page.getByRole('button', { name: 'Export slide as HTML' }).or(page.locator('button:has-text("Export slide as HTML")'))).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.locator('#artboard').click({ position: { x: 10, y: 10 } });
+
+    // File menu -> Export Current Slide (.html).
+    await page.locator('#btn-file-menu').click();
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#file-export-slide-html').click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/-slide-3\.html$/);
+
+    const fs = await import('node:fs/promises');
+    const html = await fs.readFile((await download.path())!, 'utf8');
+    expect(html).toContain('data-single-slide="1"');
+    expect(html).toContain('single-slide');
+    expect(html).not.toContain("script-src 'unsafe-inline'");
+    expect(html).not.toContain("'unsafe-eval'");
+
+    // Open exported single-slide HTML in an isolated offline context and confirm strictly 1 slide renders cleanly.
+    const os = await import('node:os');
+    const pathMod = await import('node:path');
+    const tmpDir = await fs.mkdtemp(pathMod.join(os.tmpdir(), 'kds-slide-export-'));
+    const tmpFile = pathMod.join(tmpDir, 'slide-3.html');
+    await fs.writeFile(tmpFile, html, 'utf8');
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const errors: string[] = [];
+    try {
+      const ip = await ctx.newPage();
+      ip.on('pageerror', e => errors.push(e.message));
+      ip.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+      await ip.goto(`file://${tmpFile}`);
+      await ip.waitForSelector('#artboard-elements .el-node', { timeout: 10_000 });
+      const info = await ip.evaluate(() => {
+        const el = document.getElementById('kinetic-embedded-deck');
+        const payload = el ? JSON.parse(el.textContent || '{}') : {};
+        const nav = document.getElementById('canvas-nav');
+        return {
+          singleAttr: el?.dataset.singleSlide,
+          bodyHasSingle: document.body.classList.contains('single-slide'),
+          bodyHasPlayerOnly: document.body.classList.contains('player-only'),
+          bodyNoSteps: document.body.classList.contains('kds-no-steps'),
+          navDisplay: nav ? getComputedStyle(nav).display : 'none',
+          slideCount: Array.isArray(payload.slides) ? payload.slides.length : -1,
+          exportedSlideId: payload.slides?.[0]?.id || '',
+          renderedElements: document.querySelectorAll('#artboard-elements .el-node').length,
+        };
+      });
+      expect(errors).toEqual([]);
+      expect(info.singleAttr).toBe('1');
+      expect(info.bodyHasSingle).toBe(true);
+      expect(info.bodyHasPlayerOnly).toBe(true);
+      expect(info.slideCount).toBe(1);
+      expect(info.exportedSlideId).toBe(activeSlideId);
+      expect(info.renderedElements).toBeGreaterThan(0);
+      if (info.bodyNoSteps) expect(info.navDisplay).toBe('none');
+    } finally {
+      await ctx.close();
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+

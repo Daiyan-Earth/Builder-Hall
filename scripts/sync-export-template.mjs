@@ -106,6 +106,8 @@ import {
   safeImgSrcOrStarter,
 } from './src/studio/starterAssets.ts';
 import * as componentExportHelpers from './src/studio/componentExport.ts';
+import * as exportTargetsHelpers from './src/studio/exportTargets.ts';
+import * as exportOptimizerHelpers from './src/studio/exportOptimizer.ts';
 import htmlToImage from './src/studio/vendor/htmlToImage.js';
 import { createLifecycle } from './src/studio/lifecycle.ts';
 import { mountStudioRuntime } from './src/studio/runtime.js';
@@ -282,6 +284,16 @@ async function buildStandaloneHtml(opts) {
   };
 }
 
+const SIZE_CONTAIN_TYPES = new Set([
+  'diff-slider',
+  'hotspot-reveal',
+  'chart-block',
+  'data-graph',
+  'graph-plot',
+  'network-graph',
+  'media-block',
+]);
+
 async function buildStandaloneComponentHtml(opts) {
   const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const checkedPayload = componentExportHelpers.validateStandaloneComponentPayload(opts.payload);
@@ -289,19 +301,43 @@ async function buildStandaloneComponentHtml(opts) {
     throw new Error('Export blocked: ' + checkedPayload.error);
   }
 
-  const safeFilename = String(opts.filename || 'component.html')
-    .toLowerCase()
-    .replace(/[\/\\\\:*?"<>|\\x00-\\x1f]/g, '-')
-    .replace(/[^a-z0-9.-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .replace(/\\.html$/i, '') || 'component';
-  const filename = safeFilename.slice(0, 64) + '.html';
+  const targetOpts = exportTargetsHelpers.normalizeExportTargetOptions({
+    target: opts.target,
+    outerBackground: opts.outerBackground,
+    includeReset: opts.includeReset,
+  });
+  const profile = exportTargetsHelpers.getExportTargetProfile(targetOpts.target);
+
+  const elRecord = checkedPayload.value.element || {};
+  const declRecord = checkedPayload.value.declarativeComponent || null;
+  const declModel = (declRecord && declRecord.visualModel) || null;
+  const isDeclarative = Boolean(declRecord && declModel);
+  const elType = String(elRecord.type || 'component').trim().toLowerCase();
+
+  const intrinsic = exportTargetsHelpers.computeIntrinsicDimensions(
+    { type: elType, w: elRecord.w, h: elRecord.h, rot: elRecord.rot },
+    {
+      isDeclarative,
+      declarativeWidth: Number(declModel && declModel.width) || undefined,
+      declarativeHeight: Number(declModel && declModel.height) || undefined,
+    },
+  );
+
+  const filename = exportTargetsHelpers.applyTargetFilenameSuffix(opts.filename || 'component.html', targetOpts.target);
 
   const outDoc = document.implementation.createHTMLDocument((opts.title || 'Interactive Component') + ' — Kinetic Component');
   const outRoot = outDoc.documentElement;
   const outHead = outDoc.head;
   const outBody = outDoc.body;
   outRoot.setAttribute('lang', 'en');
+
+  if (!profile.usesViewportShell) {
+    outRoot.className = targetOpts.target === 'canva-html-import' ? 'kds-portable-root kds-canva-root' : 'kds-portable-root';
+    outRoot.style.setProperty('--kds-comp-w', intrinsic.width + 'px');
+    outRoot.style.setProperty('--kds-comp-h', intrinsic.height + 'px');
+    outRoot.style.setProperty('--kds-comp-min-w', intrinsic.minWidth + 'px');
+    outRoot.style.setProperty('--kds-comp-min-h', intrinsic.minHeight + 'px');
+  }
 
   const charset = outDoc.createElement('meta');
   charset.setAttribute('charset', 'UTF-8');
@@ -312,34 +348,55 @@ async function buildStandaloneComponentHtml(opts) {
   viewport.setAttribute('content', 'width=device-width, initial-scale=1.0');
   charset.after(viewport);
 
-  let fontBytes = 0;
-  let cssBytes = 0;
+  const rawStyleBlocks = [];
   PRISTINE.querySelectorAll('head style').forEach(styleEl => {
+    rawStyleBlocks.push({ id: styleEl.id || undefined, text: styleEl.textContent || '' });
+  });
+  const optimized = exportOptimizerHelpers.optimizeComponentStyles(
+    rawStyleBlocks,
+    { element: elRecord, theme: checkedPayload.value.theme || null, declarativeComponent: declRecord },
+    opts.optimizeAssets !== false,
+  );
+  optimized.styles.forEach(styleBlock => {
     const clone = outDoc.createElement('style');
-    if (styleEl.id) clone.id = styleEl.id;
-    const text = styleEl.textContent || '';
-    clone.textContent = text;
-    const bytes = componentExportHelpers.utf8ByteLength(text);
-    if (/@font-face/i.test(text)) fontBytes += bytes;
-    else cssBytes += bytes;
+    if (styleBlock.id) clone.id = styleBlock.id;
+    clone.textContent = styleBlock.text;
     outHead.appendChild(clone);
   });
 
-  outBody.className = 'kds-component-only';
+  const bodyClasses = ['kds-component-only'];
+  if (!profile.usesViewportShell) {
+    bodyClasses.push(targetOpts.target === 'canva-html-import' ? 'kds-target-canva' : 'kds-target-portable');
+  }
+  if (targetOpts.outerBackground === 'transparent') bodyClasses.push('kds-bg-transparent');
+  outBody.className = bodyClasses.join(' ');
+  outBody.setAttribute('data-kds-target', targetOpts.target);
+  outBody.setAttribute('data-kds-bg', targetOpts.outerBackground);
+  outBody.setAttribute('data-kds-w', String(intrinsic.width));
+  outBody.setAttribute('data-kds-h', String(intrinsic.height));
+  outBody.setAttribute('data-intrinsic-width', String(intrinsic.width));
+  outBody.setAttribute('data-intrinsic-height', String(intrinsic.height));
+
   const host = outDoc.createElement('main');
   host.id = 'kds-component-host';
   const frame = outDoc.createElement('div');
   frame.id = 'kds-component-frame';
+  if (isDeclarative || SIZE_CONTAIN_TYPES.has(elType)) {
+    frame.setAttribute('data-kds-size-contain', '1');
+  }
   host.appendChild(frame);
 
-  const resetBtn = outDoc.createElement('button');
-  resetBtn.id = 'kds-component-reset';
-  resetBtn.type = 'button';
-  resetBtn.setAttribute('aria-label', 'Reset component to initial state');
-  resetBtn.setAttribute('title', 'Reset component');
-  resetBtn.innerHTML =
-    '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>Reset</span>';
-  host.appendChild(resetBtn);
+  if (targetOpts.includeReset) {
+    const resetBtn = outDoc.createElement('button');
+    resetBtn.id = 'kds-component-reset';
+    resetBtn.type = 'button';
+    resetBtn.setAttribute('aria-label', 'Reset component to initial state');
+    resetBtn.setAttribute('title', 'Reset component');
+    resetBtn.innerHTML =
+      '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>Reset</span>';
+    if (profile.usesViewportShell) host.appendChild(resetBtn);
+    else frame.appendChild(resetBtn);
+  }
   outBody.appendChild(host);
 
   const payloadJson = JSON.stringify(checkedPayload.value).replace(/</g, '\\\\u003c');
@@ -365,6 +422,8 @@ async function buildStandaloneComponentHtml(opts) {
   const totalBytes = componentExportHelpers.utf8ByteLength(html);
   const engineBytes = componentExportHelpers.utf8ByteLength(engineText);
   const payloadBytes = componentExportHelpers.utf8ByteLength(payloadJson);
+  const cssBytes = optimized.cssBytesAfter;
+  const fontBytes = optimized.fontBytesAfter;
   const overheadBytes = Math.max(0, totalBytes - engineBytes - cssBytes - fontBytes - payloadBytes);
   const generationMs = Math.max(
     0,
@@ -383,6 +442,11 @@ async function buildStandaloneComponentHtml(opts) {
       assetDecodedBytes: Math.max(0, Number(opts.assetDecodedBytes) || 0),
       overheadBytes,
       generationMs,
+      fontBytesBefore: optimized.fontBytesBefore,
+      cssBytesBefore: optimized.cssBytesBefore,
+      keptFonts: optimized.keptFonts,
+      droppedFonts: optimized.droppedFonts,
+      droppedRulesCount: optimized.droppedRulesCount,
     },
   };
 }
@@ -431,6 +495,8 @@ if (!window.__kdsStudioMounted) {
     buildStandaloneHtml,
     buildStandaloneComponentHtml,
     componentExportHelpers,
+    exportTargetsHelpers,
+    exportOptimizerHelpers,
     starterAssets: {
       STARTER_DIAGRAM_SVG,
       STARTER_MEDIA_SVG,
@@ -608,6 +674,11 @@ async function syncExportTemplate() {
     'kinetic-embedded-component',
     'buildStandaloneComponentHtml',
     'kds-component-reset',
+    'kds-target-portable',
+    'kds-target-canva',
+    'portable-component',
+    'canva-html-import',
+    'optimizeComponentStyles',
     'validateStandaloneComponentPayload',
     `script-src 'sha256-${scriptHash}'`,
   ];
@@ -621,6 +692,9 @@ async function syncExportTemplate() {
     ["script-src 'unsafe-eval'", /script-src[^;]*'unsafe-eval'/i],
     ['sourceForModel(', /function\s+sourceForModel\s*\(/],
     ['__unused_', /function\s+__unused_/],
+    ['preview probe request token', /kds-layout-req/],
+    ['preview probe report token', /kds-layout-report/],
+    ['preview probe script id', /kds-preview-probe/],
   ];
   const missing = requiredTokens.filter(tok => !nextHtml.includes(tok));
   if (missing.length) {

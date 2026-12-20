@@ -53,4 +53,38 @@ In addition to presentation-level security fixes, single-component standalone HT
 - `npm run test:e2e:export` (`tests/e2e/component-export.spec.ts`): **9/9 passed**, covering all 16 built-in interactive types, 8 static primitives, baked arrows, declarative custom components, defense-in-depth blocking, tampered 3.5 MB combined-asset standalone boot fail-closed behavior, and blocked export modal UX for both unverified interactive components and exceeded 3.5 MB combined decoded asset budgets.
 - `npm run test:e2e:security` (`tests/e2e/security.spec.ts`): **3/3 passed**, verifying strict CSP boot, legacy JS quarantine, untrusted iframe/JS registration blocking, and standalone template CSP hash-locking.
 - `npm run test:e2e:theme` (`tests/e2e/theme-studio.spec.ts`): **2/2 passed**, verifying Theme Studio workflows, persistence, undo/redo, and offline playable/editable HTML exports.
-- The full `npm run test:e2e` suite runs all 14 Chromium specs via `.github/workflows/deploy.yml` before GitHub Pages deployment.
+- The full `npm run test:e2e` suite runs all 19 Chromium specs via `.github/workflows/deploy.yml` before GitHub Pages deployment.
+
+## Release 3 — Portability
+
+Release 3 adds component-first portable exports, an honest Canva HTML import profile, container-responsive runtime behavior, an interactive sandboxed preview modal with nonce-gated diagnostics, and deterministic font/CSS trimming without forking the single-source `#studio-engine-script` engine.
+
+### Export Targets (`src/studio/exportTargets.ts`)
+- **`standalone-html` (Verified)** — Preserves the existing centered browser-viewing shell (`body.kds-component-only`, theme background default, Reset button inside `#kds-component-host`, unchanged filenames).
+- **`portable-component` (Verified)** — Uses intrinsic authored/rotated dimensions (`data-intrinsic-width`/`data-intrinsic-height`, `--kds-comp-w`/`--kds-comp-h`), zero `100vh`/`100vw`, zero outer padding, transparent outer `body` by default, optional component-scoped Reset (`position: absolute` inside `#kds-component-frame`), and `-portable.html` suffix.
+- **`canva-html-import` (Full-Page Only)** — Verified in Canva Desktop (`flashcard-3d-flip.html`): JavaScript interactivity works (3D flip executes), **but** Canva wraps uploaded `.html` files as a full-page **"Code content"** slide (`Ask Cora | Edit | Code`). You cannot resize, align, or drop normal Canva shapes/text onto it. This profile centers the component cleanly inside Canva's full-page frame (transparent outer body, Reset off by default, `-canva.html` suffix). Controlled PoC fixtures and findings live in `tests/fixtures/canva-poc/README.md`.
+
+### Responsive Component Runtime
+- Uses browser-native Grid, Flexbox, `clamp()`, and `@container kds-comp` rules (`container-type: inline-size` by default; `container-type: size` only for definite-dimension chart/graph/diff/media/declarative boxes).
+- Portable/Canva targets disable viewport `transform: scale()` and attach a single scoped, `rAF`-debounced `ResizeObserver` inside `activeMountScope` (disconnected on Reset/unmount). State and active tooltips survive repeated shrink/expand cycles; `data-graph` redraws SVG geometry in place without resetting state.
+
+### Sandboxed Live Preview & Diagnostics (`src/studio/exportPreview.ts`)
+- Preview `iframe` uses `sandbox="allow-scripts"` (**never** `allow-same-origin`).
+- Supports `Original` / `Compact` / `Medium` / `Wide` presets, manual W/H inputs with aspect-ratio lock, `Transparent` (checkerboard) / `Light` / `Dark` backdrop toggles, min-size warnings, and a single cached clean build per `(target, outerBackground, includeReset)` tuple.
+- The read-only layout diagnostics probe (`kds-layout-req` / `kds-layout-report`) is injected **only** into the ephemeral preview `srcdoc` with a 128-bit random nonce and strict `event.source`, message type, key allowlist, and numeric/boolean checks. Downloaded `.html` files and the standalone export template contain **zero** preview probe code (enforced by `scripts/sync-export-template.mjs` security checks).
+
+### Deterministic Asset Optimization (`src/studio/exportOptimizer.ts`)
+- Keeps the single-source `#studio-engine-script` engine (`979.1 KB`).
+- Parses `@font-face` blocks with a brace-balanced scanner, keeping only families referenced by theme/element/declarative/component defaults (always keeping `Space Grotesk` and unknown families defensively) and italic faces when referenced.
+- Conservatively drops **253** exclusively editor-only CSS rules (`29.6 KB` saved) while preserving `:root`, all at-rules (`@keyframes`, `@media`, `@container`, `@property`, `@font-face`), mixed selector lists, and all runtime/component selectors.
+- Measured savings (engine + fonts + CSS):
+  - `text`, `declarative`: **1540.6 KB → 1194.7 KB** (**346.0 KB / 22.5% saved**)
+  - `diff-slider`, `quiz-poll`, `chart-block`, `graph-plot`: **1540.6 KB → 1246.8 KB** (**293.9 KB / 19.1% saved**)
+
+### Release 3 Verification Results
+- `npm run lint` (`tsc --noEmit`): **Passed** (0 errors).
+- `npm test`: **105/105 passed across 20 suites** (includes `exportTargets.test.ts`, `exportOptimizer.test.ts`, `exportPreview.test.ts`).
+- `npm run build`: **Passed** (`public/assets/aistudio/presentation-v59_9d3051d9.html`, `1621.8 KB`, `sha256:PLEy51XESDDn...`, **28/28 parity & 12/12 security checks passed**).
+- `npm run verify:csp`: **Passed**.
+- `npx playwright test --reporter=line`: **19/19 passed (52.5s)** across `component-export.spec.ts` (14), `security.spec.ts` (3), and `theme-studio.spec.ts` (2).
+
