@@ -99,6 +99,12 @@ import {
   contrastRatio,
   mixHex,
 } from './src/studio/theme.ts';
+import {
+  STARTER_DIAGRAM_SVG,
+  STARTER_MEDIA_SVG,
+  isTrustedStarterSvg,
+  safeImgSrcOrStarter,
+} from './src/studio/starterAssets.ts';
 import * as componentExportHelpers from './src/studio/componentExport.ts';
 import htmlToImage from './src/studio/vendor/htmlToImage.js';
 import { createLifecycle } from './src/studio/lifecycle.ts';
@@ -277,6 +283,12 @@ async function buildStandaloneHtml(opts) {
 }
 
 async function buildStandaloneComponentHtml(opts) {
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const checkedPayload = componentExportHelpers.validateStandaloneComponentPayload(opts.payload);
+  if (!checkedPayload.ok) {
+    throw new Error('Export blocked: ' + checkedPayload.error);
+  }
+
   const safeFilename = String(opts.filename || 'component.html')
     .toLowerCase()
     .replace(/[\/\\\\:*?"<>|\\x00-\\x1f]/g, '-')
@@ -300,10 +312,16 @@ async function buildStandaloneComponentHtml(opts) {
   viewport.setAttribute('content', 'width=device-width, initial-scale=1.0');
   charset.after(viewport);
 
+  let fontBytes = 0;
+  let cssBytes = 0;
   PRISTINE.querySelectorAll('head style').forEach(styleEl => {
     const clone = outDoc.createElement('style');
     if (styleEl.id) clone.id = styleEl.id;
-    clone.textContent = styleEl.textContent || '';
+    const text = styleEl.textContent || '';
+    clone.textContent = text;
+    const bytes = componentExportHelpers.utf8ByteLength(text);
+    if (/@font-face/i.test(text)) fontBytes += bytes;
+    else cssBytes += bytes;
     outHead.appendChild(clone);
   });
 
@@ -313,34 +331,59 @@ async function buildStandaloneComponentHtml(opts) {
   const frame = outDoc.createElement('div');
   frame.id = 'kds-component-frame';
   host.appendChild(frame);
+
+  const resetBtn = outDoc.createElement('button');
+  resetBtn.id = 'kds-component-reset';
+  resetBtn.type = 'button';
+  resetBtn.setAttribute('aria-label', 'Reset component to initial state');
+  resetBtn.setAttribute('title', 'Reset component');
+  resetBtn.innerHTML =
+    '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>Reset</span>';
+  host.appendChild(resetBtn);
   outBody.appendChild(host);
 
-  const safePayload = { ...opts.payload };
-  if (safePayload.declarativeComponent !== undefined && safePayload.declarativeComponent !== null) {
-    const checked = validateDeclarativeRecord(safePayload.declarativeComponent);
-    safePayload.declarativeComponent = checked.ok ? checked.value : null;
-  }
-
+  const payloadJson = JSON.stringify(checkedPayload.value).replace(/</g, '\\\\u003c');
   const embedded = outDoc.createElement('script');
   embedded.id = 'kinetic-embedded-component';
   embedded.type = 'application/json';
-  embedded.textContent = JSON.stringify(safePayload).replace(/</g, '\\\\u003c');
+  embedded.textContent = payloadJson;
   outBody.appendChild(embedded);
 
   const srcEngine = PRISTINE.querySelector('#studio-engine-script');
   if (!srcEngine || !srcEngine.textContent) {
     throw new Error('Standalone export template is missing #studio-engine-script.');
   }
+  const engineText = srcEngine.textContent;
   const engine = outDoc.createElement('script');
   engine.id = 'studio-engine-script';
-  engine.textContent = srcEngine.textContent;
+  engine.textContent = engineText;
   outBody.appendChild(engine);
 
   await applyHashLockedCsp(outRoot);
 
+  const html = '<!DOCTYPE html>\\n' + outRoot.outerHTML;
+  const totalBytes = componentExportHelpers.utf8ByteLength(html);
+  const engineBytes = componentExportHelpers.utf8ByteLength(engineText);
+  const payloadBytes = componentExportHelpers.utf8ByteLength(payloadJson);
+  const overheadBytes = Math.max(0, totalBytes - engineBytes - cssBytes - fontBytes - payloadBytes);
+  const generationMs = Math.max(
+    0,
+    Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt) * 10) / 10,
+  );
+
   return {
     filename,
-    html: '<!DOCTYPE html>\\n' + outRoot.outerHTML,
+    html,
+    sizeBreakdown: {
+      totalBytes,
+      engineBytes,
+      cssBytes,
+      fontBytes,
+      payloadBytes,
+      assetDecodedBytes: Math.max(0, Number(opts.assetDecodedBytes) || 0),
+      overheadBytes,
+      generationMs,
+    },
   };
 }
 
@@ -388,6 +431,12 @@ if (!window.__kdsStudioMounted) {
     buildStandaloneHtml,
     buildStandaloneComponentHtml,
     componentExportHelpers,
+    starterAssets: {
+      STARTER_DIAGRAM_SVG,
+      STARTER_MEDIA_SVG,
+      isTrustedStarterSvg,
+      safeImgSrcOrStarter,
+    },
     htmlToImage,
     declarativeHelpers: {
       DECLARATIVE_SCHEMA_VERSION,
@@ -556,6 +605,8 @@ async function syncExportTemplate() {
     'builder-hall-theme',
     'kinetic-embedded-component',
     'buildStandaloneComponentHtml',
+    'kds-component-reset',
+    'validateStandaloneComponentPayload',
     `script-src 'sha256-${scriptHash}'`,
   ];
   const forbiddenChecks = [

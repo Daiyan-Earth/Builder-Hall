@@ -6,6 +6,7 @@
  * hash-locked Content Security Policy (zero 'unsafe-inline', zero 'unsafe-eval').
  */
 import { validateDeclarativeRecord, type DeclarativeComponentRecord } from './declarativeComponents.ts';
+import { utf8ByteLength, validateStandaloneComponentPayload } from './componentExport.ts';
 
 export interface ExportStandaloneOptions {
   mode: 'play' | 'edit' | 'present';
@@ -234,6 +235,17 @@ export async function buildStandaloneHtml(opts: ExportStandaloneOptions): Promis
   };
 }
 
+export interface ComponentExportSizeBreakdown {
+  totalBytes: number;
+  engineBytes: number;
+  cssBytes: number;
+  fontBytes: number;
+  payloadBytes: number;
+  assetDecodedBytes: number;
+  overheadBytes: number;
+  generationMs: number;
+}
+
 export interface ExportComponentOptions {
   filename: string;
   title: string;
@@ -241,6 +253,8 @@ export interface ExportComponentOptions {
     declarativeComponent?: unknown;
     theme?: Record<string, unknown>;
   };
+  /** Decoded embedded asset bytes from analyzer summary (for exact modal breakdown). */
+  assetDecodedBytes?: number;
   /** Optional pre-loaded template HTML (used by automated tests outside browser fetch). */
   templateHtml?: string;
 }
@@ -248,13 +262,20 @@ export interface ExportComponentOptions {
 /**
  * Builds an independent, component-only standalone HTML file.
  * Reuses the bundled fonts, synced Studio CSS, and single-source #studio-engine-script,
- * with a minimal component-only DOM shell (zero editor chrome, zero slides) and a
- * SHA-256 hash-locked script-src CSP (zero 'unsafe-inline', zero 'unsafe-eval').
- * Preserves style-src 'unsafe-inline' because renderers apply dynamic inline styles.
+ * validates the full payload identically to standalone boot, embeds the accessible
+ * corner Reset control, enforces SHA-256 hash-locked script-src CSP, and returns
+ * the exact UTF-8 byte breakdown measured from the generated HTML.
  */
 export async function buildStandaloneComponentHtml(
   opts: ExportComponentOptions,
-): Promise<{ filename: string; html: string }> {
+): Promise<{ filename: string; html: string; sizeBreakdown: ComponentExportSizeBreakdown }> {
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+  const checkedPayload = validateStandaloneComponentPayload(opts.payload);
+  if (!checkedPayload.ok) {
+    throw new Error(`Export blocked: ${checkedPayload.error}`);
+  }
+
   const templateHtml = opts.templateHtml ?? (await loadStandaloneTemplate());
   const parser = new DOMParser();
   const srcDoc = parser.parseFromString(templateHtml, 'text/html');
@@ -285,34 +306,43 @@ export async function buildStandaloneComponentHtml(
   titleEl.textContent = `${opts.title || 'Interactive Component'} — Kinetic Component`;
   outHead.appendChild(titleEl);
 
-  // Preserve embedded fonts and synced Studio CSS from the template.
+  // Preserve offline embedded fonts and synced Studio CSS from the template (conservative: zero regex pruning).
+  let fontBytes = 0;
+  let cssBytes = 0;
   srcDoc.querySelectorAll('head style').forEach(styleEl => {
     const clone = outDoc.createElement('style');
     if (styleEl.id) clone.id = styleEl.id;
-    clone.textContent = styleEl.textContent || '';
+    const text = styleEl.textContent || '';
+    clone.textContent = text;
+    const bytes = utf8ByteLength(text);
+    if (/@font-face/i.test(text)) fontBytes += bytes;
+    else cssBytes += bytes;
     outHead.appendChild(clone);
   });
 
-  // Minimal component-only DOM shell: zero editor chrome, zero slide artboard.
+  // Minimal component-only DOM shell with accessible corner Reset control.
   outBody.className = 'kds-component-only';
   const host = outDoc.createElement('main');
   host.id = 'kds-component-host';
   const frame = outDoc.createElement('div');
   frame.id = 'kds-component-frame';
   host.appendChild(frame);
+
+  const resetBtn = outDoc.createElement('button');
+  resetBtn.id = 'kds-component-reset';
+  resetBtn.type = 'button';
+  resetBtn.setAttribute('aria-label', 'Reset component to initial state');
+  resetBtn.setAttribute('title', 'Reset component');
+  resetBtn.innerHTML =
+    '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>Reset</span>';
+  host.appendChild(resetBtn);
   outBody.appendChild(host);
 
-  // Validate declarative component payload before embedding.
-  const safePayload: Record<string, unknown> = { ...opts.payload };
-  if (safePayload.declarativeComponent !== undefined && safePayload.declarativeComponent !== null) {
-    const checked = validateDeclarativeRecord(safePayload.declarativeComponent);
-    safePayload.declarativeComponent = checked.ok ? checked.value : null;
-  }
-
+  const payloadJson = JSON.stringify(checkedPayload.value).replace(/</g, '\\u003c');
   const embedded = outDoc.createElement('script');
   embedded.id = 'kinetic-embedded-component';
   embedded.type = 'application/json';
-  embedded.textContent = JSON.stringify(safePayload).replace(/</g, '\\u003c');
+  embedded.textContent = payloadJson;
   outBody.appendChild(embedded);
 
   // Reuse the single canonical runtime script so renderers are never duplicated.
@@ -320,16 +350,38 @@ export async function buildStandaloneComponentHtml(
   if (!srcEngine || !srcEngine.textContent) {
     throw new Error('Standalone export template is missing #studio-engine-script.');
   }
+  const engineText = srcEngine.textContent;
   const engine = outDoc.createElement('script');
   engine.id = 'studio-engine-script';
-  engine.textContent = srcEngine.textContent;
+  engine.textContent = engineText;
   outBody.appendChild(engine);
 
   await applyHashLockedCsp(outDoc);
 
+  const html = '<!DOCTYPE html>\n' + outRoot.outerHTML;
+  const totalBytes = utf8ByteLength(html);
+  const engineBytes = utf8ByteLength(engineText);
+  const payloadBytes = utf8ByteLength(payloadJson);
+  const overheadBytes = Math.max(0, totalBytes - engineBytes - cssBytes - fontBytes - payloadBytes);
+  const generationMs = Math.max(
+    0,
+    Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt) * 10) / 10,
+  );
+
   return {
     filename,
-    html: '<!DOCTYPE html>\n' + outRoot.outerHTML,
+    html,
+    sizeBreakdown: {
+      totalBytes,
+      engineBytes,
+      cssBytes,
+      fontBytes,
+      payloadBytes,
+      assetDecodedBytes: Math.max(0, Number(opts.assetDecodedBytes) || 0),
+      overheadBytes,
+      generationMs,
+    },
   };
 }
+
 

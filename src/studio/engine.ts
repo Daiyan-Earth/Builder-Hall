@@ -53,6 +53,12 @@ import {
 import * as themeStudioHelpers from './themeStudio.ts';
 import { mountThemeStudioUI } from './themeStudioUI.js';
 import { buildStandaloneHtml, buildStandaloneComponentHtml } from './exportStandalone.ts';
+import {
+  STARTER_DIAGRAM_SVG,
+  STARTER_MEDIA_SVG,
+  isTrustedStarterSvg,
+  safeImgSrcOrStarter,
+} from './starterAssets.ts';
 import * as componentExportHelpers from './componentExport.ts';
 import htmlToImage from './vendor/htmlToImage.js';
 import {
@@ -157,6 +163,12 @@ export function mountStudio(root: HTMLElement): () => void {
     buildStandaloneHtml,
     buildStandaloneComponentHtml,
     componentExportHelpers,
+    starterAssets: {
+      STARTER_DIAGRAM_SVG,
+      STARTER_MEDIA_SVG,
+      isTrustedStarterSvg,
+      safeImgSrcOrStarter,
+    },
     htmlToImage,
     declarativeHelpers: {
       DECLARATIVE_SCHEMA_VERSION,

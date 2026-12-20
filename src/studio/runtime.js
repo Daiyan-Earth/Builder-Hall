@@ -24,6 +24,47 @@ export function mountStudioRuntime(deps) {
   const embeddedComponentEl = document.getElementById('kinetic-embedded-component');
   const isComponentOnly = !!embeddedComponentEl;
   let standaloneSnapshotSlides = null;
+  let activeMountScope = null;
+  function createMountScope() {
+    const cleanups = [];
+    const rafIds = new Set();
+    let disposed = false;
+    return {
+      on(target, type, fn, opts) {
+        if (disposed || !target?.addEventListener) return () => {};
+        target.addEventListener(type, fn, opts);
+        const off = () => {
+          try { target.removeEventListener(type, fn, opts); } catch {}
+        };
+        cleanups.push(off);
+        return off;
+      },
+      raf(fn) {
+        if (disposed) return 0;
+        let id = 0;
+        id = requestAnimationFrame((ts) => {
+          rafIds.delete(id);
+          if (!disposed) fn(ts);
+        });
+        rafIds.add(id);
+        return id;
+      },
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        rafIds.forEach((id) => { try { cancelAnimationFrame(id); } catch {} });
+        rafIds.clear();
+        while (cleanups.length) {
+          const fn = cleanups.pop();
+          try { fn(); } catch {}
+        }
+      },
+    };
+  }
+  function scheduleMountRaf(fn) {
+    if (activeMountScope) return activeMountScope.raf(fn);
+    return __lc.raf(fn);
+  }
   let __componentToastTimer = null;
   function showComponentToast(msg, ms = 2400) {
     let el = document.getElementById('kds-component-toast');
@@ -446,49 +487,10 @@ export function mountStudioRuntime(deps) {
         }
         return data;
       }
-      // Offline-safe crisp vector illustration for starter hotspot diagram
-      const STARTER_DIAGRAM_SVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(
-        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 440">
-          <rect width="800" height="440" fill="#F3EDE2"/>
-          <path d="M0 330 Q200 285 400 325 T800 310 L800 440 L0 440 Z" fill="#EAE3D5"/>
-          <circle cx="150" cy="110" r="46" fill="#FF5500"/>
-          <g stroke="#121212" stroke-width="3" fill="none">
-            <rect x="115" y="210" width="170" height="90" rx="8" fill="#121212"/>
-            <line x1="115" y1="240" x2="285" y2="240" stroke="#FF5500" stroke-width="2"/>
-            <line x1="115" y1="270" x2="285" y2="270" stroke="#FF5500" stroke-width="2"/>
-            <line x1="170" y1="210" x2="170" y2="300" stroke="#FF5500" stroke-width="2"/>
-            <line x1="230" y1="210" x2="230" y2="300" stroke="#FF5500" stroke-width="2"/>
-            <path d="M285 255 L370 255" stroke-dasharray="6 5" stroke="#FF5500" stroke-width="3"/>
-            <rect x="370" y="195" width="120" height="120" rx="12" fill="#FBF7F0"/>
-            <rect x="392" y="220" width="76" height="46" rx="4" fill="#FF5500"/>
-            <path d="M490 255 L575 255" stroke-dasharray="6 5" stroke="#121212" stroke-width="3"/>
-            <polygon points="575,215 650,155 725,215" fill="#FF5500"/>
-            <rect x="590" y="215" width="120" height="100" fill="#FBF7F0"/>
-            <rect x="632" y="255" width="36" height="60" fill="#121212"/>
-          </g>
-          <text x="200" y="328" text-anchor="middle" font-family="monospace" font-size="14" font-weight="bold" fill="#121212">SOLAR PANEL</text>
-          <text x="430" y="336" text-anchor="middle" font-family="monospace" font-size="14" font-weight="bold" fill="#121212">BATTERY BANK</text>
-          <text x="650" y="338" text-anchor="middle" font-family="monospace" font-size="14" font-weight="bold" fill="#121212">HOME GRID</text>
-        </svg>`
-      );
-
-      const STARTER_MEDIA_SVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(
-        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
-          <rect width="800" height="450" fill="#121212"/>
-          <rect x="32" y="32" width="736" height="386" rx="18" fill="#FBF7F0" stroke="#FF5500" stroke-width="4"/>
-          <circle cx="190" cy="220" r="88" fill="#FF5500" opacity="0.9"/>
-          <rect x="260" y="140" width="220" height="160" rx="14" fill="#121212"/>
-          <rect x="284" y="166" width="172" height="18" rx="4" fill="#FF5500"/>
-          <rect x="284" y="200" width="136" height="12" rx="4" fill="#FBF7F0" opacity="0.8"/>
-          <rect x="284" y="224" width="152" height="12" rx="4" fill="#FBF7F0" opacity="0.5"/>
-          <polygon points="560,145 690,220 560,295" fill="#FF5500" stroke="#121212" stroke-width="4"/>
-          <text x="400" y="378" text-anchor="middle" font-family="monospace" font-size="20" font-weight="bold" fill="#121212">DROP OR UPLOAD YOUR OWN IMAGE / VIDEO</text>
-        </svg>`
-      );
-
-      // Allow only the two built-in starter diagrams alongside raster safeImgSrc validation.
-      const safeImgSrcOrStarter = (raw) =>
-        raw === STARTER_DIAGRAM_SVG || raw === STARTER_MEDIA_SVG ? raw : safeImgSrc(raw);
+      // Shared authoritative starter SVG constants injected from src/studio/starterAssets.ts
+      const STARTER_DIAGRAM_SVG = deps.starterAssets.STARTER_DIAGRAM_SVG;
+      const STARTER_MEDIA_SVG = deps.starterAssets.STARTER_MEDIA_SVG;
+      const safeImgSrcOrStarter = deps.starterAssets.safeImgSrcOrStarter;
 
       function createQuizPollDefaults() { return {
               mode: 'quiz',
@@ -1922,7 +1924,7 @@ function renderQuizPollComponent(el, container, context = {}) {
           }
 
           draw();
-          requestAnimationFrame(() => { if (container.isConnected) draw(); });
+          scheduleMountRaf(() => { if (container.isConnected) draw(); });
           rt.redraw = () => {
             if (!container.isConnected) return;
             container.querySelectorAll('.w-gp-slider').forEach(inp => {
@@ -2155,7 +2157,7 @@ function renderQuizPollComponent(el, container, context = {}) {
           }
 
           draw();
-          requestAnimationFrame(() => { if (container.isConnected) draw(); });
+          scheduleMountRaf(() => { if (container.isConnected) draw(); });
           rt.redraw = () => { if (container.isConnected) draw(); };
 
           if (live) {
@@ -5955,30 +5957,36 @@ function renderQuizPollComponent(el, container, context = {}) {
         const host = document.getElementById('kds-component-host');
         if (!frame || !host || !embeddedComponentEl) return () => {};
 
-        let payload = null;
+        let rawPayload = null;
         try {
-          payload = JSON.parse(embeddedComponentEl.textContent || '{}');
+          rawPayload = JSON.parse(embeddedComponentEl.textContent || '{}');
         } catch (err) {
           console.error('Could not parse standalone component payload:', err);
         }
-        if (!payload || !payload.element || typeof payload.element !== 'object') {
-          frame.innerHTML = '<div style="padding:20px;border:1.5px solid #121212;border-radius:10px;background:#FBF7F0;font-family:monospace;font-size:13px;">Could not load exported component data.</div>';
+
+        // Re-validate the full payload identically to export time (never trust editable HTML JSON).
+        const validatePayload = deps.componentExportHelpers?.validateStandaloneComponentPayload;
+        const checkedPayload = typeof validatePayload === 'function'
+          ? validatePayload(rawPayload)
+          : (rawPayload && rawPayload.element ? { ok: true, value: rawPayload } : { ok: false, error: 'Missing payload.' });
+
+        if (!checkedPayload.ok) {
+          frame.innerHTML = `<div style="padding:20px;border:1.5px solid #121212;border-radius:10px;background:#FBF7F0;color:#7F1D1D;font-family:monospace;font-size:13px;max-width:460px;text-align:center;">Could not load exported component: ${escHtml(checkedPayload.error || 'Invalid payload')}</div>`;
+          const rb = document.getElementById('kds-component-reset');
+          if (rb) rb.style.display = 'none';
           return () => {};
         }
 
+        const payload = checkedPayload.value;
         const meta = payload.meta || {};
-        const el = deepClone(payload.element);
-        el.id = String(el.id || uid('el'));
-        const minimalTheme = themeHelpers.resolveThemeConfig(payload.theme || {});
-        minimalTheme.pattern = 'solid';
-        delete minimalTheme.layoutGrid;
-        delete minimalTheme.decorations;
-        delete minimalTheme.canvas;
-        delete minimalTheme.motion;
-
-        standaloneSnapshotSlides = Array.isArray(payload.fallback?.snapshotSlides)
-          ? payload.fallback.snapshotSlides
+        const initialElementSnapshot = JSON.stringify(payload.element);
+        const initialVarsSnapshot = JSON.stringify(payload.initialVars || {});
+        const initialThemeSnapshot = JSON.stringify(payload.theme || {});
+        const initialSnapshotSlides = Array.isArray(payload.fallback?.snapshotSlides)
+          ? deepClone(payload.fallback.snapshotSlides)
           : null;
+
+        standaloneSnapshotSlides = initialSnapshotSlides ? deepClone(initialSnapshotSlides) : null;
 
         // Re-validate and register any custom declarative component definition safely.
         if (payload.declarativeComponent) {
@@ -6004,6 +6012,12 @@ function renderQuizPollComponent(el, container, context = {}) {
         }
 
         // Apply minimal theme CSS custom properties onto :root (theme surface backdrop).
+        const minimalTheme = themeHelpers.resolveThemeConfig(JSON.parse(initialThemeSnapshot));
+        minimalTheme.pattern = 'solid';
+        delete minimalTheme.layoutGrid;
+        delete minimalTheme.decorations;
+        delete minimalTheme.canvas;
+        delete minimalTheme.motion;
         const root = document.documentElement;
         const rootVars = themeHelpers.themeToCssVars(minimalTheme);
         Object.entries(rootVars).forEach(([k, val]) => root.style.setProperty(k, val));
@@ -6016,76 +6030,14 @@ function renderQuizPollComponent(el, container, context = {}) {
         document.body.style.backgroundColor = 'var(--theme-surface, var(--bg-cream))';
         document.title = `${meta.name || 'Interactive Component'} — Kinetic Component`;
 
-        // Build strictly isolated synthetic 1-slide, 1-element deck in memory.
-        const initialVars = payload.initialVars && typeof payload.initialVars === 'object' ? payload.initialVars : {};
-        deck = {
-          id: 'synthetic-component-deck',
-          title: String(meta.name || 'Component'),
-          theme: minimalTheme,
-          vars: Object.entries(initialVars).map(([name, value]) => ({ name, value })),
-          mediaLibrary: [],
-          slides: [{
-            id: 'synthetic-slide',
-            title: String(meta.name || 'Component'),
-            bg: minimalTheme.cream,
-            pattern: 'solid',
-            script: '',
-            elements: [el],
-          }],
-          currentSlideId: 'synthetic-slide',
-        };
+        let currentEl = null;
+        let currentElId = null;
 
-        isEditMode = false;
-        testingId = null;
-        resetInteractionRuntime();
-        Object.entries(initialVars).forEach(([k, v]) => {
-          if (!['__proto__', 'constructor', 'prototype'].includes(k)) {
-            iRuntime.vars[k] = v;
-          }
-        });
-
-        const node = document.createElement('div');
-        node.className = 'el-node';
-        node.dataset.elId = el.id;
-        node.dataset.elType = String(el.type || '');
-        const content = document.createElement('div');
-        content.className = 'el-content w-full h-full';
-        node.appendChild(content);
-
-        const def = getComponentDefinition(el.type);
-        frame.replaceChildren(node);
-        renderedElementNodes.clear();
-        renderedElementNodes.set(el.id, node);
-
-        const isKnownStatic = ['text', 'pill', 'rect', 'circle', 'shape', 'triangle', 'arrow', 'divider', 'image'].includes(el.type);
-        if (!def && !isKnownStatic) {
-          node.style.width = `${Math.max(120, Number(el.w) || 480)}px`;
-          node.style.height = `${Math.max(80, Number(el.h) || 240)}px`;
-          content.innerHTML = `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;border:1.5px solid var(--ink-black);border-radius:12px;background:var(--surface-soft);font-family:var(--font-mono);font-size:12px;">Component type "${escHtml(String(el.type || 'unknown'))}" is unavailable in this standalone export.</div>`;
-        } else {
-          try {
-            if (def) el.data = normalizeComponentData(el.type, el.data || {}, { deck, slide: deck.slides[0], element: el });
-          } catch (err) {
-            console.warn('Component normalization fallback:', err);
-          }
-          applyElementBoxStyle(node, el, deck.slides[0]);
-          // Reset slide-stage absolute positioning so flex frame centers the element cleanly.
-          node.style.position = 'relative';
-          node.style.left = '0';
-          node.style.top = '0';
-          node.style.margin = '0';
-          buildElementContent(el, content);
-          syncLiveBindings();
-          if (Array.isArray(el.actions) && el.actions.some(a => a && a.on === 'enter')) {
-            fireEnter();
-          }
-        }
-
-        // Responsive viewport fit using rotated bounding box (preserves aspect ratio & centering).
         const fitComponentToViewport = () => {
-          const w = Math.max(24, Number(el.w) || 600);
-          const h = Math.max(24, Number(el.h) || 360);
-          const rad = ((Number(el.rot) || 0) * Math.PI) / 180;
+          if (!currentEl) return;
+          const w = Math.max(24, Number(currentEl.w) || 600);
+          const h = Math.max(24, Number(currentEl.h) || 360);
+          const rad = ((Number(currentEl.rot) || 0) * Math.PI) / 180;
           const bbW = Math.abs(w * Math.cos(rad)) + Math.abs(h * Math.sin(rad));
           const bbH = Math.abs(w * Math.sin(rad)) + Math.abs(h * Math.cos(rad));
           const cs = getComputedStyle(host);
@@ -6098,24 +6050,143 @@ function renderQuizPollComponent(el, container, context = {}) {
           frame.style.height = `${Math.round(bbH)}px`;
           frame.style.transform = scale < 0.999 ? `scale(${scale.toFixed(4)})` : '';
         };
-        fitComponentToViewport();
-        __lc.on(window, 'resize', fitComponentToViewport);
 
-        // Component-scoped keyboard stepping for code-walk.
-        if (el.type === 'code-walk') {
-          __lc.on(window, 'keydown', (e) => {
-            if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || '') || e.target?.isContentEditable) return;
-            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-              if (handleCodeWalkStepNavigation(el, 1)) e.preventDefault();
-            } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-              if (handleCodeWalkStepNavigation(el, -1)) e.preventDefault();
+        // Mount fresh isolated component inside its own disposable mountScope (app __lc survives Reset).
+        const mountSnapshot = () => {
+          const el = JSON.parse(initialElementSnapshot);
+          el.id = String(el.id || uid('el'));
+          currentEl = el;
+          currentElId = el.id;
+
+          const restoredTheme = themeHelpers.resolveThemeConfig(JSON.parse(initialThemeSnapshot));
+          restoredTheme.pattern = 'solid';
+          delete restoredTheme.layoutGrid;
+          delete restoredTheme.decorations;
+          delete restoredTheme.canvas;
+          delete restoredTheme.motion;
+
+          // Canonical plain-object deck.vars contract: { [varName]: initialValue }
+          const restoredVars = JSON.parse(initialVarsSnapshot);
+          const cleanVars = {};
+          Object.entries(restoredVars || {}).forEach(([k, v]) => {
+            if (!['__proto__', 'constructor', 'prototype'].includes(k)) cleanVars[k] = v;
+          });
+          standaloneSnapshotSlides = initialSnapshotSlides ? deepClone(initialSnapshotSlides) : null;
+
+          deck = {
+            id: 'synthetic-component-deck',
+            title: String(meta.name || 'Component'),
+            theme: restoredTheme,
+            vars: cleanVars,
+            mediaLibrary: [],
+            slides: [{
+              id: 'synthetic-slide',
+              title: String(meta.name || 'Component'),
+              bg: restoredTheme.cream,
+              pattern: 'solid',
+              script: '',
+              elements: [el],
+            }],
+            currentSlideId: 'synthetic-slide',
+          };
+
+          isEditMode = false;
+          testingId = null;
+          activeMountScope = createMountScope();
+          resetInteractionRuntime();
+          // Guarantee exact initial variable types after seedRuntimeVars().
+          Object.entries(cleanVars).forEach(([k, v]) => {
+            iRuntime.vars[k] = v;
+          });
+
+          const node = document.createElement('div');
+          node.className = 'el-node';
+          node.dataset.elId = el.id;
+          node.dataset.elType = String(el.type || '');
+          const content = document.createElement('div');
+          content.className = 'el-content w-full h-full';
+          node.appendChild(content);
+
+          const def = getComponentDefinition(el.type);
+          frame.replaceChildren(node);
+          renderedElementNodes.clear();
+          renderedElementNodes.set(el.id, node);
+
+          const isKnownStatic = ['text', 'pill', 'rect', 'circle', 'shape', 'triangle', 'arrow', 'divider'].includes(el.type);
+          if (!def && !isKnownStatic) {
+            node.style.width = `${Math.max(120, Number(el.w) || 480)}px`;
+            node.style.height = `${Math.max(80, Number(el.h) || 240)}px`;
+            content.innerHTML = `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;border:1.5px solid var(--ink-black);border-radius:12px;background:var(--surface-soft);font-family:var(--font-mono);font-size:12px;">Component type "${escHtml(String(el.type || 'unknown'))}" is unavailable in this standalone export.</div>`;
+          } else {
+            try {
+              if (def) el.data = normalizeComponentData(el.type, el.data || {}, { deck, slide: deck.slides[0], element: el });
+            } catch (err) {
+              console.warn('Component normalization fallback:', err);
             }
+            applyElementBoxStyle(node, el, deck.slides[0]);
+            node.style.position = 'relative';
+            node.style.left = '0';
+            node.style.top = '0';
+            node.style.margin = '0';
+            if (el.startHidden) node.style.display = 'none';
+            buildElementContent(el, content);
+            syncLiveBindings();
+            if (Array.isArray(el.actions) && el.actions.some(a => a && a.on === 'enter')) {
+              fireEnter();
+            }
+          }
+
+          // Component-scoped keyboard stepping for code-walk lives on mountScope (disposed on Reset).
+          if (el.type === 'code-walk') {
+            activeMountScope.on(window, 'keydown', (e) => {
+              if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || '') || e.target?.isContentEditable) return;
+              if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                if (handleCodeWalkStepNavigation(el, 1)) e.preventDefault();
+              } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                if (handleCodeWalkStepNavigation(el, -1)) e.preventDefault();
+              }
+            });
+          }
+
+          fitComponentToViewport();
+        };
+
+        // 8-step isolated Reset: disposes ONLY component runtime + mountScope (never app __lc).
+        const resetStandaloneComponent = () => {
+          if (currentElId) disposeComponentRuntime(currentElId, 'standalone-reset');
+          clearWidgetTimers();
+          clearEnterTimers();
+          if (activeMountScope) {
+            activeMountScope.dispose();
+            activeMountScope = null;
+          }
+          iRuntime.shown = {};
+          iRuntime.step = 0;
+          Object.keys(widgetRuntime).forEach(k => delete widgetRuntime[k]);
+          mountSnapshot();
+          showComponentToast('Component reset', 1600);
+        };
+
+        mountSnapshot();
+
+        // App-level listeners live on __lc and survive every Reset.
+        __lc.on(window, 'resize', fitComponentToViewport);
+        const resetBtn = document.getElementById('kds-component-reset');
+        if (resetBtn) {
+          __lc.on(resetBtn, 'click', (e) => {
+            e.stopPropagation();
+            resetStandaloneComponent();
           });
         }
 
+        // Expose a read-only diagnostic hook for automated Reset leak testing (zero mutation/eval surface).
+        window.__kdsStandaloneReset = resetStandaloneComponent;
+
         return () => {
+          if (currentElId) disposeComponentRuntime(currentElId, 'unmount');
           clearWidgetTimers();
           clearEnterTimers();
+          if (activeMountScope) { activeMountScope.dispose(); activeMountScope = null; }
           __intervals.forEach(id => __lc.clearInterval(id));
           __disposed = true;
           __lc.dispose?.();
@@ -7220,10 +7291,28 @@ function renderQuizPollComponent(el, container, context = {}) {
       }
 
       let activeComponentExportAnalysis = null;
+      let activeComponentExportBuild = null;
+      let activeComponentExportTriggerEl = null;
+      let activeComponentExportSeq = 0;
+
+      function fmtExportKb(bytes) {
+        const n = Math.max(0, Number(bytes) || 0);
+        if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+        if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
+        return `${n} B`;
+      }
+
       function closeComponentExportModal() {
         const modal = document.getElementById('component-export-modal');
         if (modal) modal.classList.remove('open');
         activeComponentExportAnalysis = null;
+        activeComponentExportBuild = null;
+        activeComponentExportSeq++;
+        const trigger = activeComponentExportTriggerEl;
+        activeComponentExportTriggerEl = null;
+        if (trigger && trigger.isConnected && typeof trigger.focus === 'function') {
+          requestAnimationFrame(() => { try { trigger.focus(); } catch {} });
+        }
       }
 
       function ensureComponentExportModal() {
@@ -7248,21 +7337,32 @@ function renderQuizPollComponent(el, container, context = {}) {
         document.body.appendChild(modal);
         modal.addEventListener('click', (e) => { if (e.target === modal) closeComponentExportModal(); });
         modal.querySelector('[data-cexp-close]')?.addEventListener('click', closeComponentExportModal);
-        modal.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeComponentExportModal(); } });
+        modal.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') { e.stopPropagation(); closeComponentExportModal(); return; }
+          if (e.key === 'Tab') {
+            const focusables = Array.from(modal.querySelectorAll('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')).filter(el => el.offsetParent !== null);
+            if (!focusables.length) return;
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+          }
+        });
         return modal;
       }
 
       async function downloadActiveComponentExport() {
         const analysis = activeComponentExportAnalysis;
-        if (!analysis || typeof deps.buildStandaloneComponentHtml !== 'function') return;
+        if (!analysis || analysis.blocked || !analysis.payload || typeof deps.buildStandaloneComponentHtml !== 'function') return;
         const btn = document.getElementById('btn-component-export-download');
         if (btn) { btn.disabled = true; btn.textContent = 'Exporting...'; }
         try {
-          const out = await deps.buildStandaloneComponentHtml({
+          const out = activeComponentExportBuild || (await deps.buildStandaloneComponentHtml({
             filename: analysis.filename,
             title: analysis.componentName,
             payload: analysis.payload,
-          });
+            assetDecodedBytes: analysis.assetSummary?.embeddedDecodedBytes || 0,
+          }));
           const link = document.createElement('a');
           link.href = URL.createObjectURL(new Blob([out.html], { type: 'text/html;charset=utf-8' }));
           link.download = out.filename;
@@ -7282,6 +7382,10 @@ function renderQuizPollComponent(el, container, context = {}) {
       function openComponentExportModal(el) {
         if (!el || typeof deps.componentExportHelpers?.analyzeComponentExport !== 'function') return;
         if (editingTextId) finishInlineTextEdit();
+        activeComponentExportTriggerEl = document.querySelector('#sel-pill button[data-act="export"]') || document.activeElement;
+        activeComponentExportBuild = null;
+        const seq = ++activeComponentExportSeq;
+
         const slide = getCurrentSlide();
         const def = getComponentDefinition(el.type);
         const declRecords = window.KineticComponentManager?.getDeclarativeRecords?.() || [];
@@ -7309,7 +7413,7 @@ function renderQuizPollComponent(el, container, context = {}) {
           });
         });
 
-        const bakedArrowPts = el.type === 'arrow' && el.data?.fromId && el.data?.toId
+        const bakedArrowPts = el.type === 'arrow' && (el.data?.fromId || el.data?.toId)
           ? resolveConnectorPts(el, slide)
           : null;
 
@@ -7318,6 +7422,7 @@ function renderQuizPollComponent(el, container, context = {}) {
           deck,
           currentVars: iRuntime.vars,
           componentMeta: def ? { type: def.type, name: def.name, category: def.category, version: def.version } : undefined,
+          registeredTypes: Array.from(COMPONENT_REGISTRY.keys()),
           bakedArrowPts,
           declarativeRecord: declRecord,
           isLegacyQuarantined,
@@ -7327,34 +7432,49 @@ function renderQuizPollComponent(el, container, context = {}) {
 
         const modal = ensureComponentExportModal();
         const body = modal.querySelector('#component-export-body');
+        const badgeCode = analysis.interactionStatus.code || 'preserved';
+        const as = analysis.assetSummary || { embeddedCount: 0, embeddedDecodedBytes: 0, externalCount: 0, missingCount: 0, strippedCount: 0, duplicateCount: 0 };
+        const assetCountsLine = `${as.embeddedCount} embedded · ${as.externalCount} external${as.missingCount ? ` · ${as.missingCount} missing` : ''}${as.strippedCount ? ` · ${as.strippedCount} stripped` : ''}`;
+
         const warningsHtml = analysis.warnings.length
           ? `<div class="kds-export-warnings">${analysis.warnings.map(w => `
-              <div class="kds-export-warning ${w.severity === 'info' ? 'info' : ''}">
-                <strong>${w.severity === 'info' ? 'INFO' : 'NOTE'}:</strong>
+              <div class="kds-export-warning ${w.severity === 'error' ? 'error' : w.severity === 'info' ? 'info' : ''}">
+                <strong>${w.severity === 'error' ? 'BLOCKED' : w.severity === 'info' ? 'INFO' : 'NOTE'}:</strong>
                 <span>${escHtml(w.message)}</span>
               </div>
             `).join('')}</div>`
           : '';
+
+        const unavailableHtml = analysis.unavailableFeatures?.length && !analysis.blocked
+          ? `<div class="kds-export-unavailable">
+              <div class="kds-export-unavailable-title">Unavailable when standalone</div>
+              <ul>${analysis.unavailableFeatures.map(item => `<li>${escHtml(item)}</li>`).join('')}</ul>
+            </div>`
+          : '';
+
         body.innerHTML = `
-          <div style="margin-bottom:14px">
-            <div style="font-size:18px;font-weight:800;line-height:1.2">${escHtml(analysis.componentName)}</div>
-            <div style="font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);margin-top:3px">${escHtml(analysis.componentType)} · ${analysis.dimensions.width} × ${analysis.dimensions.height}px</div>
+          <div class="kds-export-head-row">
+            <div style="min-width:0">
+              <div style="font-size:18px;font-weight:800;line-height:1.2;overflow-wrap:anywhere">${escHtml(analysis.componentName)}</div>
+              <div style="font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);margin-top:3px">${escHtml(analysis.componentType)} · ${analysis.dimensions.width} × ${analysis.dimensions.height}px</div>
+            </div>
+            <span class="kds-export-badge ${escHtml(badgeCode)}">${escHtml(analysis.interactionStatus.label)}</span>
           </div>
           <div class="kds-export-meta-grid">
             <div class="kds-export-stat">
-              <div class="kds-export-stat-label">Export Format</div>
-              <div class="kds-export-stat-val">Standalone ${escHtml(analysis.format)}</div>
-              <div class="kds-export-stat-detail">Works directly in browsers</div>
+              <div class="kds-export-stat-label">Format &amp; File Size</div>
+              <div class="kds-export-stat-val" id="kds-export-size-val">${analysis.blocked ? 'Blocked' : 'Measuring...'}</div>
+              <div class="kds-export-stat-detail">Standalone ${escHtml(analysis.format)} · Reset included</div>
             </div>
             <div class="kds-export-stat">
-              <div class="kds-export-stat-label">Interactions</div>
+              <div class="kds-export-stat-label">Compatibility</div>
               <div class="kds-export-stat-val">${escHtml(analysis.interactionStatus.label)}</div>
               <div class="kds-export-stat-detail">${escHtml(analysis.interactionStatus.detail)}</div>
             </div>
             <div class="kds-export-stat">
-              <div class="kds-export-stat-label">Required Assets</div>
+              <div class="kds-export-stat-label">Assets</div>
               <div class="kds-export-stat-val">${escHtml(analysis.assetStatus.label)}</div>
-              <div class="kds-export-stat-detail">${escHtml(analysis.assetStatus.detail)}</div>
+              <div class="kds-export-stat-detail">${escHtml(assetCountsLine)}</div>
             </div>
             <div class="kds-export-stat">
               <div class="kds-export-stat-label">External Dependencies</div>
@@ -7362,15 +7482,54 @@ function renderQuizPollComponent(el, container, context = {}) {
               <div class="kds-export-stat-detail">${analysis.externalDependencies.hasExternal ? 'Internet needed when opened' : 'Fully offline-capable'}</div>
             </div>
           </div>
+          <div class="kds-export-breakdown" id="kds-export-breakdown" style="display:none"></div>
+          ${unavailableHtml}
           ${warningsHtml}
           <div class="kds-export-actions">
             <span class="kds-export-filename" title="${escHtml(analysis.filename)}">${escHtml(analysis.filename)}</span>
-            <button type="button" id="btn-component-export-download" class="brutal-btn-orange px-4 py-2 rounded-lg font-mono-code text-xs font-bold">Download HTML</button>
+            <button type="button" id="btn-component-export-download" class="brutal-btn-orange px-4 py-2 rounded-lg font-mono-code text-xs font-bold" ${analysis.blocked ? 'disabled aria-disabled="true"' : ''}>${analysis.blocked ? 'Export Blocked' : 'Download HTML'}</button>
           </div>
         `;
-        body.querySelector('#btn-component-export-download')?.addEventListener('click', downloadActiveComponentExport);
+
+        const dlBtn = body.querySelector('#btn-component-export-download');
+        dlBtn?.addEventListener('click', downloadActiveComponentExport);
         modal.classList.add('open');
-        body.querySelector('#btn-component-export-download')?.focus();
+        if (analysis.blocked) modal.querySelector('[data-cexp-close]')?.focus();
+        else dlBtn?.focus();
+
+        // Build and cache exact HTML output ONCE so displayed size & breakdown match the download verbatim.
+        if (!analysis.blocked && analysis.payload && typeof deps.buildStandaloneComponentHtml === 'function') {
+          deps.buildStandaloneComponentHtml({
+            filename: analysis.filename,
+            title: analysis.componentName,
+            payload: analysis.payload,
+            assetDecodedBytes: as.embeddedDecodedBytes || 0,
+          }).then((built) => {
+            if (seq !== activeComponentExportSeq || !modal.classList.contains('open')) return;
+            activeComponentExportBuild = built;
+            const sizeVal = body.querySelector('#kds-export-size-val');
+            const bdEl = body.querySelector('#kds-export-breakdown');
+            const b = built.sizeBreakdown;
+            if (sizeVal) sizeVal.textContent = fmtExportKb(b.totalBytes);
+            if (bdEl) {
+              bdEl.style.display = 'flex';
+              bdEl.innerHTML = [
+                `<span>Engine <strong>${fmtExportKb(b.engineBytes)}</strong></span>`,
+                `<span>Fonts <strong>${fmtExportKb(b.fontBytes)}</strong></span>`,
+                `<span>CSS <strong>${fmtExportKb(b.cssBytes)}</strong></span>`,
+                `<span>Payload <strong>${fmtExportKb(b.payloadBytes)}</strong></span>`,
+                b.assetDecodedBytes ? `<span>Assets <strong>${fmtExportKb(b.assetDecodedBytes)}</strong></span>` : '',
+                `<span>Shell/CSP <strong>${fmtExportKb(b.overheadBytes)}</strong></span>`,
+              ].filter(Boolean).join('');
+            }
+          }).catch((err) => {
+            if (seq !== activeComponentExportSeq || !modal.classList.contains('open')) return;
+            const sizeVal = body.querySelector('#kds-export-size-val');
+            if (sizeVal) sizeVal.textContent = 'Unavailable';
+            if (dlBtn) { dlBtn.disabled = true; dlBtn.textContent = 'Export Blocked'; }
+            showToast('EXPORT PRECHECK FAILED: ' + (err?.message || 'Unable to build HTML'), 4000);
+          });
+        }
       }
 
 
@@ -12746,8 +12905,9 @@ function inspectQuizPollComponent(el, api) {
         const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         for (let n = root.nodeType === 3 ? root : w.nextNode(); n; n = w.nextNode()) {
           const t = n.nodeValue;
-          if (!/[A-Z]{3}/.test(t) || /[a-z]/.test(t) || /#[0-9A-F]{3,8}\b/i.test(t) || n.parentElement?.closest('#artboard,#print-root,#kds-visual-builder-modal,#kds-theme-studio-modal,.thumb,textarea,script,style,code,pre')) continue;
-          n.nodeValue = t.toLowerCase().replace(/[a-z]/, c => c.toUpperCase()).replace(ACR, a => a.toUpperCase());
+          if (!/[A-Z]{3}/.test(t) || /[a-z]/.test(t) || /#[0-9A-F]{3,8}\b/i.test(t) || n.parentElement?.closest('#artboard,#print-root,#kds-visual-builder-modal,#kds-theme-studio-modal,#component-export-modal,.thumb,textarea,script,style,code,pre')) continue;
+          const next = t.toLowerCase().replace(/[a-z]/, c => c.toUpperCase()).replace(ACR, a => a.toUpperCase());
+          if (next !== t) n.nodeValue = next;
         }
       }
       calm(document.body);

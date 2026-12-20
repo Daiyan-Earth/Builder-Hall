@@ -1,16 +1,28 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  ASSET_LIMITS,
+  BASIC_STATIC_TYPES,
+  BUILTIN_INTERACTIVE_TYPES,
   COMPONENT_EXPORT_COMPAT,
   analyzeComponentExport,
   buildExportFilename,
+  decodeBase64ByteLength,
   extractMinimalComponentTheme,
   prepareExportedElement,
+  validateEmbeddedImageAsset,
+  validateStandaloneComponentPayload,
 } from './componentExport.ts';
 import { DECLARATIVE_SCHEMA_VERSION } from './declarativeComponents.ts';
+import { STARTER_DIAGRAM_SVG, STARTER_MEDIA_SVG, isTrustedStarterSvg } from './starterAssets.ts';
 import type { VisualPart } from './visualBuilder.ts';
 
-function validDeclarativeRecord(type = 'visual-counter-card') {
+function makePngDataUrl(decodedBytes: number): string {
+  const buf = Buffer.alloc(decodedBytes, 0x42);
+  return `data:image/png;base64,${buf.toString('base64')}`;
+}
+
+function validDeclarativeRecord(type = 'visual-counter-card', src = '') {
   const elements: VisualPart[] = [
     {
       id: 'lbl_1',
@@ -67,6 +79,33 @@ function validDeclarativeRecord(type = 'visual-counter-card') {
       actions: [{ type: 'increment', variable: 'count', amount: 1, condition: 'always' }],
     },
   ];
+  if (src) {
+    elements.push({
+      id: 'img_1',
+      type: 'image',
+      x: 240,
+      y: 100,
+      w: 120,
+      h: 80,
+      text: '',
+      color: '#121212',
+      bg: 'transparent',
+      border: '#121212',
+      fontSize: 14,
+      bold: false,
+      align: 'left',
+      radius: 4,
+      borderWidth: 0,
+      placeholder: '',
+      min: 0,
+      max: 100,
+      value: '',
+      bind: '',
+      src,
+      alt: 'Custom asset',
+      hidden: false,
+    });
+  }
   return {
     type,
     name: 'Counter Card',
@@ -89,8 +128,38 @@ function validDeclarativeRecord(type = 'visual-counter-card') {
   };
 }
 
-describe('standalone component export analyzer', () => {
-  it('analyzes diff-slider with full preservation, default filename, and strict deck isolation', () => {
+describe('Release 2 standalone component export analyzer', () => {
+  it('lists all 16 built-in interactive types and 8 static primitive types with valid statuses', () => {
+    const expectedBuiltins = [
+      'diff-slider',
+      'quiz-poll',
+      'slider-calc',
+      'hotspot-reveal',
+      'flip-card',
+      'drag-match',
+      'timeline-stepper',
+      'media-block',
+      'tabbed-view',
+      'index-grid',
+      'chart-block',
+      'data-graph',
+      'graph-plot',
+      'network-graph',
+      'table-block',
+      'code-walk',
+    ];
+    assert.equal(BUILTIN_INTERACTIVE_TYPES.length, 16);
+    for (const type of expectedBuiltins) {
+      const entry = COMPONENT_EXPORT_COMPAT[type];
+      assert.ok(entry, `Missing COMPONENT_EXPORT_COMPAT entry for ${type}`);
+      assert.ok(['preserved', 'localized', 'partial', 'fallback'].includes(entry.interaction));
+      assert.equal(typeof entry.verifiedByE2E, 'boolean');
+    }
+    assert.equal(BASIC_STATIC_TYPES.length, 8);
+    assert.deepEqual([...BASIC_STATIC_TYPES], ['text', 'pill', 'rect', 'circle', 'triangle', 'arrow', 'divider', 'shape']);
+  });
+
+  it('analyzes diff-slider with preserved status, default filename, and strict deck isolation', () => {
     const analysis = analyzeComponentExport({
       element: {
         id: 'el_diff',
@@ -99,7 +168,7 @@ describe('standalone component export analyzer', () => {
         y: 120,
         w: 640,
         h: 360,
-        rot: 0,
+        rot: 12,
         locked: true,
         selected: true,
         style: { bg: '#FBF7F0', color: '#121212', border: '#121212', borderWidth: 2, radius: 12, opacity: 1 },
@@ -114,7 +183,7 @@ describe('standalone component export analyzer', () => {
       },
       deck: {
         title: 'Secret Quarterly Deck',
-        mediaLibrary: [{ id: 'unused_asset', name: 'Secret.png', src: 'data:image/png;base64,AAAA' }],
+        mediaLibrary: [{ id: 'unused_asset', name: 'Secret.png', src: makePngDataUrl(8) }],
         slides: [
           {
             id: 'slide_1',
@@ -129,19 +198,23 @@ describe('standalone component export analyzer', () => {
       exportedAt: '2026-12-19T12:00:00.000Z',
     });
 
+    assert.equal(analysis.blocked, false);
+    assert.equal(analysis.blockReason, null);
     assert.equal(analysis.filename, 'before-after-comparison.html');
     assert.equal(analysis.componentName, COMPONENT_EXPORT_COMPAT['diff-slider'].label);
     assert.equal(analysis.format, 'HTML');
-    assert.equal(analysis.interactionStatus.code, 'full');
+    assert.equal(analysis.interactionStatus.code, 'preserved');
     assert.equal(analysis.assetStatus.code, 'none');
     assert.equal(analysis.externalDependencies.hasExternal, false);
     assert.equal(analysis.warnings.length, 0);
+    assert.ok(analysis.payload);
 
-    // Editor-only flags stripped from exported element.
+    // Rotation preserved; editor-only flags stripped.
+    assert.equal(analysis.payload.element.rot, 12);
     assert.equal('locked' in analysis.payload.element, false);
     assert.equal('selected' in analysis.payload.element, false);
 
-    // Strict isolation: payload contains zero sibling elements, slides, or mediaLibrary.
+    // Strict isolation.
     const json = JSON.stringify(analysis.payload);
     assert.equal(json.includes('Secret Quarterly Deck'), false);
     assert.equal(json.includes('Confidential Slide'), false);
@@ -151,10 +224,67 @@ describe('standalone component export analyzer', () => {
     assert.equal('mediaLibrary' in analysis.payload, false);
   });
 
-  it('inlines only the single referenced mediaLibrary asset and warns when missing', () => {
+  it('computes exact decoded base64 byte lengths and rejects malformed padding/MIME', () => {
+    assert.equal(decodeBase64ByteLength(makePngDataUrl(1)), 1);
+    assert.equal(decodeBase64ByteLength(makePngDataUrl(2)), 2);
+    assert.equal(decodeBase64ByteLength(makePngDataUrl(3)), 3);
+    assert.equal(decodeBase64ByteLength(makePngDataUrl(1024)), 1024);
+    assert.equal(decodeBase64ByteLength('data:image/jpeg;base64,QUFB'), 3);
+    assert.equal(decodeBase64ByteLength('data:image/gif;base64,QUFBQQ=='), 4);
+    assert.equal(decodeBase64ByteLength('data:image/webp;base64,QUFBQQ=='), 4);
+
+    // Malformed / disallowed.
+    assert.equal(decodeBase64ByteLength('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='), null);
+    assert.equal(decodeBase64ByteLength('data:image/png;base64,AAA'), null); // not multiple of 4
+    assert.equal(decodeBase64ByteLength('data:image/png;base64,A=AA'), null); // misplaced '='
+    assert.equal(decodeBase64ByteLength('data:image/png;base64,==='), null);
+    assert.equal(decodeBase64ByteLength('data:text/html;base64,PHNjcmlwdD4='), null);
+  });
+
+  it('validates raster images, exact starter SVGs, dangerous schemes, and decoded byte caps', () => {
+    assert.equal(isTrustedStarterSvg(STARTER_DIAGRAM_SVG), true);
+    assert.equal(isTrustedStarterSvg(STARTER_MEDIA_SVG), true);
+    assert.equal(isTrustedStarterSvg(`${STARTER_DIAGRAM_SVG} `), false);
+
+    assert.equal(validateEmbeddedImageAsset(STARTER_DIAGRAM_SVG).kind, 'starter-svg');
+    assert.equal(validateEmbeddedImageAsset(STARTER_MEDIA_SVG).kind, 'starter-svg');
+    assert.equal(validateEmbeddedImageAsset(makePngDataUrl(64)).kind, 'embedded');
+
+    // Reject arbitrary SVG, javascript, vbscript, file, blob, malformed data URLs.
+    const badInputs = [
+      'data:image/svg+xml,<svg onload=alert(1)></svg>',
+      'data:image/svg+xml;base64,PHN2Zz48c2NyaXB0PmFsZXJ0KDEpPC9zY3JpcHQ+PC9zdmc+',
+      'javascript:alert(1)',
+      '  java\tscript:alert(1)',
+      'vbscript:msgbox(1)',
+      'file:///etc/passwd',
+      'blob:https://example.com/1234',
+      'data:image/png;base64,BAD',
+    ];
+    for (const bad of badInputs) {
+      const res = validateEmbeddedImageAsset(bad);
+      assert.equal(res.kind, 'rejected', `Expected rejection for: ${bad}`);
+    }
+
+    // Exact 1,500,000-byte single-image decoded cap boundary.
+    const atCap = validateEmbeddedImageAsset(makePngDataUrl(ASSET_LIMITS.maxSingleDecodedBytes));
+    assert.equal(atCap.kind, 'embedded');
+    if (atCap.kind === 'embedded') assert.equal(atCap.decodedBytes, ASSET_LIMITS.maxSingleDecodedBytes);
+
+    const overCap = validateEmbeddedImageAsset(makePngDataUrl(ASSET_LIMITS.maxSingleDecodedBytes + 1));
+    assert.equal(overCap.kind, 'rejected');
+    if (overCap.kind === 'rejected') assert.equal(overCap.reason, 'too-large');
+
+    // Declarative 200,000-character URL cap.
+    const overDecl = validateEmbeddedImageAsset(makePngDataUrl(155_000), { isDeclarativePart: true });
+    assert.equal(overDecl.kind, 'rejected');
+    if (overDecl.kind === 'rejected') assert.equal(overDecl.reason, 'declarative-too-large');
+  });
+
+  it('inlines single mediaLibrary asset, deduplicates accounting without mutating payload, and enforces 3.5 MB combined cap', () => {
     const mediaLibrary = [
-      { id: 'asset_keep', name: 'Keep.png', src: 'data:image/png;base64,QUFBQQ==' },
-      { id: 'asset_drop', name: 'Drop.png', src: 'data:image/png;base64,QkJCQg==' },
+      { id: 'asset_keep', name: 'Keep.png', src: makePngDataUrl(1_200_000) },
+      { id: 'asset_drop', name: 'Drop.png', src: makePngDataUrl(16) },
     ];
     const ok = analyzeComponentExport({
       element: {
@@ -167,10 +297,48 @@ describe('standalone component export analyzer', () => {
       deck: { mediaLibrary },
     });
     assert.equal(ok.assetStatus.code, 'embedded');
-    assert.equal(ok.payload.element.data && (ok.payload.element.data as Record<string, unknown>).src, 'data:image/png;base64,QUFBQQ==');
+    assert.ok(ok.payload);
     assert.equal('libraryAssetId' in (ok.payload.element.data as Record<string, unknown>), false);
     assert.equal(JSON.stringify(ok.payload).includes('asset_drop'), false);
 
+    // Identical URL used twice counts once toward decoded cap (duplicateCount === 1).
+    const sameSrc = makePngDataUrl(1_400_000);
+    const dedup = analyzeComponentExport({
+      element: {
+        id: 'd_dup',
+        type: 'diff-slider',
+        w: 600,
+        h: 360,
+        data: { mode: 'image', leftImage: sameSrc, rightImage: sameSrc },
+      },
+    });
+    assert.equal(dedup.assetSummary.embeddedCount, 1);
+    assert.equal(dedup.assetSummary.duplicateCount, 1);
+    assert.equal(dedup.assetSummary.embeddedDecodedBytes, 1_400_000);
+    assert.equal(dedup.interactionStatus.code, 'preserved');
+
+    // Three distinct 1.4 MB images (4.2 MB > 3.5 MB combined cap) -> third stripped, status partial.
+    const a1 = makePngDataUrl(1_400_000).replace(/Q/g, 'R').slice(0);
+    const b1 = Buffer.alloc(1_400_000, 0x11).toString('base64');
+    const c1 = Buffer.alloc(1_400_000, 0x22).toString('base64');
+    const overCombined = analyzeComponentExport({
+      element: {
+        id: 'hs_big',
+        type: 'hotspot-reveal',
+        w: 600,
+        h: 360,
+        data: {
+          imageUrl: `data:image/png;base64,${b1}`,
+          leftImage: `data:image/png;base64,${c1}`,
+          rightImage: a1,
+        },
+      },
+    });
+    assert.equal(overCombined.interactionStatus.code, 'partial');
+    assert.ok(overCombined.assetSummary.strippedCount >= 1);
+    assert.ok(overCombined.warnings.some((w) => w.code === 'asset-combined-limit'));
+
+    // Missing media library asset -> missing status + partial preservation.
     const missing = analyzeComponentExport({
       element: {
         id: 'm2',
@@ -182,10 +350,11 @@ describe('standalone component export analyzer', () => {
       deck: { mediaLibrary },
     });
     assert.equal(missing.assetStatus.code, 'missing');
-    assert.ok(missing.warnings.some(w => w.code === 'missing-media-asset'));
+    assert.equal(missing.interactionStatus.code, 'partial');
+    assert.ok(missing.warnings.some((w) => w.code === 'missing-media-asset'));
   });
 
-  it('flags external images and YouTube/Vimeo embeds honestly', () => {
+  it('flags external images and YouTube/Vimeo embeds honestly with partial status', () => {
     const extImg = analyzeComponentExport({
       element: {
         id: 'd1',
@@ -195,14 +364,15 @@ describe('standalone component export analyzer', () => {
         data: {
           mode: 'image',
           leftImage: 'https://example.com/before.png',
-          rightImage: 'data:image/png;base64,AAAA',
+          rightImage: makePngDataUrl(12),
         },
       },
     });
     assert.equal(extImg.assetStatus.code, 'mixed');
     assert.equal(extImg.externalDependencies.hasExternal, true);
+    assert.equal(extImg.interactionStatus.code, 'partial');
     assert.ok(extImg.externalDependencies.items.includes('https://example.com/before.png'));
-    assert.ok(extImg.warnings.some(w => w.code === 'external-media'));
+    assert.ok(extImg.warnings.some((w) => w.code === 'external-media'));
 
     const yt = analyzeComponentExport({
       element: {
@@ -215,7 +385,7 @@ describe('standalone component export analyzer', () => {
     });
     assert.equal(yt.externalDependencies.hasExternal, true);
     assert.ok(yt.externalDependencies.items.includes('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'));
-    assert.ok(yt.warnings.some(w => w.code === 'external-embed'));
+    assert.ok(yt.warnings.some((w) => w.code === 'external-embed'));
   });
 
   it('falls back safely for index-grid with title-only snapshotSlides', () => {
@@ -228,8 +398,10 @@ describe('standalone component export analyzer', () => {
         ],
       },
     });
+    assert.equal(analysis.blocked, false);
     assert.equal(analysis.interactionStatus.code, 'fallback');
-    assert.ok(analysis.warnings.some(w => w.code === 'deck-index-snapshot'));
+    assert.ok(analysis.payload);
+    assert.ok(analysis.warnings.some((w) => w.code === 'deck-index-snapshot'));
     assert.deepEqual(analysis.payload.fallback.snapshotSlides, [
       { id: 's1', title: 'Intro' },
       { id: 's2', title: 'Summary' },
@@ -237,7 +409,7 @@ describe('standalone component export analyzer', () => {
     assert.equal(JSON.stringify(analysis.payload).includes('Private body'), false);
   });
 
-  it('bakes anchored arrow endpoints locally and strips sibling element IDs', () => {
+  it('bakes anchored arrow endpoints using world-stage pad=22 geometry and strips sibling IDs', () => {
     const prep = prepareExportedElement(
       {
         id: 'arr1',
@@ -256,16 +428,14 @@ describe('standalone component export analyzer', () => {
     assert.equal('fromId' in data, false);
     assert.equal('toId' in data, false);
     assert.deepEqual(data.pts, { x1: 100, y1: 120, x2: 340, y2: 200 });
+    assert.equal(prep.element.x, 78); // min(100,340) - 22
+    assert.equal(prep.element.y, 98); // min(120,200) - 22
+    assert.equal(prep.element.w, 284); // (340-100) + 44
+    assert.equal(prep.element.h, 124); // (200-120) + 44
     assert.equal(prep.element.rot, 0);
-
-    const analysis = analyzeComponentExport({
-      element: { id: 'arr1', type: 'arrow', x: 0, y: 0, w: 100, h: 40, data: { fromId: 'a', toId: 'b' } },
-      bakedArrowPts: { x1: 10, y1: 20, x2: 210, y2: 120 },
-    });
-    assert.ok(analysis.warnings.some(w => w.code === 'detached-arrow'));
   });
 
-  it('warns on cross-slide navigation, cross-element triggers, and external var writers', () => {
+  it('preserves initialVars as a plain object (never array) and warns on cross-slide/cross-element deps', () => {
     const analysis = analyzeComponentExport({
       element: {
         id: 'calc1',
@@ -282,38 +452,99 @@ describe('standalone component export analyzer', () => {
       currentVars: { rate: 25, unlocked: true, unrelated: 'ignore-me' },
       externalVarWriters: ['rate', 'unlocked'],
     });
+    assert.ok(analysis.payload);
+    assert.equal(Array.isArray(analysis.payload.initialVars), false);
     assert.deepEqual(analysis.payload.initialVars, { rate: 25, unlocked: true });
+    assert.equal(Object.keys(analysis.payload.initialVars).some((k) => /^\d+$/.test(k)), false);
     assert.equal('unrelated' in analysis.payload.initialVars, false);
-    assert.ok(analysis.warnings.some(w => w.code === 'cross-slide-nav'));
-    assert.ok(analysis.warnings.some(w => w.code === 'cross-element-action'));
-    assert.ok(analysis.warnings.some(w => w.code === 'external-var'));
-    assert.ok(analysis.warnings.some(w => w.code === 'showif-external'));
+    assert.ok(analysis.warnings.some((w) => w.code === 'cross-slide-nav'));
+    assert.ok(analysis.warnings.some((w) => w.code === 'cross-element-action'));
+    assert.ok(analysis.warnings.some((w) => w.code === 'external-var'));
+    assert.ok(analysis.warnings.some((w) => w.code === 'showif-external'));
     assert.equal(analysis.interactionStatus.code, 'partial');
   });
 
-  it('validates declarative components and quarantines legacy JS or unknown types', () => {
+  it('blocks unknown/unregistered types, quarantined legacy JS, invalid declarative records, and unsafe keys', () => {
     const good = analyzeComponentExport({
       element: { id: 'dc1', type: 'visual-counter-card', w: 480, h: 240, data: {} },
       declarativeRecord: validDeclarativeRecord('visual-counter-card'),
     });
-    assert.equal(good.interactionStatus.code, 'full');
-    assert.equal(good.payload.meta.category, 'declarative');
-    assert.ok(good.payload.declarativeComponent);
+    assert.equal(good.blocked, false);
+    assert.equal(good.interactionStatus.code, 'preserved');
+    assert.ok(good.payload?.declarativeComponent);
 
     const invalidDecl = analyzeComponentExport({
       element: { id: 'dc2', type: 'visual-bad', w: 400, h: 200, data: {} },
       declarativeRecord: { type: 'visual-bad', name: 'Bad', source: 'alert(1)' },
     });
-    assert.equal(invalidDecl.interactionStatus.code, 'fallback');
-    assert.equal(invalidDecl.payload.declarativeComponent, null);
-    assert.ok(invalidDecl.warnings.some(w => w.code === 'unknown-component'));
+    assert.equal(invalidDecl.blocked, true);
+    assert.equal(invalidDecl.interactionStatus.code, 'blocked');
+    assert.equal(invalidDecl.payload, null);
+    assert.ok(invalidDecl.blockReason);
 
     const legacy = analyzeComponentExport({
       element: { id: 'lg1', type: 'visual-legacy', w: 400, h: 200, data: {} },
       isLegacyQuarantined: true,
     });
-    assert.equal(legacy.interactionStatus.code, 'fallback');
-    assert.ok(legacy.warnings.some(w => w.code === 'legacy-quarantined'));
+    assert.equal(legacy.blocked, true);
+    assert.equal(legacy.interactionStatus.code, 'blocked');
+    assert.equal(legacy.payload, null);
+    assert.ok(legacy.warnings.some((w) => w.code === 'legacy-quarantined'));
+
+    const unknown = analyzeComponentExport({
+      element: { id: 'uk1', type: 'mystery-widget', w: 320, h: 200, data: {} },
+      registeredTypes: [...BUILTIN_INTERACTIVE_TYPES],
+    });
+    assert.equal(unknown.blocked, true);
+    assert.equal(unknown.interactionStatus.code, 'blocked');
+    assert.equal(unknown.payload, null);
+
+    const protoObj: Record<string, unknown> = { id: 'p1', type: 'text', w: 200, h: 80, data: {} };
+    Object.defineProperty(protoObj, '__proto__', { value: { polluted: true }, enumerable: true });
+    const unsafe = analyzeComponentExport({ element: protoObj });
+    assert.equal(unsafe.blocked, true);
+    assert.equal(unsafe.interactionStatus.code, 'blocked');
+  });
+
+  it('validates standalone payloads strictly at boot time and rejects tampering', () => {
+    const base = analyzeComponentExport({
+      element: { id: 't1', type: 'diff-slider', w: 600, h: 320, data: { mode: 'text', split: 50 } },
+    });
+    assert.ok(base.payload);
+    assert.equal(validateStandaloneComponentPayload(base.payload).ok, true);
+
+    assert.equal(validateStandaloneComponentPayload({ ...base.payload, schemaVersion: 2 }).ok, false);
+    assert.equal(validateStandaloneComponentPayload({ ...base.payload, extraKey: true }).ok, false);
+    assert.equal(validateStandaloneComponentPayload({ ...base.payload, initialVars: ['bad'] }).ok, false);
+    assert.equal(validateStandaloneComponentPayload({ ...base.payload, initialVars: { n: Number.NaN } }).ok, false);
+    assert.equal(
+      validateStandaloneComponentPayload({
+        ...base.payload,
+        meta: { ...base.payload.meta, width: 99999 },
+      }).ok,
+      false,
+    );
+    assert.equal(
+      validateStandaloneComponentPayload({
+        ...base.payload,
+        element: { ...base.payload.element, type: 'text' },
+      }).ok,
+      false,
+    );
+
+    // Tampered embedded asset inside payload is rejected or stripped cleanly.
+    const tampered = {
+      ...base.payload,
+      element: {
+        ...base.payload.element,
+        data: { mode: 'image', leftImage: 'javascript:alert(1)', rightImage: makePngDataUrl(8) },
+      },
+    };
+    const checked = validateStandaloneComponentPayload(tampered);
+    assert.equal(checked.ok, true);
+    if (checked.ok) {
+      assert.equal((checked.value.element.data as Record<string, unknown>).leftImage, '');
+    }
   });
 
   it('strips deck-wide chrome from minimal theme and sanitizes filenames', () => {
@@ -340,7 +571,7 @@ describe('standalone component export analyzer', () => {
     );
   });
 
-  it('never leaks raw unescaped closing script tags via analyzer metadata', () => {
+  it('never leaks raw closing script tags through analyzer metadata', () => {
     const analysis = analyzeComponentExport({
       element: {
         id: 't1',
@@ -350,7 +581,9 @@ describe('standalone component export analyzer', () => {
         data: { text: '</script><script>alert(1)</script>' },
       },
     });
-    assert.equal(analysis.interactionStatus.code, 'full');
+    assert.equal(analysis.blocked, false);
+    assert.equal(analysis.interactionStatus.code, 'preserved');
+    assert.ok(analysis.payload);
     assert.equal(analysis.payload.meta.category, 'basic');
     assert.ok(analysis.filename.endsWith('.html'));
   });
