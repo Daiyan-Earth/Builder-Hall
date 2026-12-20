@@ -859,4 +859,111 @@ describe('Release 2 standalone component export analyzer', () => {
     assert.equal(corrupt.lifecycleHooks, 0);
     assert.equal(corrupt.children[0].textContent.includes('SECRET_DATA'), false);
   });
+
+  it('enforces category-specific compatibility policy in validateStandaloneComponentPayload()', () => {
+    const interactiveBase = analyzeComponentExport({
+      element: { id: 'ic1', type: 'diff-slider', w: 600, h: 320, data: { mode: 'text', split: 50 } },
+    });
+    assert.ok(interactiveBase.payload);
+
+    const basicBase = analyzeComponentExport({
+      element: { id: 'bc1', type: 'text', w: 280, h: 80, data: { text: 'Static label' } },
+    });
+    assert.ok(basicBase.payload);
+
+    const declBase = analyzeComponentExport({
+      element: { id: 'dc_ok', type: 'visual-counter-card', w: 480, h: 240, data: {} },
+      declarativeRecord: validDeclarativeRecord('visual-counter-card'),
+    });
+    assert.ok(declBase.payload?.declarativeComponent);
+
+    // 1. Valid interactive component with explicit COMPONENT_EXPORT_COMPAT entry is accepted.
+    assert.equal(validateStandaloneComponentPayload(interactiveBase.payload).ok, true);
+
+    // 2. Unverified interactive component type is rejected even if structurally valid.
+    const unverifiedInteractive = {
+      ...interactiveBase.payload,
+      meta: { ...interactiveBase.payload.meta, type: 'unverified-widget', category: 'interactive' as const },
+      element: { ...interactiveBase.payload.element, type: 'unverified-widget' },
+    };
+    const resUnverified = validateStandaloneComponentPayload(unverifiedInteractive);
+    assert.equal(resUnverified.ok, false);
+
+    // Prototype property names (e.g. "constructor") must never bypass own-property compatibility lookup.
+    const protoTypeInteractive = {
+      ...interactiveBase.payload,
+      meta: { ...interactiveBase.payload.meta, type: 'constructor', category: 'interactive' as const },
+      element: { ...interactiveBase.payload.element, type: 'constructor' },
+    };
+    assert.equal(validateStandaloneComponentPayload(protoTypeInteractive).ok, false);
+
+    // 3. Valid interactive payload modified to an unverified type is rejected.
+    const tamperedInteractive = structuredClone(interactiveBase.payload);
+    tamperedInteractive.meta.type = 'custom-unapproved';
+    tamperedInteractive.element.type = 'custom-unapproved';
+    assert.equal(validateStandaloneComponentPayload(tamperedInteractive).ok, false);
+
+    // 4. Interactive component recategorized to basic is rejected.
+    const interactiveAsBasic = {
+      ...interactiveBase.payload,
+      meta: { ...interactiveBase.payload.meta, category: 'basic' as const },
+    };
+    assert.equal(validateStandaloneComponentPayload(interactiveAsBasic).ok, false);
+
+    // 5. Static primitive with basic category is accepted.
+    assert.equal(validateStandaloneComponentPayload(basicBase.payload).ok, true);
+
+    // 6. Static primitive labeled interactive is rejected (no COMPONENT_EXPORT_COMPAT entry).
+    const basicAsInteractive = {
+      ...basicBase.payload,
+      meta: { ...basicBase.payload.meta, category: 'interactive' as const },
+    };
+    assert.equal(validateStandaloneComponentPayload(basicAsInteractive).ok, false);
+
+    // 7. Valid declarative component with matching types is accepted.
+    assert.equal(validateStandaloneComponentPayload(declBase.payload).ok, true);
+
+    // 8. Declarative definition type !== meta.type is rejected.
+    const declMetaMismatch = {
+      ...declBase.payload,
+      declarativeComponent: validDeclarativeRecord('visual-other-card'),
+    };
+    assert.equal(validateStandaloneComponentPayload(declMetaMismatch).ok, false);
+
+    // 9. Declarative definition type !== element.type is rejected.
+    const declElMismatch = {
+      ...declBase.payload,
+      element: { ...declBase.payload.element, type: 'visual-other-card' },
+    };
+    assert.equal(validateStandaloneComponentPayload(declElMismatch).ok, false);
+
+    // 10. Missing and malformed declarative definitions are rejected.
+    const declMissing = {
+      ...declBase.payload,
+      declarativeComponent: null,
+    };
+    assert.equal(validateStandaloneComponentPayload(declMissing).ok, false);
+
+    const declMalformed = {
+      ...declBase.payload,
+      declarativeComponent: { type: 'visual-counter-card', kind: 'declarative', extra: true },
+    };
+    assert.equal(validateStandaloneComponentPayload(declMalformed).ok, false);
+
+    // Stray declarative definition attached to interactive or basic category is rejected.
+    assert.equal(
+      validateStandaloneComponentPayload({
+        ...interactiveBase.payload,
+        declarativeComponent: validDeclarativeRecord('visual-counter-card'),
+      }).ok,
+      false,
+    );
+    assert.equal(
+      validateStandaloneComponentPayload({
+        ...basicBase.payload,
+        declarativeComponent: validDeclarativeRecord('visual-counter-card'),
+      }).ok,
+      false,
+    );
+  });
 });

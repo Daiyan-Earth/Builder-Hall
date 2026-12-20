@@ -24,19 +24,33 @@ Kinetic Deck Studio's unsafe JavaScript component execution paths, dynamic scrip
 - Standalone HTML exports include `style-src 'unsafe-inline'` because dynamic slide layouts and theme colors rely on inline style attributes; `script-src` has **no** `'unsafe-inline'` or `'unsafe-eval'`.
 - GitHub Pages static hosting cannot emit HTTP response headers (`frame-ancestors`, HSTS, `X-Content-Type-Options`); the main editor CSP is delivered via `<meta http-equiv="Content-Security-Policy">` in `dist/index.html`.
 
-## PoC Verification
+## Release 2.1 Standalone Component Export Hardening
+
+In addition to presentation-level security fixes, single-component standalone HTML exports enforce:
+
+- **Shared export-time and boot-time asset validation (`src/studio/componentExport.ts`)** — `collectAndValidateComponentAssets()` runs identically during export analysis and inside `validateStandaloneComponentPayload()` at standalone boot, enforcing exact decoded base64 byte lengths (1.50 MB per raster image, 3.50 MB combined decoded budget across element and declarative images, 200,000-character declarative URL cap, 5.50 MB UTF-8 payload cap), canonical duplicate accounting (ignoring base64 whitespace and `jpg`/`jpeg` aliases), and strict rejection of untrusted SVG/script/blob schemes. Payload-supplied asset size metadata is never trusted.
+- **Explicit category-specific compatibility enforcement at both export time and standalone boot** — Both `analyzeComponentExport()` and `validateStandaloneComponentPayload()` reuse `COMPONENT_EXPORT_COMPAT` (via own-property lookup to block prototype keys such as `constructor`) and `BASIC_STATIC_TYPES` as the single source of truth:
+  - `interactive` payloads must match an explicit entry in `COMPONENT_EXPORT_COMPAT` and must not carry a `declarativeComponent`.
+  - `basic` payloads must match one of the 8 `BASIC_STATIC_TYPES` and must not carry a `declarativeComponent`.
+  - `declarative` payloads must carry a schema-validated `declarativeComponent` whose `type` (and `visualModel.type`) exactly matches both `meta.type` and `element.type`.
+  - Unknown, unverified, legacy-quarantined, and mismatched category/type combinations are rejected cleanly with non-sensitive messages.
+- **Fail-closed standalone initialization (`src/studio/runtime.js`)** — `initStandaloneComponent()` requires `validateStandaloneComponentPayload()`, catches unexpected errors, rejects malformed validator return shapes, hides the Reset button, registers zero lifecycle hooks on failure, and displays only safe generic alert messages without leaking raw payloads or stack traces.
+- **Recursive `public/` freshness & CI artifact reuse** — `scripts/ensure-dist.mjs` checks recursive modification times across `src`, `public`, `index.html`, `package.json`, `vite.config.ts`, and `scripts/sync-export-template.mjs` before E2E runs. `.github/workflows/deploy.yml` runs `build` (`npm run lint`, `npm run build`, `npm test`, `npm run verify:csp`, uploads `./dist` as `dist-build`), `security-e2e` (downloads `dist-build`, installs Playwright Chromium, runs `npm run test:e2e`), and `deploy` (GitHub Pages on non-PR runs).
+
+## Verification
 
 ### Dependency Audit
-- Generated `package-lock.json` via `npm install --package-lock-only`.
-- Ran `npm audit --omit=dev`: **62 packages audited, 0 vulnerabilities found**.
+- `package-lock.json` is maintained alongside `package.json`; prior `npm audit --omit=dev` audited **62 packages, 0 vulnerabilities found**.
 
-### Automated Checks Executed Locally
-- `npm run sync:export`: **Passed** (`public/assets/aistudio/presentation-v59_9d3051d9.html`, 1575.2 KB, 11/11 parity & 9/9 security checks passed, SHA-256 hash `sha256:fKO/0yGDm/K7...`).
-- `npm test` (`tsx --test src/studio/logic.test.ts src/studio/security.test.ts`): **41/41 passed, 0 failed**.
-- `npm run build`: **Passed** (`dist/index.html` contains `script-src 'self'`; `dist/assets/aistudio/presentation-v59_9d3051d9.html` contains exact matching `script-src 'sha256-...'`).
-- `node --check src/studio/runtime.js`: **Passed** (zero syntax errors).
-- Source scan across `src/` (excluding tests/comments): zero `eval(`, `new Function(`, `executeVisualBundle`, or `sourceForModel`.
+### Automated Checks Executed Locally (Release 2.1 Final Hardening)
+- `npm run lint` (`tsc --noEmit`): **Passed** (0 errors).
+- `npm run build` (`scripts/sync-export-template.mjs && vite build`): **Passed** (`public/assets/aistudio/presentation-v59_9d3051d9.html`, 1583.0 KB, `sha256:A3GyhGxcQyt2...`, 23/23 parity & 9/9 security checks passed; `dist/index.html` built cleanly).
+- `npm run test:unit:export`: **16/16 passed** (`src/studio/componentExport.test.ts`, including tampered component type/category compatibility checks and fail-closed standalone boot tests).
+- `npm test`: **88/88 passed across 19 suites** (`logic.test.ts`, `security.test.ts`, `theme.test.ts`, `themeStudio.test.ts`, `componentExport.test.ts`, `ensureDist.test.ts`).
+- `npm run verify:csp`: **Passed** (`dist/index.html` enforces `script-src 'self'`; standalone template enforces SHA-256 hash-locked `script-src` with zero `'unsafe-inline'` or `'unsafe-eval'`).
 
-### Browser-Based Security Testing Status
-- No headless browser binary (`chromium`, `google-chrome`, `firefox`, or `playwright`) is installed in this local container (`which` returned `NO_LOCAL_BROWSER`).
-- Full Playwright browser security tests are authored at `tests/e2e/security.spec.ts` (with `playwright.config.ts`) and wired into the `security-e2e` job of `.github/workflows/deploy.yml`, which installs Playwright Chromium and runs the suite before deploying to GitHub Pages.
+### Browser-Based Verification (Playwright Chromium)
+- `npm run test:e2e:export` (`tests/e2e/component-export.spec.ts`): **9/9 passed**, covering all 16 built-in interactive types, 8 static primitives, baked arrows, declarative custom components, defense-in-depth blocking, tampered 3.5 MB combined-asset standalone boot fail-closed behavior, and blocked export modal UX for both unverified interactive components and exceeded 3.5 MB combined decoded asset budgets.
+- `npm run test:e2e:security` (`tests/e2e/security.spec.ts`): **3/3 passed**, verifying strict CSP boot, legacy JS quarantine, untrusted iframe/JS registration blocking, and standalone template CSP hash-locking.
+- `npm run test:e2e:theme` (`tests/e2e/theme-studio.spec.ts`): **2/2 passed**, verifying Theme Studio workflows, persistence, undo/redo, and offline playable/editable HTML exports.
+- The full `npm run test:e2e` suite runs all 14 Chromium specs via `.github/workflows/deploy.yml` before GitHub Pages deployment.

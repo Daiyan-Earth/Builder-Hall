@@ -851,6 +851,33 @@ export function validateStandaloneComponentPayload(
     safeDecl = checked.value;
   }
 
+  // Enforce the exact same category-specific compatibility policy as analyzeComponentExport()
+  // using COMPONENT_EXPORT_COMPAT and BASIC_STATIC_TYPES as the single source of truth.
+  if (metaCat === 'interactive') {
+    if (safeDecl) {
+      return { ok: false, error: 'Interactive component payload must not include a declarative definition.' };
+    }
+    if (!Object.prototype.hasOwnProperty.call(COMPONENT_EXPORT_COMPAT, metaType)) {
+      return { ok: false, error: `Component type "${metaType}" is not approved for standalone interactive export.` };
+    }
+  } else if (metaCat === 'basic') {
+    if (safeDecl) {
+      return { ok: false, error: 'Basic static component payload must not include a declarative definition.' };
+    }
+    if (!BASIC_STATIC_SET.has(metaType)) {
+      return { ok: false, error: `Component type "${metaType}" is not a supported basic static component.` };
+    }
+  } else if (metaCat === 'declarative') {
+    if (!safeDecl) {
+      return { ok: false, error: 'Declarative component payload is missing a valid component definition.' };
+    }
+    const declType = String(safeDecl.type || '').trim().toLowerCase();
+    const declModelType = String(safeDecl.visualModel?.type || '').trim().toLowerCase();
+    if (declType !== metaType || declType !== elType || declModelType !== metaType) {
+      return { ok: false, error: 'Declarative component definition type does not match metadata and element types.' };
+    }
+  }
+
   // Validate asset fields and enforce combined decoded byte budget identically to export time.
   const elClone = deepCloneJson(raw.element);
   const elData = isPlainObject(elClone.data) ? elClone.data : {};
@@ -972,7 +999,9 @@ export function analyzeComponentExport(input: ExportComponentInput): ComponentEx
   const type = String(rawEl.type || 'unknown').trim().toLowerCase();
   const width = Math.max(24, Math.round(Number(rawEl.w) || 600));
   const height = Math.max(24, Math.round(Number(rawEl.h) || 360));
-  const compat = COMPONENT_EXPORT_COMPAT[type];
+  const compat = Object.prototype.hasOwnProperty.call(COMPONENT_EXPORT_COMPAT, type)
+    ? COMPONENT_EXPORT_COMPAT[type]
+    : undefined;
 
   // Block quarantined legacy JS components unconditionally.
   if (input.isLegacyQuarantined) {
@@ -998,6 +1027,16 @@ export function analyzeComponentExport(input: ExportComponentInput): ComponentEx
         height,
         `Custom declarative component failed strict validation: ${validated.error}`,
         'unknown-component',
+      );
+    }
+    if (validated.value.type.trim().toLowerCase() !== type) {
+      return makeBlockedAnalysis(
+        type,
+        input.componentMeta?.name || type,
+        width,
+        height,
+        'Custom declarative component definition type does not match the selected element type.',
+        'invalid-payload',
       );
     }
     declarativeComponent = validated.value;

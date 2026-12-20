@@ -878,4 +878,105 @@ test.describe('Release 2 standalone component export suite', () => {
       fs.unlinkSync(tmpFile);
     }
   });
+
+  test('blocks unverified interactive component in export modal with clear explanation and disabled download', async ({ page }) => {
+    const downloads: string[] = [];
+    page.on('download', (d) => downloads.push(d.suggestedFilename()));
+
+    await page.goto('/#1');
+    await page.waitForSelector('#artboard-elements .el-node');
+
+    // Register a built-in legacy type ('code-spotlight') as interactive without any COMPONENT_EXPORT_COMPAT entry.
+    // This uses the public KineticComponents API (no production bypass or test-only code path).
+    await page.evaluate(() => {
+      const api = (window as unknown as {
+        KineticComponents?: {
+          register: (def: Record<string, unknown>, opts?: Record<string, unknown>) => unknown;
+          add: (type: string, overrides?: Record<string, unknown>) => string;
+        };
+      }).KineticComponents;
+      if (!api) throw new Error('KineticComponents API unavailable');
+      api.register(
+        {
+          type: 'code-spotlight',
+          name: 'Unverified Interactive Widget',
+          description: 'Registered interactive type lacking export compatibility entry',
+          category: 'interactive',
+          version: 1,
+          width: 420,
+          height: 220,
+          defaultData: () => ({ label: 'Unverified Widget' }),
+          render: (_el: unknown, host: HTMLElement) => {
+            host.textContent = 'Unverified Interactive Widget';
+            host.style.cssText = 'display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-weight:700;';
+          },
+        },
+        { replace: true },
+      );
+      api.add('code-spotlight', { x: 80, y: 80, w: 420, h: 220 });
+    });
+
+    await selectElementByType(page, 'code-spotlight');
+    const modalText = await openExportModal(page);
+
+    const modal = page.locator('#component-export-modal');
+    await expect(modal.locator('.kds-export-badge')).toHaveText('Blocked');
+    await expect(modal.locator('.kds-export-badge')).toHaveClass(/blocked/);
+    await expect(modal.locator('#kds-export-size-val')).toHaveText('Blocked');
+    expect(modalText).toMatch(/does not have an explicit standalone export compatibility entry/i);
+
+    const dlBtn = modal.locator('#btn-component-export-download');
+    await expect(dlBtn).toBeDisabled();
+    await expect(dlBtn).toHaveAttribute('aria-disabled', 'true');
+    await expect(dlBtn).toHaveText('Export Blocked');
+    expect(downloads).toEqual([]);
+  });
+
+  test('blocks component exceeding 3.5 MB combined decoded asset cap in export modal with disabled download', async ({ page }) => {
+    const downloads: string[] = [];
+    page.on('download', (d) => downloads.push(d.suggestedFilename()));
+
+    await page.goto('/#4');
+    await page.waitForSelector('#artboard-elements .el-node');
+
+    // Create 3 distinct valid PNGs of 1.20 MB decoded each (3.60 MB > 3.50 MB combined cap, each <= 1.50 MB per-image cap).
+    const imgA = `data:image/png;base64,${Buffer.alloc(1_200_000, 0x31).toString('base64')}`;
+    const imgB = `data:image/png;base64,${Buffer.alloc(1_200_000, 0x32).toString('base64')}`;
+    const imgC = `data:image/png;base64,${Buffer.alloc(1_200_000, 0x33).toString('base64')}`;
+
+    const createdId = await page.evaluate(
+      ({ a, b, c }) => {
+        const api = (window as unknown as {
+          KineticComponents?: {
+            add: (type: string, overrides?: Record<string, unknown>) => string;
+          };
+        }).KineticComponents;
+        if (!api) throw new Error('KineticComponents API unavailable');
+        return api.add('hotspot-reveal', {
+          x: 80,
+          y: 80,
+          w: 480,
+          h: 300,
+          data: { imageUrl: a, leftImage: b, rightImage: c },
+        });
+      },
+      { a: imgA, b: imgB, c: imgC },
+    );
+
+    await selectElementById(page, createdId);
+    const modalText = await openExportModal(page);
+
+    const modal = page.locator('#component-export-modal');
+    await expect(modal.locator('.kds-export-badge')).toHaveText('Blocked');
+    await expect(modal.locator('.kds-export-badge')).toHaveClass(/blocked/);
+    await expect(modal.locator('#kds-export-size-val')).toHaveText('Blocked');
+    expect(modalText).toMatch(/combined embedded images/i);
+    expect(modalText).toMatch(/3\.50 MB/i);
+
+    const dlBtn = modal.locator('#btn-component-export-download');
+    await expect(dlBtn).toBeDisabled();
+    await expect(dlBtn).toHaveAttribute('aria-disabled', 'true');
+    await expect(dlBtn).toHaveText('Export Blocked');
+    expect(downloads).toEqual([]);
+  });
 });
