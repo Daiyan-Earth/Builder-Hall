@@ -6,15 +6,22 @@ import {
   BUILTIN_INTERACTIVE_TYPES,
   COMPONENT_EXPORT_COMPAT,
   analyzeComponentExport,
+  analyzeLibraryComponentExport,
   buildExportFilename,
+  buildLibraryComponentElement,
   collectAndValidateComponentAssets,
   decodeBase64ByteLength,
   extractMinimalComponentTheme,
   prepareExportedElement,
+  resolveDeclarativeRecordForExport,
   validateEmbeddedImageAsset,
   validateStandaloneComponentPayload,
 } from './componentExport.ts';
-import { DECLARATIVE_SCHEMA_VERSION } from './declarativeComponents.ts';
+import {
+  COMPACT_COMPONENT_INSERTION_DEFAULTS,
+  DECLARATIVE_SCHEMA_VERSION,
+  computeCompactComponentInsertionSize,
+} from './declarativeComponents.ts';
 import { STARTER_DIAGRAM_SVG, STARTER_MEDIA_SVG, isTrustedStarterSvg } from './starterAssets.ts';
 import type { VisualPart } from './visualBuilder.ts';
 
@@ -113,7 +120,7 @@ function validDeclarativeRecord(type = 'visual-counter-card', src = '') {
     version: 1,
     enabled: true,
     kind: 'declarative' as const,
-    schemaVersion: DECLARATIVE_SCHEMA_VERSION,
+    schemaVersion: DECLARATIVE_SCHEMA_VERSION as 1,
     installedAt: '2026-01-01T00:00:00.000Z',
     visualModel: {
       name: 'Counter Card',
@@ -965,5 +972,176 @@ describe('Release 2 standalone component export analyzer', () => {
       }).ok,
       false,
     );
+  });
+});
+
+describe('Release 3.1 My Blocks compact insertion & library export', () => {
+  it('computes compact proportional insertion dimensions without upscaling or mutating authored sizes', () => {
+    assert.deepEqual(COMPACT_COMPONENT_INSERTION_DEFAULTS, {
+      maxWidth: 560,
+      maxHeight: 360,
+      minWidth: 120,
+      minHeight: 80,
+    });
+
+    // Standard 800x450 component scales proportionally to 560x315 (0.7x).
+    const std = computeCompactComponentInsertionSize(800, 450);
+    assert.equal(std.width, 560);
+    assert.equal(std.height, 315);
+    assert.equal(std.scale, 0.7);
+    assert.ok(Math.abs(std.width / std.height - 800 / 450) < 0.01);
+
+    // Square 400x400 component fits within 360px height limit -> 360x360.
+    const sq = computeCompactComponentInsertionSize(400, 400);
+    assert.equal(sq.width, 360);
+    assert.equal(sq.height, 360);
+    assert.equal(sq.scale, 0.9);
+
+    // Small 360x200 component is NEVER upscaled.
+    const small = computeCompactComponentInsertionSize(360, 200);
+    assert.equal(small.width, 360);
+    assert.equal(small.height, 200);
+    assert.equal(small.scale, 1);
+
+    // Full-slide 1280x720 authored model scales cleanly to compact 560x315.
+    const full = computeCompactComponentInsertionSize(1280, 720);
+    assert.equal(full.width, 560);
+    assert.equal(full.height, 315);
+
+    // Custom tight stage respects stage margins.
+    const tight = computeCompactComponentInsertionSize(800, 450, { stageWidth: 500, stageHeight: 320 });
+    assert.ok(tight.width <= 436);
+    assert.ok(tight.height <= 256);
+    assert.ok(Math.abs(tight.width / tight.height - 800 / 450) < 0.02);
+
+    // Invalid authored dimensions fall back to 800x450 -> 560x315.
+    const fallback = computeCompactComponentInsertionSize(0, -10);
+    assert.equal(fallback.width, 560);
+    assert.equal(fallback.height, 315);
+  });
+
+  it('resolves declarative records strictly with normalization, getVisualModel recovery, and legacy quarantine blocking', () => {
+    const rec = validDeclarativeRecord('visual-counter-card');
+
+    // Exact match + case/whitespace normalization.
+    const foundExact = resolveDeclarativeRecordForExport({
+      type: '  VISUAL-COUNTER-CARD ',
+      records: [rec],
+    });
+    assert.equal(foundExact.status, 'found');
+    if (foundExact.status === 'found') {
+      assert.equal(foundExact.record.type, 'visual-counter-card');
+    }
+
+    // Strict recovery via getVisualModel(type) when missing from records.
+    const recovered = resolveDeclarativeRecordForExport({
+      type: 'visual-counter-card',
+      records: [],
+      getVisualModel: (t) => (t === 'visual-counter-card' ? rec.visualModel : null),
+      componentMeta: { name: 'Recovered Counter', version: 2, enabled: true },
+    });
+    assert.equal(recovered.status, 'found');
+    if (recovered.status === 'found') {
+      assert.equal(recovered.record.type, 'visual-counter-card');
+      assert.equal(recovered.record.version, rec.visualModel.version);
+    }
+
+    // Mismatched visualModel.type vs record.type -> invalid.
+    const mismatchModel = { ...rec, visualModel: { ...rec.visualModel, type: 'visual-other-card' } };
+    const resMismatch = resolveDeclarativeRecordForExport({
+      type: 'visual-counter-card',
+      records: [mismatchModel],
+    });
+    assert.equal(resMismatch.status, 'invalid');
+
+    // Malformed schema (arbitrary JS source field) -> invalid.
+    const malformed = resolveDeclarativeRecordForExport({
+      type: 'visual-counter-card',
+      records: [{ ...rec, source: 'alert(1)' }],
+    });
+    assert.equal(malformed.status, 'invalid');
+
+    // Invalid recovered visual model -> invalid.
+    const badRecovered = resolveDeclarativeRecordForExport({
+      type: 'visual-counter-card',
+      records: [],
+      getVisualModel: () => 'not-an-object',
+    });
+    assert.equal(badRecovered.status, 'invalid');
+
+    // Quarantined legacy JS is ALWAYS rejected/missing even if records/getVisualModel exist.
+    const quarantined = resolveDeclarativeRecordForExport({
+      type: 'visual-counter-card',
+      records: [rec],
+      getVisualModel: () => rec.visualModel,
+      isLegacyQuarantined: true,
+    });
+    assert.equal(quarantined.status, 'missing');
+
+    // Missing record with no recovery model -> missing.
+    const missing = resolveDeclarativeRecordForExport({
+      type: 'visual-does-not-exist',
+      records: [rec],
+      getVisualModel: () => null,
+    });
+    assert.equal(missing.status, 'missing');
+  });
+
+  it('builds clean synthetic library elements and analyzes direct My Blocks export without mutating COMPONENT_EXPORT_COMPAT', () => {
+    const compatSnapshot = Object.keys(COMPONENT_EXPORT_COMPAT).sort();
+    const rec = validDeclarativeRecord('visual-counter-card');
+
+    const el = buildLibraryComponentElement(rec);
+    assert.equal(el.type, 'visual-counter-card');
+    assert.equal(el.w, rec.visualModel.width);
+    assert.equal(el.h, rec.visualModel.height);
+    assert.equal((el.style as Record<string, unknown>).padding, 0);
+    assert.equal(el.rot, 0);
+    assert.notEqual(el.data, rec.visualModel); // deep cloned
+
+    const ok = analyzeLibraryComponentExport({
+      type: 'visual-counter-card',
+      records: [rec],
+      exportedAt: '2026-12-20T12:00:00.000Z',
+    });
+    assert.equal(ok.analysis.blocked, false);
+    assert.equal(ok.analysis.interactionStatus.code, 'preserved');
+    assert.ok(ok.analysis.payload);
+    assert.equal(ok.analysis.payload.meta.category, 'declarative');
+    assert.equal(ok.analysis.payload.declarativeComponent?.type, 'visual-counter-card');
+    assert.equal(validateStandaloneComponentPayload(ok.analysis.payload).ok, true);
+
+    // Invalid record blocked cleanly.
+    const bad = analyzeLibraryComponentExport({
+      type: 'visual-counter-card',
+      records: [{ ...rec, extraUnsafe: true }],
+    });
+    assert.equal(bad.analysis.blocked, true);
+    assert.equal(bad.analysis.payload, null);
+    assert.equal(bad.element, null);
+    assert.equal(bad.analysis.interactionStatus.code, 'blocked');
+
+    // Quarantined legacy JS blocked cleanly.
+    const legacy = analyzeLibraryComponentExport({
+      type: 'visual-legacy-js',
+      records: [],
+      isLegacyQuarantined: true,
+      componentMeta: { type: 'visual-legacy-js', name: 'Legacy JS' },
+    });
+    assert.equal(legacy.analysis.blocked, true);
+    assert.equal(legacy.analysis.payload, null);
+    assert.ok(legacy.analysis.warnings.some((w) => w.code === 'legacy-quarantined'));
+
+    // Mismatched type blocked cleanly.
+    const mismatched = analyzeLibraryComponentExport({
+      type: 'visual-counter-card',
+      records: [{ ...rec, visualModel: { ...rec.visualModel, type: 'visual-spoofed' } }],
+    });
+    assert.equal(mismatched.analysis.blocked, true);
+    assert.equal(mismatched.analysis.payload, null);
+
+    // COMPONENT_EXPORT_COMPAT must NEVER be auto-mutated by custom components.
+    assert.deepEqual(Object.keys(COMPONENT_EXPORT_COMPAT).sort(), compatSnapshot);
+    assert.equal('visual-counter-card' in COMPONENT_EXPORT_COMPAT, false);
   });
 });

@@ -38,6 +38,7 @@ import {
   tryRecoverLegacyVisualModel,
   buildDeclarativeFields,
   evaluateDeclarativeAction,
+  computeCompactComponentInsertionSize,
 } from './declarativeComponents.ts';
 import { edgePointForBox, computeConnectorPts, syncArrowBoxFromPts } from './geometry.ts';
 import {
@@ -189,6 +190,7 @@ export function mountStudio(root: HTMLElement): () => void {
       tryRecoverLegacyVisualModel,
       buildDeclarativeFields,
       evaluateDeclarativeAction,
+      computeCompactComponentInsertionSize,
     },
     visualBuilderHelpers: {
       THEME_ROLE_CSS,

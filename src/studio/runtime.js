@@ -5381,14 +5381,19 @@ function renderQuizPollComponent(el, container, context = {}) {
         parts.forEach(p => { if (p?.id && rt.visibility[p.id] === undefined && p.hidden) rt.visibility[p.id] = false; });
 
         const root = document.createElement('div');
-        root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;box-sizing:border-box;font-family:inherit;color:var(--ink-black);';
+        root.dataset.kdsDeclRoot = '1';
         const scaleW = Math.max(1, Number(safeData.width) || 800), scaleH = Math.max(1, Number(safeData.height) || 450);
+        const instW = Math.max(24, Number(element?.w) || Number(container?.clientWidth) || scaleW);
+        const instH = Math.max(24, Number(element?.h) || Number(container?.clientHeight) || scaleH);
+        const initialScale = Math.max(0.4, Math.min(2.2, Math.min(instW / scaleW, instH / scaleH)));
+        root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;box-sizing:border-box;font-family:inherit;color:var(--ink-black);';
+        root.style.setProperty('--kds-decl-scale', initialScale.toFixed(3));
 
         if (safeData.title || safeData.subtitle) {
           const heading = document.createElement('div');
-          heading.style.cssText = 'position:absolute;left:2%;right:2%;top:2%;z-index:1001;pointer-events:none;padding:4px 8px;background:color-mix(in srgb,var(--bg-cream) 92%,transparent);color:var(--ink-black);border-radius:6px;';
-          if (safeData.title) { const title = document.createElement('div'); title.textContent = interp(safeData.title, rt.variables); title.style.cssText = 'font-size:15px;font-weight:800;line-height:1.2'; heading.appendChild(title); }
-          if (safeData.subtitle) { const sub = document.createElement('div'); sub.textContent = interp(safeData.subtitle, rt.variables); sub.style.cssText = 'font-size:11px;color:var(--ink-muted)'; heading.appendChild(sub); }
+          heading.style.cssText = 'position:absolute;left:2%;right:2%;top:2%;z-index:1001;pointer-events:none;padding:calc(4px * var(--kds-decl-scale,1)) calc(8px * var(--kds-decl-scale,1));background:color-mix(in srgb,var(--bg-cream) 92%,transparent);color:var(--ink-black);border-radius:calc(6px * var(--kds-decl-scale,1));';
+          if (safeData.title) { const title = document.createElement('div'); title.textContent = interp(safeData.title, rt.variables); title.style.cssText = 'font-size:clamp(10px,calc(15px * var(--kds-decl-scale,1)),32px);font-weight:800;line-height:1.2'; heading.appendChild(title); }
+          if (safeData.subtitle) { const sub = document.createElement('div'); sub.textContent = interp(safeData.subtitle, rt.variables); sub.style.cssText = 'font-size:clamp(8px,calc(11px * var(--kds-decl-scale,1)),24px);color:var(--ink-muted)'; heading.appendChild(sub); }
           root.appendChild(heading);
         }
 
@@ -5409,6 +5414,9 @@ function renderQuizPollComponent(el, container, context = {}) {
           const node = document.createElement(p.type === 'button' ? 'button' : 'div');
           if (p.type === 'button') node.type = 'button';
           node.dataset.visualPart = p.id;
+          const rawFs = Math.max(8, Math.min(120, Number(p.fontSize) || 16));
+          const rawBw = Math.max(0, Math.min(24, Number(p.borderWidth) || 0));
+          const rawRad = Math.max(0, Number(p.radius) || 0);
           Object.assign(node.style, {
             position: 'absolute',
             left: (Number(p.x || 0) / scaleW * 100) + '%',
@@ -5420,16 +5428,20 @@ function renderQuizPollComponent(el, container, context = {}) {
             display: 'flex',
             alignItems: 'center',
             justifyContent: p.align === 'left' ? 'flex-start' : p.align === 'right' ? 'flex-end' : 'center',
-            padding: (p.type === 'image' || p.type === 'divider' || p.type === 'progress' || p.type === 'toggle' || p.type === 'slider') ? '0' : '8px 12px',
+            padding: (p.type === 'image' || p.type === 'divider' || p.type === 'progress' || p.type === 'toggle' || p.type === 'slider')
+              ? '0'
+              : 'calc(8px * var(--kds-decl-scale, 1)) calc(12px * var(--kds-decl-scale, 1))',
             margin: '0',
             fontFamily: 'inherit',
-            fontSize: `clamp(9px, calc(${Math.max(8, Math.min(120, Number(p.fontSize) || 16))}px * var(--kds-decl-scale, 1)), ${Math.max(9, Math.min(120, Number(p.fontSize) || 16))}px)`,
+            fontSize: `clamp(9px, calc(${rawFs}px * var(--kds-decl-scale, 1)), ${Math.round(rawFs * 2.2)}px)`,
             fontWeight: p.bold ? '800' : '500',
             textAlign: (p.align === 'left' || p.align === 'right') ? p.align : 'center',
             color: roleCss(p.colorRole, p.color, 'var(--theme-ink, var(--ink-black))'),
             background: roleCss(p.bgRole, p.bg, 'var(--theme-surface-soft, var(--surface-soft))'),
-            border: `${Math.max(0, Math.min(24, Number(p.borderWidth) || 0))}px solid ${roleCss(p.borderRole, p.border, 'transparent')}`,
-            borderRadius: isCircle ? '9999px' : isPill ? '999px' : `${Math.max(0, Number(p.radius) || 0)}px`,
+            border: rawBw > 0
+              ? `max(1px, calc(${rawBw}px * var(--kds-decl-scale, 1))) solid ${roleCss(p.borderRole, p.border, 'transparent')}`
+              : '0 solid transparent',
+            borderRadius: isCircle ? '9999px' : isPill ? '999px' : `calc(${rawRad}px * var(--kds-decl-scale, 1))`,
             clipPath: isDiamond ? 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)' : '',
             cursor: p.type === 'button' ? 'pointer' : 'default',
             textDecoration: 'none',
@@ -5645,10 +5657,14 @@ function renderQuizPollComponent(el, container, context = {}) {
           const bp = cw < 420 ? 'compact' : cw < 640 ? 'medium' : 'wide';
           if (frame.dataset.kdsBp !== bp) frame.dataset.kdsBp = bp;
           if (currentEl) {
-            const baseW = Math.max(48, Number(currentEl.w) || 480);
-            const baseH = Math.max(48, Number(currentEl.h) || 280);
-            const scale = Math.max(0.65, Math.min(1.05, Math.min(cw / baseW, ch / baseH)));
+            const declModelW = currentEl.data && Array.isArray(currentEl.data.elements) ? Number(currentEl.data.width) : 0;
+            const declModelH = currentEl.data && Array.isArray(currentEl.data.elements) ? Number(currentEl.data.height) : 0;
+            const baseW = Math.max(48, declModelW || Number(currentEl.w) || 480);
+            const baseH = Math.max(48, declModelH || Number(currentEl.h) || 280);
+            const scale = Math.max(0.4, Math.min(2.2, Math.min(cw / baseW, ch / baseH)));
             frame.style.setProperty('--kds-decl-scale', scale.toFixed(3));
+            const declRoot = frame.querySelector('[data-kds-decl-root="1"]');
+            if (declRoot) declRoot.style.setProperty('--kds-decl-scale', scale.toFixed(3));
           }
           const delta = Math.abs(cw - lastObsW) + Math.abs(ch - lastObsH);
           if (!forceRedraw && delta < 4) return;
@@ -7063,55 +7079,118 @@ function renderQuizPollComponent(el, container, context = {}) {
         }
       }
 
-      function openComponentExportModal(el) {
+      function openLibraryComponentExportModal(type, triggerEl = null) {
+        const compHelpers = deps.componentExportHelpers;
+        if (!compHelpers || typeof compHelpers.analyzeLibraryComponentExport !== 'function') return;
+        const cleanType = String(type || '').trim().toLowerCase();
+        const def = getComponentDefinition(cleanType);
+        const declRecords = window.KineticComponentManager?.getDeclarativeRecords?.() || [];
+        const legacyRecords = window.KineticComponentManager?.getLegacyRecords?.() || [];
+        const isLegacyQuarantined = legacyRecords.some(r => r && String(r.type || '').trim().toLowerCase() === cleanType);
+        const libRes = compHelpers.analyzeLibraryComponentExport({
+          type: cleanType,
+          records: declRecords,
+          getVisualModel: (t) => window.KineticComponentManager?.getVisualModel?.(t),
+          deck,
+          componentMeta: def ? { type: def.type, name: def.name, category: def.category, version: def.version } : undefined,
+          isLegacyQuarantined,
+        });
+        openComponentExportModal(
+          libRes.element || { id: `lib-${cleanType}`, type: cleanType, w: 600, h: 360, data: {} },
+          {
+            fromLibrary: true,
+            triggerEl: triggerEl || document.activeElement,
+            precomputedAnalysis: libRes.analysis,
+            resolvedDeclarativeRecord: libRes.declarativeRecord,
+          },
+        );
+      }
+
+      function openComponentExportModal(el, opts = {}) {
         if (!el || typeof deps.componentExportHelpers?.analyzeComponentExport !== 'function') return;
         if (editingTextId) finishInlineTextEdit();
-        activeComponentExportTriggerEl = document.querySelector('#sel-pill button[data-act="export"]') || document.activeElement;
+        activeComponentExportTriggerEl = opts.triggerEl || document.querySelector('#sel-pill button[data-act="export"]') || document.activeElement;
         activeComponentExportBuild = null;
         const seq = ++activeComponentExportSeq;
 
         const slide = getCurrentSlide();
         const def = getComponentDefinition(el.type);
+        const elTypeNorm = String(el.type || '').trim().toLowerCase();
         const declRecords = window.KineticComponentManager?.getDeclarativeRecords?.() || [];
-        const declRecord = declRecords.find(r => r && r.type === el.type) || null;
         const legacyRecords = window.KineticComponentManager?.getLegacyRecords?.() || [];
-        const isLegacyQuarantined = legacyRecords.some(r => r && r.type === el.type);
+        const isLegacyQuarantined = legacyRecords.some(r => r && String(r.type || '').trim().toLowerCase() === elTypeNorm);
+
+        let declRecord = opts.resolvedDeclarativeRecord || null;
+        let invalidDeclError = null;
+        if (!opts.precomputedAnalysis && !declRecord && typeof deps.componentExportHelpers?.resolveDeclarativeRecordForExport === 'function') {
+          const resolved = deps.componentExportHelpers.resolveDeclarativeRecordForExport({
+            type: elTypeNorm,
+            records: declRecords,
+            getVisualModel: (t) => window.KineticComponentManager?.getVisualModel?.(t),
+            componentMeta: def ? { name: def.name, version: def.version } : undefined,
+            isLegacyQuarantined,
+          });
+          if (resolved.status === 'found') declRecord = resolved.record;
+          else if (resolved.status === 'invalid') invalidDeclError = resolved.error;
+        } else if (!opts.precomputedAnalysis && !declRecord) {
+          declRecord = declRecords.find(r => r && String(r.type || '').trim().toLowerCase() === elTypeNorm) || null;
+        }
 
         // Identify variables written by other elements on the deck so we warn honestly.
         const externalVarWriters = [];
-        (deck.slides || []).forEach(sl => {
-          (sl.elements || []).forEach(other => {
-            if (!other || other.id === el.id) return;
-            const d = other.data || {};
-            if (d.varName) externalVarWriters.push(String(d.varName));
-            if (d.scoreVar) externalVarWriters.push(String(d.scoreVar));
-            if (d.selectedVar) externalVarWriters.push(String(d.selectedVar));
-            if (d.traceVar) externalVarWriters.push(String(d.traceVar));
-            if (d.traceYVar) externalVarWriters.push(String(d.traceYVar));
-            if (d.costVar) externalVarWriters.push(String(d.costVar));
-            if (Array.isArray(other.actions)) {
-              other.actions.forEach(a => {
-                if (a && (a.type === 'setvar' || a.type === 'addvar') && a.name) externalVarWriters.push(String(a.name));
-              });
-            }
+        if (!opts.fromLibrary) {
+          (deck.slides || []).forEach(sl => {
+            (sl.elements || []).forEach(other => {
+              if (!other || other.id === el.id) return;
+              const d = other.data || {};
+              if (d.varName) externalVarWriters.push(String(d.varName));
+              if (d.scoreVar) externalVarWriters.push(String(d.scoreVar));
+              if (d.selectedVar) externalVarWriters.push(String(d.selectedVar));
+              if (d.traceVar) externalVarWriters.push(String(d.traceVar));
+              if (d.traceYVar) externalVarWriters.push(String(d.traceYVar));
+              if (d.costVar) externalVarWriters.push(String(d.costVar));
+              if (Array.isArray(other.actions)) {
+                other.actions.forEach(a => {
+                  if (a && (a.type === 'setvar' || a.type === 'addvar') && a.name) externalVarWriters.push(String(a.name));
+                });
+              }
+            });
           });
-        });
+        }
 
-        const bakedArrowPts = el.type === 'arrow' && (el.data?.fromId || el.data?.toId)
+        const bakedArrowPts = !opts.fromLibrary && el.type === 'arrow' && (el.data?.fromId || el.data?.toId)
           ? resolveConnectorPts(el, slide)
           : null;
 
-        const analysis = deps.componentExportHelpers.analyzeComponentExport({
-          element: el,
-          deck,
-          currentVars: iRuntime.vars,
-          componentMeta: def ? { type: def.type, name: def.name, category: def.category, version: def.version } : undefined,
-          registeredTypes: Array.from(COMPONENT_REGISTRY.keys()),
-          bakedArrowPts,
-          declarativeRecord: declRecord,
-          isLegacyQuarantined,
-          externalVarWriters,
-        });
+        const analysis = opts.precomputedAnalysis || (invalidDeclError
+          ? {
+              filename: `${elTypeNorm || 'component'}.html`,
+              componentName: def?.name || elTypeNorm || 'Custom Component',
+              componentType: elTypeNorm || 'unknown',
+              format: 'HTML',
+              blocked: true,
+              blockReason: `Custom declarative component failed strict validation: ${invalidDeclError}`,
+              dimensions: { width: Math.max(24, Math.round(Number(el.w) || 600)), height: Math.max(24, Math.round(Number(el.h) || 360)) },
+              interactionStatus: { code: 'blocked', label: 'Blocked', detail: `Custom declarative component failed strict validation: ${invalidDeclError}` },
+              assetStatus: { code: 'none', label: 'N/A', detail: 'Export blocked before bundling.' },
+              assetSummary: { embeddedCount: 0, embeddedDecodedBytes: 0, duplicateCount: 0, externalCount: 0, missingCount: 0, strippedCount: 0 },
+              externalDependencies: { hasExternal: false, label: 'None', items: [] },
+              unavailableFeatures: [`Custom declarative component failed strict validation: ${invalidDeclError}`],
+              warnings: [{ code: 'unknown-component', severity: 'error', message: `Custom declarative component failed strict validation: ${invalidDeclError}` }],
+              referencedVars: [],
+              payload: null,
+            }
+          : deps.componentExportHelpers.analyzeComponentExport({
+              element: el,
+              deck,
+              currentVars: opts.fromLibrary ? {} : iRuntime.vars,
+              componentMeta: def ? { type: def.type, name: def.name, category: def.category, version: def.version } : undefined,
+              registeredTypes: Array.from(COMPONENT_REGISTRY.keys()),
+              bakedArrowPts,
+              declarativeRecord: declRecord,
+              isLegacyQuarantined,
+              externalVarWriters,
+            }));
         activeComponentExportAnalysis = analysis;
 
         const modal = ensureComponentExportModal();
@@ -11356,12 +11435,30 @@ function inspectQuizPollComponent(el, api) {
           const payload = deepClone(serializeDeckModel());
           const usedDeclarative = [];
           const records = window.KineticComponentManager?.getDeclarativeRecords?.() || [];
+          const addedDeclTypes = new Set();
           records.forEach(rec => {
-            if (usedTypes.has(rec.type)) {
+            if (rec && usedTypes.has(rec.type)) {
               const check = declarativeHelpers?.validateDeclarativeRecord?.(rec);
-              if (check?.ok) usedDeclarative.push(check.value);
+              if (check?.ok && !addedDeclTypes.has(check.value.type)) {
+                addedDeclTypes.add(check.value.type);
+                usedDeclarative.push(check.value);
+              }
             }
           });
+          if (typeof deps.componentExportHelpers?.resolveDeclarativeRecordForExport === 'function') {
+            usedTypes.forEach(t => {
+              if (BUILTIN_COMPONENT_TYPES.has(t) || addedDeclTypes.has(t)) return;
+              const resolved = deps.componentExportHelpers.resolveDeclarativeRecordForExport({
+                type: t,
+                records,
+                getVisualModel: (typeKey) => window.KineticComponentManager?.getVisualModel?.(typeKey),
+              });
+              if (resolved.status === 'found' && !addedDeclTypes.has(resolved.record.type)) {
+                addedDeclTypes.add(resolved.record.type);
+                usedDeclarative.push(resolved.record);
+              }
+            });
+          }
           payload.declarativeComponents = usedDeclarative;
           const exportMode = mode === 'edit' ? 'edit' : mode === 'present' ? 'present' : 'play';
           const exportedRevision = editRevision;
@@ -13493,24 +13590,52 @@ function inspectQuizPollComponent(el, api) {
           const copy = document.createElement('div'); copy.className = 'min-w-0'; copy.append(title, desc);
           const plus = document.createElement('span'); plus.className = 'text-orange font-bold text-sm shrink-0'; plus.textContent = '+';
           button.append(copy, plus);
-          button.addEventListener('click', () => addBlockFromPreset(definition.type, definition.width, definition.height, {}, `Add ${definition.name}`));
+          button.addEventListener('click', () => {
+            if (definition.visualTemplate) {
+              try { window.KineticComponents.add(definition.type); } catch (error) { console.warn(error); showToast(error?.message || 'Unable to insert component', 4000); }
+              return;
+            }
+            addBlockFromPreset(definition.type, definition.width, definition.height, {}, `Add ${definition.name}`);
+          });
           host.appendChild(button);
         }
 
         function createRegisteredComponentElement(type, overrides = {}) {
           const definition = getComponentDefinition(type);
           if (!definition) throw new Error(`Unknown component: ${type}`);
+          const isVisualDecl = Boolean(definition.visualTemplate);
+          const hasExplicitW = Number.isFinite(Number(overrides.w)) && Number(overrides.w) > 0;
+          const hasExplicitH = Number.isFinite(Number(overrides.h)) && Number(overrides.h) > 0;
+          let targetW = definition.width;
+          let targetH = definition.height;
+          if (isVisualDecl && !hasExplicitW && !hasExplicitH) {
+            const compact = declarativeHelpers?.computeCompactComponentInsertionSize?.(
+              definition.width,
+              definition.height,
+              { stageWidth: STAGE_W, stageHeight: STAGE_H },
+            );
+            if (compact) {
+              targetW = compact.width;
+              targetH = compact.height;
+            }
+          } else {
+            if (hasExplicitW) targetW = Number(overrides.w);
+            if (hasExplicitH) targetH = Number(overrides.h);
+          }
+          const finalW = Math.max(8, targetW);
+          const finalH = Math.max(8, targetH);
           const baseStyle = definition.defaultStyle || {
             bg: '#FBF7F0', color: '#121212', border: '#121212', borderWidth: 1.5,
             radius: 12, opacity: 1, shadow: true, fontFamily: 'Space Grotesk',
-            fontSize: 14, fontWeight: 600, textAlign: 'left', lineHeight: 1.35, padding: 14
+            fontSize: 14, fontWeight: 600, textAlign: 'left', lineHeight: 1.35,
+            padding: isVisualDecl ? 0 : 14,
           };
           return {
             id: uid('el'), type: definition.type, componentVersion: definition.version,
-            x: Number.isFinite(Number(overrides.x)) ? Number(overrides.x) : Math.round((STAGE_W - definition.width) / 2),
-            y: Number.isFinite(Number(overrides.y)) ? Number(overrides.y) : Math.round((STAGE_H - definition.height) / 2),
-            w: Math.max(8, Number(overrides.w) || definition.width),
-            h: Math.max(8, Number(overrides.h) || definition.height),
+            x: Number.isFinite(Number(overrides.x)) ? Number(overrides.x) : Math.round((STAGE_W - finalW) / 2),
+            y: Number.isFinite(Number(overrides.y)) ? Number(overrides.y) : Math.round((STAGE_H - finalH) / 2),
+            w: finalW,
+            h: finalH,
             rot: Number(overrides.rot) || 0, z: Number(overrides.z) || 1,
             locked: !!overrides.locked,
             style: { ...deepClone(baseStyle), ...(overrides.style || {}) },
@@ -13882,10 +14007,15 @@ function inspectQuizPollComponent(el, api) {
               const duplicate = document.createElement('button'); duplicate.type = 'button'; duplicate.className = 'brutal-btn bg-cream rounded px-2 py-1.5 text-[9px] font-bold'; duplicate.textContent = 'DUPLICATE';
               duplicate.disabled = !editable; duplicate.title = editable ? 'Create an editable copy of this component' : 'This component cannot be duplicated visually';
               duplicate.addEventListener('click', () => { try { window.KineticVisualBuilder?.duplicate(definition.type); } catch (error) { setStatus(error.message || String(error), true); } });
+              const exportBtn = document.createElement('button'); exportBtn.type = 'button'; exportBtn.className = 'brutal-btn bg-cream rounded px-2 py-1.5 text-[9px] font-bold'; exportBtn.textContent = 'EXPORT HTML';
+              exportBtn.dataset.exportComponent = definition.type;
+              exportBtn.title = 'Export this saved component as standalone, portable, or Canva HTML without inserting it';
+              exportBtn.addEventListener('click', () => {
+                try { openLibraryComponentExportModal(definition.type, exportBtn); }
+                catch (error) { setStatus(error?.message || String(error), true); }
+              });
               const useNote = document.createElement('div'); useNote.className = 'text-[8px] text-muted'; useNote.textContent = inUse ? 'This component is currently used by one or more slides.' : 'Declarative JSON component — reusable on any slide.';
-              actions.append(edit, insert, duplicate, toggle);
-              remove.classList.add('col-span-2');
-              actions.append(remove);
+              actions.append(edit, insert, duplicate, exportBtn, toggle, remove);
               row.append(head, actions, useNote); frag.appendChild(row);
             });
 

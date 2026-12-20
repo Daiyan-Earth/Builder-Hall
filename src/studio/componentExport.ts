@@ -15,6 +15,7 @@
 
 import {
   DECLARATIVE_LIMITS,
+  DECLARATIVE_SCHEMA_VERSION,
   UNSAFE_KEYS,
   validateDeclarativeRecord,
   type DeclarativeComponentRecord,
@@ -1378,3 +1379,232 @@ export function analyzeComponentExport(input: ExportComponentInput): ComponentEx
     payload: checkedPayload.value,
   };
 }
+
+export type DeclarativeResolutionResult =
+  | { status: 'found'; record: DeclarativeComponentRecord }
+  | { status: 'missing' }
+  | { status: 'invalid'; error: string };
+
+export interface ResolveDeclarativeRecordInput {
+  type: string;
+  records?: unknown[];
+  getVisualModel?: (type: string) => unknown;
+  componentMeta?: {
+    name?: string;
+    version?: number;
+    enabled?: boolean;
+  };
+  isLegacyQuarantined?: boolean;
+}
+
+/**
+ * Resolves a saved My Blocks declarative component record by exact normalized type.
+ * If missing from records, attempts strict schema-validated reconstruction from
+ * getVisualModel(type). Never bypasses validateDeclarativeRecord(), never unblocks
+ * quarantined legacy JS components, and never modifies COMPONENT_EXPORT_COMPAT.
+ */
+export function resolveDeclarativeRecordForExport(
+  input: ResolveDeclarativeRecordInput,
+): DeclarativeResolutionResult {
+  const type = String(input.type || '').trim().toLowerCase();
+  if (!COMPONENT_TYPE_RE.test(type)) return { status: 'missing' };
+  if (input.isLegacyQuarantined) return { status: 'missing' };
+
+  const records = Array.isArray(input.records) ? input.records : [];
+  for (const item of records) {
+    if (!isPlainObject(item)) continue;
+    const itemType = String(item.type || '').trim().toLowerCase();
+    if (itemType !== type) continue;
+    const rawVmType = isPlainObject(item.visualModel) && item.visualModel.type !== undefined
+      ? String(item.visualModel.type || '').trim().toLowerCase()
+      : '';
+    if (rawVmType && rawVmType !== type) {
+      return {
+        status: 'invalid',
+        error: 'Saved declarative component definition type does not match its visual model type.',
+      };
+    }
+    const checked = validateDeclarativeRecord(item);
+    if (!checked.ok) {
+      return { status: 'invalid', error: checked.error };
+    }
+    const recType = String(checked.value.type || '').trim().toLowerCase();
+    const modelType = String(checked.value.visualModel?.type || '').trim().toLowerCase();
+    if (recType !== type || modelType !== type) {
+      return {
+        status: 'invalid',
+        error: 'Saved declarative component definition type does not match its visual model type.',
+      };
+    }
+    return { status: 'found', record: checked.value };
+  }
+
+  if (typeof input.getVisualModel === 'function') {
+    const rawModel = input.getVisualModel(type);
+    if (rawModel !== null && rawModel !== undefined) {
+      if (!isPlainObject(rawModel)) {
+        return { status: 'invalid', error: 'Recovered visual component model must be a plain object.' };
+      }
+      const rawVmType = rawModel.type !== undefined ? String(rawModel.type || '').trim().toLowerCase() : '';
+      if (rawVmType && rawVmType !== type) {
+        return {
+          status: 'invalid',
+          error: 'Recovered visual component model type does not match the requested component type.',
+        };
+      }
+      const reconstructed = {
+        type,
+        name: String(rawModel.name || input.componentMeta?.name || type),
+        version: Math.max(1, Number(rawModel.version ?? input.componentMeta?.version ?? 1) || 1),
+        enabled: input.componentMeta?.enabled !== false,
+        kind: 'declarative',
+        schemaVersion: DECLARATIVE_SCHEMA_VERSION,
+        installedAt: new Date().toISOString(),
+        visualModel: rawModel,
+      };
+      const checked = validateDeclarativeRecord(reconstructed);
+      if (!checked.ok) {
+        return { status: 'invalid', error: checked.error };
+      }
+      const recType = String(checked.value.type || '').trim().toLowerCase();
+      const modelType = String(checked.value.visualModel?.type || '').trim().toLowerCase();
+      if (recType !== type || modelType !== type) {
+        return {
+          status: 'invalid',
+          error: 'Recovered visual component model type does not match the requested component type.',
+        };
+      }
+      return { status: 'found', record: checked.value };
+    }
+  }
+
+  return { status: 'missing' };
+}
+
+/**
+ * Builds a clean synthetic element for exporting a saved My Blocks declarative
+ * component directly from the library without inserting it onto any slide.
+ */
+export function buildLibraryComponentElement(record: DeclarativeComponentRecord): Record<string, unknown> {
+  const model = deepCloneJson(record.visualModel);
+  const w = Math.max(24, Math.round(Number(model.width) || 800));
+  const h = Math.max(24, Math.round(Number(model.height) || 450));
+  return {
+    id: `lib-${record.type}`,
+    type: record.type,
+    componentVersion: Math.max(1, Number(record.version || model.version || 1)),
+    x: 0,
+    y: 0,
+    w,
+    h,
+    rot: 0,
+    z: 1,
+    locked: false,
+    style: {
+      bg: '#FBF7F0',
+      color: '#121212',
+      border: '#121212',
+      borderWidth: 1.5,
+      radius: 12,
+      opacity: 1,
+      shadow: true,
+      fontFamily: 'Space Grotesk',
+      fontSize: 14,
+      fontWeight: 600,
+      textAlign: 'left',
+      lineHeight: 1.35,
+      padding: 0,
+    },
+    data: model,
+  };
+}
+
+/**
+ * Analyzes a saved My Blocks library component for direct standalone/portable/Canva
+ * HTML export by validating the declarative record and delegating through the exact
+ * same analyzeComponentExport() security & asset pipeline.
+ */
+export function analyzeLibraryComponentExport(input: {
+  type: string;
+  records?: unknown[];
+  getVisualModel?: (type: string) => unknown;
+  deck?: ExportComponentInput['deck'];
+  componentMeta?: ExportComponentInput['componentMeta'];
+  isLegacyQuarantined?: boolean;
+  exportedAt?: string;
+}): { element: Record<string, unknown> | null; declarativeRecord: DeclarativeComponentRecord | null; analysis: ComponentExportAnalysis } {
+  const type = String(input.type || '').trim().toLowerCase();
+  if (input.isLegacyQuarantined) {
+    return {
+      element: null,
+      declarativeRecord: null,
+      analysis: makeBlockedAnalysis(
+        type || 'unknown',
+        input.componentMeta?.name || type || 'Legacy Component',
+        600,
+        360,
+        'Legacy JavaScript components are disabled for security and cannot be exported.',
+        'legacy-quarantined',
+      ),
+    };
+  }
+  const resolved = resolveDeclarativeRecordForExport({
+    type,
+    records: input.records,
+    getVisualModel: input.getVisualModel,
+    componentMeta: input.componentMeta,
+    isLegacyQuarantined: input.isLegacyQuarantined,
+  });
+  if (resolved.status === 'invalid') {
+    return {
+      element: null,
+      declarativeRecord: null,
+      analysis: makeBlockedAnalysis(
+        type || 'unknown',
+        input.componentMeta?.name || type || 'Custom Component',
+        600,
+        360,
+        `Custom declarative component failed strict validation: ${resolved.error}`,
+        'unknown-component',
+      ),
+    };
+  }
+  if (resolved.status !== 'found') {
+    return {
+      element: null,
+      declarativeRecord: null,
+      analysis: makeBlockedAnalysis(
+        type || 'unknown',
+        input.componentMeta?.name || type || 'Custom Component',
+        600,
+        360,
+        `Saved declarative component "${type || 'unknown'}" could not be found in My Blocks.`,
+        'unknown-component',
+      ),
+    };
+  }
+
+  const syntheticEl = buildLibraryComponentElement(resolved.record);
+  const analysis = analyzeComponentExport({
+    element: syntheticEl,
+    deck: input.deck,
+    currentVars: {},
+    componentMeta: {
+      type: resolved.record.type,
+      name: resolved.record.name,
+      category: 'interactive',
+      version: resolved.record.version,
+    },
+    declarativeRecord: resolved.record,
+    isLegacyQuarantined: false,
+    externalVarWriters: [],
+    exportedAt: input.exportedAt,
+  });
+
+  return {
+    element: syntheticEl,
+    declarativeRecord: resolved.record,
+    analysis,
+  };
+}
+
