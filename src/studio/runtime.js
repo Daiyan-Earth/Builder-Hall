@@ -1,5 +1,9 @@
 /* eslint-disable */
 // @ts-nocheck
+import { browserDeckStorage } from './deckStorage.ts';
+import { mountDeckLibraryUI } from './deckLibraryUI.js';
+import { DeckLibrary } from './deckLibrary.ts';
+
 export function mountStudioRuntime(deps) {
   'use strict';
   const __lc = deps.lifecycle || {
@@ -3089,15 +3093,13 @@ function renderQuizPollComponent(el, container, context = {}) {
       let redoStack = [];
       let toastTimer = null;
       let saveTimer = null;
+      let pendingSaves = 0;
       let saveFailed = false;
       let lastSaveAt = 0;
       let lastBackupAt = 0;
       let editsSinceBackup = 0;
       let backupNudged = false;
-      const BACKUP_KEY = 'kinetic-deck-last-backup';
-      if (!isComponentOnly) {
-        try { lastBackupAt = Number(localStorage.getItem(BACKUP_KEY)) || 0; } catch (_) {}
-      }
+      let editRevision = 0;
 
       // DOM elements
       const artboardWrapper = document.getElementById('artboard-wrapper');
@@ -3369,157 +3371,15 @@ function renderQuizPollComponent(el, container, context = {}) {
         toastTimer = setTimeout(() => studioToast.classList.add('toast-hidden'), ms);
       }
 
-      // IndexedDB storage for image-heavy decks (with localStorage fallback)
-      const IDB_NAME = 'kinetic-deck-studio-db';
-      const IDB_STORE = 'decks';
-      let storageBackend = 'Local';
-      let idbConnectionPromise = null;
-      function idbOpen() {
-        if (typeof indexedDB === 'undefined') return Promise.reject(new Error('No IndexedDB'));
-        if (idbConnectionPromise) return idbConnectionPromise;
-        idbConnectionPromise = new Promise((resolve, reject) => {
-          const req = indexedDB.open(IDB_NAME, 1);
-          req.onupgradeneeded = () => {
-            const db = req.result;
-            if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
-          };
-          req.onsuccess = () => {
-            const db = req.result;
-            db.onversionchange = () => {
-              db.close();
-              idbConnectionPromise = null;
-            };
-            resolve(db);
-          };
-          req.onerror = () => {
-            idbConnectionPromise = null;
-            reject(req.error || new Error('IDB open failed'));
-          };
-        });
-        return idbConnectionPromise;
-      }
-      async function idbGet(key) {
-        const db = await idbOpen();
-        return new Promise((resolve, reject) => {
-          let tx;
-          try { tx = db.transaction(IDB_STORE, 'readonly'); }
-          catch (err) { reject(err); return; }
-          const req = tx.objectStore(IDB_STORE).get(key);
-          req.onsuccess = () => resolve(req.result ?? null);
-          req.onerror = () => reject(req.error || new Error('IDB read failed'));
-          tx.onabort = () => reject(tx.error || new Error('IDB read aborted'));
-        });
-      }
-      async function idbSet(key, val) {
-        const db = await idbOpen();
-        return new Promise((resolve, reject) => {
-          let tx;
-          try { tx = db.transaction(IDB_STORE, 'readwrite'); }
-          catch (err) { reject(err); return; }
-          const req = tx.objectStore(IDB_STORE).put(val, key);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error || req.error || new Error('IDB write failed'));
-          tx.onabort = () => reject(tx.error || new Error('IDB write aborted'));
-        });
-      }
-      async function idbDel(key) {
-        const db = await idbOpen();
-        return new Promise((resolve, reject) => {
-          let tx;
-          try { tx = db.transaction(IDB_STORE, 'readwrite'); }
-          catch (err) { reject(err); return; }
-          const req = tx.objectStore(IDB_STORE).delete(key);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error || req.error || new Error('IDB delete failed'));
-          tx.onabort = () => reject(tx.error || new Error('IDB delete aborted'));
-        });
+      const library = new DeckLibrary(browserDeckStorage(), SAVE_KEY, normalizeDeck, () => uid('deck'));
+      let libraryReady = false;
+      function restoreBackupStatus(backup) {
+        lastBackupAt = backup.lastBackupAt;
+        editsSinceBackup = backup.editsSinceBackup;
+        backupNudged = false;
+        editRevision++;
       }
 
-      /* Multi-deck local library keys & helpers (local-first: IndexedDB + localStorage fallback) */
-      const DECK_INDEX_KEY = SAVE_KEY + ':library-index';
-      const DECK_ITEM_PREFIX = SAVE_KEY + ':deck:';
-      const ACTIVE_DECK_KEY = SAVE_KEY + ':active-deck-id';
-      let activeDeckId = null;
-      let deckLibrary = [];
-      let deckLibraryModal = null;
-      let deckLibrarySearch = '';
-      let renamingDeckId = null;
-
-      async function storageReadStr(key) {
-        let val = null;
-        try { val = await idbGet(key); } catch (_) {}
-        let lsVal = null;
-        try { lsVal = localStorage.getItem(key); } catch (_) {}
-        if (lsVal && !val) return lsVal;
-        if (lsVal && val) {
-          try {
-            const sA = Number(JSON.parse(lsVal)?.savedAt) || 0;
-            const sB = Number(JSON.parse(val)?.savedAt) || 0;
-            if (sA > sB) return lsVal;
-          } catch (_) {}
-        }
-        return val;
-      }
-      async function storageWriteStr(key, str) {
-        let idbOk = false;
-        try { await idbSet(key, str); idbOk = true; } catch (_) {}
-        let lsOk = false;
-        if (!idbOk || str.length < 1200000) {
-          try { localStorage.setItem(key, str); lsOk = true; } catch (_) {}
-        }
-        return { idbOk, lsOk };
-      }
-      async function storageDelKey(key) {
-        try { await idbDel(key); } catch (_) {}
-        try { localStorage.removeItem(key); } catch (_) {}
-      }
-      async function saveDeckIndex() {
-        const json = JSON.stringify({ savedAt: Date.now(), decks: deckLibrary });
-        await storageWriteStr(DECK_INDEX_KEY, json);
-        if (activeDeckId) {
-          try { localStorage.setItem(ACTIVE_DECK_KEY, activeDeckId); } catch (_) {}
-        }
-      }
-      function syncActiveDeckMeta(ts = Date.now()) {
-        if (!activeDeckId || !deck) return;
-        const title = String(deck.title || 'Untitled Deck').trim() || 'Untitled Deck';
-        const slideCount = Array.isArray(deck.slides) ? deck.slides.length : 0;
-        const existing = deckLibrary.find(d => d.id === activeDeckId);
-        if (existing) {
-          existing.title = title;
-          existing.slideCount = slideCount;
-          existing.updatedAt = ts;
-        } else {
-          deckLibrary.unshift({ id: activeDeckId, title, slideCount, updatedAt: ts });
-        }
-      }
-      async function loadDeckLibrary() {
-        try {
-          const raw = await storageReadStr(DECK_INDEX_KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed?.decks)) {
-              deckLibrary = parsed.decks.filter(d => d && typeof d.id === 'string');
-            }
-          }
-        } catch (_) {}
-        try {
-          const storedActive = localStorage.getItem(ACTIVE_DECK_KEY);
-          if (storedActive && deckLibrary.some(d => d.id === storedActive)) activeDeckId = storedActive;
-        } catch (_) {}
-        if (!activeDeckId) {
-          if (deckLibrary.length) {
-            activeDeckId = deckLibrary[0].id;
-          } else {
-            activeDeckId = uid('deck');
-            syncActiveDeckMeta(Date.now());
-            await storageWriteStr(DECK_ITEM_PREFIX + activeDeckId, serializeDeck());
-            await saveDeckIndex();
-          }
-        } else {
-          syncActiveDeckMeta(deckLibrary.find(d => d.id === activeDeckId)?.updatedAt || Date.now());
-        }
-      }
       function buildBlankDeck(title = 'Untitled Interactive Deck', theme = null) {
         const firstId = uid('s');
         return {
@@ -3530,9 +3390,10 @@ function renderQuizPollComponent(el, container, context = {}) {
           slides: [{ id: firstId, title: 'Slide 01', bg: '', script: '', elements: [] }]
         };
       }
-      async function activateDeckModel(targetId, nextDeck, { toast = '', persist = true } = {}) {
-        activeDeckId = targetId;
-        deck = nextDeck;
+      function activateDeckModel(record) {
+        deck = record.model;
+        restoreBackupStatus(record.backup);
+        lastSaveAt = Date.now();
         undoStack = [];
         redoStack = [];
         setSelection([], null);
@@ -3543,295 +3404,34 @@ function renderQuizPollComponent(el, container, context = {}) {
         renderAll();
         fitArtboard();
         updateHistoryUI();
-        if (persist) {
-          const now = Date.now();
-          syncActiveDeckMeta(now);
-          const json = serializeDeck();
-          await saveToLocalStorage(json);
-          await saveDeckIndex();
-        }
         refreshSaveStatus();
-        if (toast) showToast(toast);
       }
-      async function switchToDeck(id) {
-        if (!id || id === activeDeckId) { closeDeckLibrary(); return; }
-        await saveToLocalStorage();
-        let nextDeck = null;
-        try {
-          const raw = await storageReadStr(DECK_ITEM_PREFIX + id);
-          if (raw) nextDeck = normalizeDeck(JSON.parse(raw));
-        } catch (_) {}
-        if (!nextDeck) {
-          showToast('COULD NOT OPEN SAVED DECK', 4000);
-          return;
-        }
-        renamingDeckId = null;
-        await activateDeckModel(id, nextDeck, { toast: `OPENED: ${nextDeck.title || 'Untitled Deck'}` });
-        closeDeckLibrary();
-      }
-      async function createNewDeckInLibrary(kind = 'blank') {
-        await saveToLocalStorage();
-        const id = uid('deck');
-        const nextDeck = kind === 'starter'
-          ? createStarterDeck()
-          : buildBlankDeck(`Untitled Deck ${deckLibrary.length + 1}`, deck?.theme);
-        deckLibrary.unshift({
-          id,
-          title: nextDeck.title || 'Untitled Deck',
-          slideCount: nextDeck.slides.length,
-          updatedAt: Date.now()
-        });
-        renamingDeckId = null;
-        await activateDeckModel(id, nextDeck, { toast: kind === 'starter' ? 'NEW STARTER DEMO CREATED' : 'NEW BLANK DECK CREATED' });
-        closeDeckLibrary();
-      }
-      async function duplicateDeckInLibrary(id) {
-        const entry = deckLibrary.find(d => d.id === id);
-        if (!entry) return;
-        let raw = null;
-        if (id === activeDeckId) {
-          raw = serializeDeck();
-        } else {
-          raw = await storageReadStr(DECK_ITEM_PREFIX + id);
-        }
-        let cloned = null;
-        try { cloned = raw ? normalizeDeck(JSON.parse(raw)) : null; } catch (_) {}
-        if (!cloned) { showToast('COULD NOT DUPLICATE DECK', 4000); return; }
-        const newId = uid('deck');
-        cloned.title = `${cloned.title || entry.title || 'Untitled Deck'} Copy`;
-        const now = Date.now();
-        const json = JSON.stringify({ ...cloned, savedAt: now });
-        await storageWriteStr(DECK_ITEM_PREFIX + newId, json);
-        deckLibrary.unshift({ id: newId, title: cloned.title, slideCount: cloned.slides.length, updatedAt: now });
-        await saveDeckIndex();
-        renderDeckLibrary();
-        showToast('DECK DUPLICATED');
-      }
-      async function commitDeckRename(id, nextTitleRaw) {
-        const nextTitle = String(nextTitleRaw || '').trim();
-        const entry = deckLibrary.find(d => d.id === id);
-        renamingDeckId = null;
-        if (!entry || !nextTitle || nextTitle === entry.title) { renderDeckLibrary(); return; }
-        entry.title = nextTitle;
-        entry.updatedAt = Date.now();
-        if (id === activeDeckId) {
-          deck.title = nextTitle;
-          deckTitleInput.value = nextTitle;
-          await saveToLocalStorage();
-        } else {
-          try {
-            const raw = await storageReadStr(DECK_ITEM_PREFIX + id);
-            if (raw) {
-              const parsed = JSON.parse(raw);
-              parsed.title = nextTitle;
-              parsed.savedAt = entry.updatedAt;
-              await storageWriteStr(DECK_ITEM_PREFIX + id, JSON.stringify(parsed));
-            }
-          } catch (_) {}
-        }
-        await saveDeckIndex();
-        renderDeckLibrary();
-        showToast('DECK RENAMED');
-      }
-      function requestDeleteDeck(id) {
-        const entry = deckLibrary.find(d => d.id === id);
-        if (!entry) return;
-        const msg = deckLibrary.length <= 1
-          ? `Delete "${entry.title}"? A fresh blank deck will be created in its place.`
-          : `Permanently delete "${entry.title}" from this browser?`;
-        openConfirm('Delete Saved Deck?', msg, async () => {
-          deckLibrary = deckLibrary.filter(d => d.id !== id);
-          await storageDelKey(DECK_ITEM_PREFIX + id);
-          if (id === activeDeckId) {
-            if (deckLibrary.length) {
-              const nextEntry = deckLibrary[0];
-              let nextDeck = null;
-              try {
-                const raw = await storageReadStr(DECK_ITEM_PREFIX + nextEntry.id);
-                if (raw) nextDeck = normalizeDeck(JSON.parse(raw));
-              } catch (_) {}
-              if (!nextDeck) nextDeck = buildBlankDeck();
-              await activateDeckModel(nextEntry.id, nextDeck, { toast: 'DECK DELETED' });
-            } else {
-              const freshId = uid('deck');
-              const freshDeck = buildBlankDeck('Untitled Interactive Deck');
-              await activateDeckModel(freshId, freshDeck, { toast: 'DECK DELETED · FRESH DECK READY' });
-            }
-          } else {
-            await saveDeckIndex();
-            showToast('DECK DELETED');
-          }
-          renderDeckLibrary();
-        });
-      }
-      function ensureDeckLibraryModal() {
-        if (deckLibraryModal) return deckLibraryModal;
-        const modal = document.createElement('div');
-        modal.id = 'deck-library-modal';
-        modal.setAttribute('role', 'dialog');
-        modal.setAttribute('aria-modal', 'true');
-        modal.setAttribute('aria-labelledby', 'deck-library-title');
-        modal.innerHTML = `
-          <div class="kds-modal-card">
-            <div class="kds-modal-head">
-              <div style="display:flex;align-items:center;gap:10px;min-width:0">
-                <span id="deck-library-title">ALL SAVED DECKS</span>
-                <span id="deck-library-count" class="text-xs text-muted font-bold"></span>
-              </div>
-              <button type="button" data-decks-close aria-label="Close decks manager">CLOSE</button>
-            </div>
-            <div class="kds-modal-body">
-              <div id="deck-library-toolbar">
-                <input id="deck-library-search" type="search" placeholder="Search saved decks…" aria-label="Search saved decks" />
-                <button type="button" id="btn-deck-new-blank" class="brutal-btn-orange px-3 py-1.5 rounded text-xs font-bold">+ New blank deck</button>
-                <button type="button" id="btn-deck-new-starter" class="brutal-btn bg-cream px-3 py-1.5 rounded text-xs font-bold">+ Starter demo deck</button>
-              </div>
-              <div id="deck-library-grid"></div>
-            </div>
-          </div>`;
-        document.body.appendChild(modal);
-        modal.addEventListener('click', (e) => { if (e.target === modal) closeDeckLibrary(); });
-        modal.querySelector('[data-decks-close]').addEventListener('click', closeDeckLibrary);
-        modal.querySelector('#deck-library-search').addEventListener('input', (e) => {
-          deckLibrarySearch = e.target.value || '';
-          renderDeckLibrary();
-        });
-        modal.querySelector('#btn-deck-new-blank').addEventListener('click', () => createNewDeckInLibrary('blank'));
-        modal.querySelector('#btn-deck-new-starter').addEventListener('click', () => createNewDeckInLibrary('starter'));
-        modal.addEventListener('keydown', (e) => {
-          if (e.key === 'Escape') {
-            if (renamingDeckId) {
-              e.preventDefault();
-              e.stopPropagation();
-              renamingDeckId = null;
-              renderDeckLibrary();
-              return;
-            }
-            e.preventDefault();
-            e.stopPropagation();
-            closeDeckLibrary();
-          }
-        });
-        deckLibraryModal = modal;
-        return modal;
-      }
-      function renderDeckLibrary() {
-        const modal = ensureDeckLibraryModal();
-        const grid = modal.querySelector('#deck-library-grid');
-        const countEl = modal.querySelector('#deck-library-count');
-        const q = deckLibrarySearch.trim().toLowerCase();
-        const sorted = [...deckLibrary].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-        const filtered = q ? sorted.filter(d => String(d.title || '').toLowerCase().includes(q)) : sorted;
-        countEl.textContent = `${deckLibrary.length} local deck${deckLibrary.length === 1 ? '' : 's'}`;
-        grid.replaceChildren();
-        if (!filtered.length) {
-          const empty = document.createElement('div');
-          empty.className = 'text-sm text-muted py-8 text-center';
-          empty.style.gridColumn = '1 / -1';
-          empty.textContent = q ? `No decks match “${deckLibrarySearch.trim()}”.` : 'No saved decks yet.';
-          grid.appendChild(empty);
-          return;
-        }
-        filtered.forEach(entry => {
-          const isActive = entry.id === activeDeckId;
-          const card = document.createElement('div');
-          card.className = 'kds-deck-card' + (isActive ? ' active' : '');
-          card.dataset.deckId = entry.id;
 
-          const meta = document.createElement('div');
-          meta.className = 'kds-deck-meta';
-          const countSpan = document.createElement('span');
-          countSpan.textContent = `${entry.slideCount || 1} slide${entry.slideCount === 1 ? '' : 's'} · ${entry.updatedAt ? fmtStamp(entry.updatedAt) : 'Saved'}`;
-          meta.appendChild(countSpan);
-          if (isActive) {
-            const badge = document.createElement('span');
-            badge.className = 'kds-deck-badge';
-            badge.textContent = 'OPEN';
-            meta.appendChild(badge);
-          }
-          card.appendChild(meta);
-
-          if (renamingDeckId === entry.id) {
-            const input = document.createElement('input');
-            input.type = 'text';
-            input.className = 'kds-deck-rename-input';
-            input.value = entry.title || 'Untitled Deck';
-            input.setAttribute('aria-label', 'Rename deck');
-            input.addEventListener('click', (e) => e.stopPropagation());
-            input.addEventListener('keydown', (e) => {
-              e.stopPropagation();
-              if (e.key === 'Enter') { e.preventDefault(); commitDeckRename(entry.id, input.value); }
-              else if (e.key === 'Escape') { e.preventDefault(); renamingDeckId = null; renderDeckLibrary(); }
-            });
-            card.appendChild(input);
-            const actions = document.createElement('div');
-            actions.className = 'kds-deck-actions';
-            const saveBtn = document.createElement('button');
-            saveBtn.type = 'button'; saveBtn.textContent = 'Save name';
-            saveBtn.addEventListener('click', (e) => { e.stopPropagation(); commitDeckRename(entry.id, input.value); });
-            const cancelBtn = document.createElement('button');
-            cancelBtn.type = 'button'; cancelBtn.textContent = 'Cancel';
-            cancelBtn.addEventListener('click', (e) => { e.stopPropagation(); renamingDeckId = null; renderDeckLibrary(); });
-            actions.append(saveBtn, cancelBtn);
-            card.appendChild(actions);
-            __lc.setTimeout(() => { input.focus(); input.select(); }, 0);
-          } else {
-            const titleEl = document.createElement('div');
-            titleEl.className = 'kds-deck-title';
-            titleEl.textContent = entry.title || 'Untitled Deck';
-            titleEl.title = entry.title || 'Untitled Deck';
-            card.appendChild(titleEl);
-
-            const actions = document.createElement('div');
-            actions.className = 'kds-deck-actions';
-            const openBtn = document.createElement('button');
-            openBtn.type = 'button'; openBtn.dataset.dact = 'open';
-            openBtn.textContent = isActive ? 'Current' : 'Open';
-            openBtn.addEventListener('click', (e) => { e.stopPropagation(); switchToDeck(entry.id); });
-            const renBtn = document.createElement('button');
-            renBtn.type = 'button'; renBtn.dataset.dact = 'rename'; renBtn.textContent = 'Rename';
-            renBtn.addEventListener('click', (e) => { e.stopPropagation(); renamingDeckId = entry.id; renderDeckLibrary(); });
-            const dupBtn = document.createElement('button');
-            dupBtn.type = 'button'; dupBtn.dataset.dact = 'duplicate'; dupBtn.textContent = 'Duplicate';
-            dupBtn.addEventListener('click', (e) => { e.stopPropagation(); duplicateDeckInLibrary(entry.id); });
-            const delBtn = document.createElement('button');
-            delBtn.type = 'button'; delBtn.dataset.dact = 'delete'; delBtn.textContent = 'Delete';
-            delBtn.addEventListener('click', (e) => { e.stopPropagation(); requestDeleteDeck(entry.id); });
-            actions.append(openBtn, renBtn, dupBtn, delBtn);
-            card.appendChild(actions);
-            card.addEventListener('click', () => { switchToDeck(entry.id); });
-          }
-          grid.appendChild(card);
-        });
-      }
-      function openDeckLibrary() {
-        if (isPlayerOnly) return;
-        fileDropdown?.classList.add('hidden');
-        syncActiveDeckMeta(lastSaveAt || Date.now());
-        deckLibrarySearch = '';
-        renamingDeckId = null;
-        const modal = ensureDeckLibraryModal();
-        const searchEl = modal.querySelector('#deck-library-search');
-        if (searchEl) searchEl.value = '';
-        renderDeckLibrary();
-        modal.classList.add('open');
-        __lc.setTimeout(() => { modal.querySelector('[data-decks-close]')?.focus(); }, 0);
-      }
-      function closeDeckLibrary() {
-        renamingDeckId = null;
-        deckLibraryModal?.classList.remove('open');
-      }
-      document.getElementById('btn-deck-library')?.addEventListener('click', openDeckLibrary);
-      document.getElementById('file-deck-library')?.addEventListener('click', openDeckLibrary);
-
-      function scheduleSave() {
-        if (isPlayerOnly) return;
+      function scheduleSave(edited = true) {
+        if (isPlayerOnly || !libraryReady) return;
+        if (edited) {
+          editRevision++;
+          editsSinceBackup++;
+          if (editsSinceBackup === 1) refreshSaveStatus();
+        }
         clearTimeout(saveTimer);
-        saveTimer = setTimeout(saveToLocalStorage, 350);
+        saveTimer = setTimeout(saveCurrentDeck, 350);
       }
 
       const fmtClock = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const fmtStamp = (ts) => new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+      const libraryUI = mountDeckLibraryUI({
+        library, lifecycle: __lc, playerOnly: isPlayerOnly, ready: () => libraryReady,
+        getDeck: () => deck, saveCurrent: saveCurrentDeck, activateDeckModel,
+        buildBlankDeck, createStarterDeck, showToast, openConfirm, fmtStamp,
+        onRename(renamed) {
+          deck.title = renamed.model.title;
+          deckTitleInput.value = deck.title;
+          restoreBackupStatus(renamed.backup);
+          refreshSaveStatus();
+        },
+      });
 
       function refreshSaveStatus() {
         const el = document.getElementById('file-saved-at');
@@ -3845,7 +3445,7 @@ function renderQuizPollComponent(el, container, context = {}) {
           return;
         }
         el.style.color = '';
-        const saved = lastSaveAt ? `Saved ${fmtClock(lastSaveAt)} (${storageBackend}).` : 'Ready.';
+        const saved = lastSaveAt ? `Saved ${fmtClock(lastSaveAt)} (${library.backend}).` : 'Ready.';
         const backup = lastBackupAt ? `Last backup: ${fmtStamp(lastBackupAt)}.` : 'No backup exported yet.';
         el.textContent = `${saved} ${backup}`;
       }
@@ -3875,63 +3475,32 @@ function renderQuizPollComponent(el, container, context = {}) {
           }))
         };
       }
-      function serializeDeck() { return JSON.stringify({ ...serializeDeckModel(), savedAt: Date.now() }); }
-      let saveInFlight = false, saveAgain = false;
-      async function saveToLocalStorage(preSerializedJson = null) {
-        if (isPlayerOnly) return;
-        if (saveInFlight) { saveAgain = true; return; }   // never let two writes race and land out of order
-        saveInFlight = true;
-        try { await saveToLocalStorageNow(preSerializedJson); }
-        finally {
-          saveInFlight = false;
-          if (saveAgain) { saveAgain = false; saveToLocalStorage(); }
-        }
-      }
-      async function saveToLocalStorageNow(preSerializedJson = null) {
+      async function saveCurrentDeck(flush = false) {
+        if (isPlayerOnly || !libraryReady) return false;
         clearTimeout(saveTimer);
         saveTimer = null;
-        const json = typeof preSerializedJson === 'string' ? preSerializedJson : serializeDeck();
-        let idbOk = false;
+        pendingSaves++;
         try {
-          await idbSet(SAVE_KEY, json); try { window.__deckBC?.postMessage(1); } catch (_) {}
-          idbOk = true;
-          storageBackend = 'IndexedDB';
-        } catch (_) {}
-        let lsOk = false;
-        if (!idbOk || json.length < 1200000) {
-          try {
-            localStorage.setItem(SAVE_KEY, json);
-            lsOk = true;
-            if (!idbOk) storageBackend = 'Local';
-          } catch (_) {}
-        }
-        if (idbOk || lsOk) {
-          const recovered = saveFailed;
+          await library.save(serializeDeckModel(), { lastBackupAt, editsSinceBackup }, flush);
+          try { window.__deckBC?.postMessage(1); } catch (_) {}
+          if (saveFailed) showToast('AUTOSAVE WORKING AGAIN');
           saveFailed = false;
           lastSaveAt = Date.now();
-          if (activeDeckId) {
-            syncActiveDeckMeta(lastSaveAt);
-            try { await storageWriteStr(DECK_ITEM_PREFIX + activeDeckId, json); await saveDeckIndex(); } catch (_) {}
-          }
           refreshSaveStatus();
-          if (recovered) showToast('AUTOSAVE WORKING AGAIN');
-        } else {
-          const firstFailure = !saveFailed;
+          return true;
+        } catch (error) {
+          console.warn('Autosave failed', error);
+          if (!saveFailed) showToast('AUTOSAVE FAILED. FILE > SAVE EDITABLE (.JSON) TO KEEP YOUR WORK', 6000);
           saveFailed = true;
           refreshSaveStatus();
-          if (firstFailure) showToast('AUTOSAVE FAILED. FILE > SAVE EDITABLE (.JSON) TO KEEP YOUR WORK', 6000);
+          return false;
+        } finally {
+          pendingSaves--;
         }
       }
 
-      // Write any pending change right away when the tab is hidden or closed.
       function flushPendingSave() {
-        // A timer may already have fired while its IndexedDB write is still in flight.
-        // In that state saveTimer is null, but the latest deck still needs a synchronous backup.
-        if ((!saveTimer && !saveInFlight) || isPlayerOnly) return;
-        const json = serializeDeck();
-        try { localStorage.setItem(SAVE_KEY, json); } catch (_) {}
-        // Reuse the single serialized snapshot instead of calling serializeDeck() twice.
-        saveToLocalStorage(json);
+        if (saveTimer || pendingSaves || saveFailed) saveCurrentDeck(true);
       }
       if (!isComponentOnly) {
         __lc.on(window, 'pagehide', flushPendingSave);
@@ -3940,10 +3509,12 @@ function renderQuizPollComponent(el, container, context = {}) {
         });
       }
 
-      function markBackupDone() {
+      function markBackupDone(revision = editRevision) {
+        if (revision !== editRevision) return;
         lastBackupAt = Date.now();
         editsSinceBackup = 0;
-        try { localStorage.setItem(BACKUP_KEY, String(lastBackupAt)); } catch (_) {}
+        backupNudged = false;
+        saveCurrentDeck();
         refreshSaveStatus();
       }
 
@@ -4016,7 +3587,6 @@ function renderQuizPollComponent(el, container, context = {}) {
         if (evicted || _historyPushCount % 5 === 0) pruneHistoryImages();
         updateHistoryUI();
         scheduleSave();
-        editsSinceBackup += 1;
         if (editsSinceBackup >= 25 && !backupNudged) {
           backupNudged = true;
           showToast('TIP: FILE > SAVE EDITABLE (.JSON) KEEPS A BACKUP COPY', 4500);
@@ -7942,7 +7512,7 @@ function renderQuizPollComponent(el, container, context = {}) {
       const drawerBackdrop = document.createElement('div');
       drawerBackdrop.id = 'kds-drawer-backdrop';
       document.body.appendChild(drawerBackdrop);
-      __lc.add(() => { drawerBackdrop.remove(); deckLibraryModal?.remove(); });
+      __lc.add(() => { drawerBackdrop.remove(); });
       function syncDrawerBackdrop() {
         const narrow = window.innerWidth <= 960;
         const anyOpen = !railDrawer.classList.contains('hidden') || !rightInspector.classList.contains('hidden');
@@ -10322,7 +9892,7 @@ function inspectQuizPollComponent(el, api) {
         rightInspector.classList.add('hidden');
         renderAll();
         fireEnter();
-        scheduleSave();
+        scheduleSave(false);
         fitArtboard();
         onSlideNavigationComplete(moved, getCurrentSlide());
       }
@@ -10955,7 +10525,7 @@ function inspectQuizPollComponent(el, api) {
       // Slide-level & Deck-level inputs
       let titleDraftSnap = null;
       deckTitleInput.addEventListener('focus', () => { titleDraftSnap = deepClone(deck); });
-      deckTitleInput.addEventListener('input', () => { deck.title = deckTitleInput.value; });
+      deckTitleInput.addEventListener('input', () => { deck.title = deckTitleInput.value; scheduleSave(); });
       deckTitleInput.addEventListener('change', () => {
         if (titleDraftSnap) recordHistory('Rename Deck', titleDraftSnap);
         titleDraftSnap = null;
@@ -10967,6 +10537,7 @@ function inspectQuizPollComponent(el, api) {
         const slide = getCurrentSlide();
         if (!slide) return;
         slide.title = ctxSlideTitle.value;
+        scheduleSave();
         renderFilmstrip();
         renderArtboard();
       });
@@ -11782,7 +11353,7 @@ function inspectQuizPollComponent(el, api) {
         try {
           const usedTypes = new Set();
           targetSlides.forEach(slide => (slide.elements || []).forEach(el => usedTypes.add(el.type)));
-          const payload = serializeDeckModel();
+          const payload = deepClone(serializeDeckModel());
           const usedDeclarative = [];
           const records = window.KineticComponentManager?.getDeclarativeRecords?.() || [];
           records.forEach(rec => {
@@ -11793,6 +11364,7 @@ function inspectQuizPollComponent(el, api) {
           });
           payload.declarativeComponents = usedDeclarative;
           const exportMode = mode === 'edit' ? 'edit' : mode === 'present' ? 'present' : 'play';
+          const exportedRevision = editRevision;
           const out = await deps.buildStandaloneHtml({
             mode: exportMode,
             deckTitle: deck.title || 'Interactive Presentation',
@@ -11808,7 +11380,7 @@ function inspectQuizPollComponent(el, api) {
           link.remove();
           setTimeout(() => URL.revokeObjectURL(link.href), 1500);
           fileDropdown.classList.add('hidden');
-          if (!onlySlideId && exportMode !== 'present') markBackupDone();
+          if (!onlySlideId && exportMode !== 'present') markBackupDone(exportedRevision);
           showToast(
             onlySlideId
               ? `EXPORTED SLIDE ${targetIdx + 1} AS HTML`
@@ -12892,33 +12464,17 @@ function inspectQuizPollComponent(el, api) {
             : `${deck.title || 'Interactive Presentation'} — Kinetic Player`;
         } else {
           try {
-            let saved = null;
-            try { saved = await idbGet(SAVE_KEY); } catch (_) {}
-            let lsSaved = null;
-            try { lsSaved = localStorage.getItem(SAVE_KEY); } catch (_) {}
-            const stampOf = (str) => { try { return Number(JSON.parse(str).savedAt) || 0; } catch (_) { return 0; } };
-            if (lsSaved && (!saved || stampOf(lsSaved) > stampOf(saved))) {
-              saved = lsSaved;   // localStorage holds the newer copy (e.g. an IndexedDB write failed later)
-              try { await idbSet(SAVE_KEY, saved); storageBackend = 'IndexedDB'; } catch (_) {}
-            } else if (saved) {
-              storageBackend = 'IndexedDB';
-            }
-            if (!saved && seedEl) saved = seedEl.textContent;
-            if (saved) {
-              let fixed = null;
-              try { fixed = normalizeDeck(JSON.parse(saved)); } catch (_) {}
-              if (fixed) {
-                deck = fixed;
-              } else {
-                // Keep the unreadable copy so it is not silently overwritten by the next autosave.
-                try { localStorage.setItem(SAVE_KEY + ':unreadable-copy', saved); } catch (_) {}
-                __lc.setTimeout(() => showToast('SAVED DECK COULD NOT BE READ. STARTER DECK LOADED', 6000), 400);
-              }
-            }
-          } catch (err) {
-            console.warn('Could not load saved studio deck:', err);
+            const restored = await library.restore(deck, seedEl?.textContent);
+            deck = restored.model;
+            restoreBackupStatus(restored.backup);
+            libraryReady = true;
+            if (!library.entries.length) await saveCurrentDeck();
+          } catch (error) {
+            // Do not persist a starter deck over an unreadable library.
+            console.warn('Could not load saved deck', error);
+            saveFailed = true;
+            __lc.setTimeout(() => showToast('SAVED DECK UNREADABLE. AUTOSAVE PAUSED. RELOAD OR EXPORT A COPY', 6000), 400);
           }
-          try { await loadDeckLibrary(); } catch (_) {}
         }
 
         const hashIdx = parseInt(location.hash.replace('#', ''), 10);
@@ -12931,9 +12487,10 @@ function inspectQuizPollComponent(el, api) {
         applyEditMode(!isPlayerOnly);
         try { renderAll(); } catch (err) {
           console.error('Render failed:', err);
-          try { localStorage.setItem(SAVE_KEY + ':unreadable-copy', serializeDeck()); } catch (_) {}
+          libraryReady = false;
+          saveFailed = true;
           try { deck = createStarterDeck(); invalidateFilmstripThumbs(); applyThemeToDOM(); renderAll(); } catch (_) {}
-          __lc.setTimeout(() => showToast('DECK FAILED TO RENDER. BACKUP KEPT, FALLBACK LOADED', 6000), 400);
+          __lc.setTimeout(() => showToast('DECK FAILED TO RENDER. AUTOSAVE PAUSED, FALLBACK LOADED', 6000), 400);
         }
         updateHistoryUI();
         fitArtboard();
@@ -13909,11 +13466,7 @@ function inspectQuizPollComponent(el, api) {
             e.stopPropagation();
             closeComponentExportModal();
           }
-          if (deckLibraryModal?.classList.contains('open') && confirmModal.classList.contains('hidden')) {
-            e.stopPropagation();
-            if (renamingDeckId) { renamingDeckId = null; renderDeckLibrary(); }
-            else closeDeckLibrary();
-          }
+          if (confirmModal.classList.contains('hidden')) libraryUI.handleEscape(e);
         }, true);
 
         // Register UI synchronization with the core render lifecycle instead of wrapping renderAll.
