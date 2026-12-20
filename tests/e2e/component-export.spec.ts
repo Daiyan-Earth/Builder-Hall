@@ -834,4 +834,48 @@ test.describe('Release 2 standalone component export suite', () => {
     expect(quarantinedTypes).toContain('visual-legacy-js');
     expect(quarantinedTypes).not.toContain('visual-counter-card');
   });
+
+  test('tampered standalone HTML exceeding 3.5 MB combined decoded asset cap fails closed in browser', async ({ page, browser }) => {
+    await page.goto('/#4');
+    await page.waitForSelector('#artboard-elements .el-node[data-el-type="hotspot-reveal"]');
+    await selectElementByType(page, 'hotspot-reveal');
+    const hsExp = await exportSelectedComponent(page);
+    assertStrictStandaloneShell(hsExp.html);
+
+    // Craft 3 individually valid 1.25 MB PNGs (3.75 MB decoded > 3.50 MB cap, ~5.0 MB JSON < 5.50 MB cap).
+    const mk = (byte: number) => `data:image/png;base64,${Buffer.alloc(1_250_000, byte).toString('base64')}`;
+    const tamperedHtml = hsExp.html.replace(
+      /(<script id="kinetic-embedded-component" type="application\/json">)([\s\S]*?)(<\/script>)/,
+      (_, open, rawJson, close) => {
+        const parsed = JSON.parse(rawJson.replace(/\\u003c/gi, '<'));
+        parsed.element.data = {
+          ...(parsed.element.data || {}),
+          imageUrl: mk(0x51),
+          leftImage: mk(0x52),
+          rightImage: mk(0x53),
+          assetDecodedBytes: 1, // deceptive metadata must be ignored
+        };
+        return `${open}${JSON.stringify(parsed).replace(/</g, '\\u003c')}${close}`;
+      },
+    );
+
+    const tmpFile = path.join(os.tmpdir(), `kds-cexp-tampered-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.html`);
+    fs.writeFileSync(tmpFile, tamperedHtml, 'utf8');
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    try {
+      const isoPage = await ctx.newPage();
+      const pageErrors: string[] = [];
+      isoPage.on('pageerror', (e) => pageErrors.push(e.message));
+      await isoPage.goto(`file://${tmpFile}`);
+      const alert = isoPage.locator('#kds-component-frame [role="alert"]');
+      await expect(alert).toBeVisible();
+      await expect(alert).toContainText('did not pass safety checks');
+      await expect(isoPage.locator('#kds-component-frame .el-node')).toHaveCount(0);
+      await expect(isoPage.locator('#kds-component-reset')).toBeHidden();
+      expect(pageErrors).toEqual([]);
+    } finally {
+      await ctx.close();
+      fs.unlinkSync(tmpFile);
+    }
+  });
 });

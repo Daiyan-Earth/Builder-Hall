@@ -66,6 +66,7 @@ export interface ExportComponentWarning {
     | 'showif-external'
     | 'legacy-quarantined'
     | 'unknown-component'
+    | 'unverified-component'
     | 'invalid-payload'
     | 'code-walk-focus';
   severity: 'info' | 'warning' | 'error';
@@ -528,64 +529,45 @@ export function buildExportFilename(
   return slugifyFilename(titleHint);
 }
 
-/**
- * Deep-clones, validates assets (enforcing decoded byte caps + accounting deduplication),
- * and sanitizes the single selected element for standalone export.
- * Never mutates the original element on the slide.
- */
-export function prepareExportedElement(
-  rawElement: Record<string, unknown>,
-  opts: {
-    mediaLibrary?: Array<{ id?: string; name?: string; src?: string }>;
-    bakedArrowPts?: { x1: number; y1: number; x2: number; y2: number } | null;
-    isDeclarative?: boolean;
-  } = {},
-): {
-  element: Record<string, unknown>;
+function canonicalizeAssetKey(src: string): string {
+  const trimmed = src.trim();
+  const m = trimmed.match(/^data:(image\/(?:png|jpeg|jpg|gif|webp));base64,([\s\S]+)$/i);
+  if (!m) return trimmed;
+  const mime = m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase();
+  return `data:${mime};base64,${m[2].replace(/\s+/g, '')}`;
+}
+
+export interface AssetBudgetResult {
   assetSummary: ExportAssetSummary;
   externalAssetUrls: string[];
-  missingAssetId: string | null;
-  detachedArrow: boolean;
   assetWarnings: ExportComponentWarning[];
-} {
-  const el = deepCloneJson(rawElement);
-  const data = isPlainObject(el.data) ? el.data : {};
-  el.data = data;
+  exceededCombinedLimit: boolean;
+  combinedLimitMessage: string | null;
+}
 
-  // Strip editor-only runtime flags; keep exact visual & interactive properties.
-  delete el.locked;
-  delete el.selected;
-
-  let missingAssetId: string | null = null;
-  let detachedArrow = false;
+/**
+ * Shared asset traversal, decoded-byte calculation, canonical duplicate
+ * accounting, and combined-budget enforcement used identically by both
+ * export preparation and standalone runtime boot validation.
+ * Never trusts payload-supplied asset size metadata.
+ */
+export function collectAndValidateComponentAssets(
+  elData: Record<string, unknown>,
+  opts: {
+    isDeclarative?: boolean;
+    declarativeRecord?: DeclarativeComponentRecord | null;
+  } = {},
+): AssetBudgetResult {
   const assetWarnings: ExportComponentWarning[] = [];
   const externalAssetUrls: string[] = [];
 
-  // Accounting deduplication: identical valid embedded URLs are counted once
+  // Canonical deduplication: identical valid embedded URLs are counted once
   // against the combined decoded byte cap (does not rewrite payload structure).
   const seenEmbedded = new Map<string, number>();
   let embeddedDecodedBytes = 0;
   let duplicateCount = 0;
-  let missingCount = 0;
   let strippedCount = 0;
   let embeddedCount = 0;
-
-  // Inline ONLY the single referenced mediaLibrary asset for media-block.
-  if (typeof data.libraryAssetId === 'string' && data.libraryAssetId.trim()) {
-    const assetId = data.libraryAssetId.trim();
-    const hasCustomSrc = typeof data.src === 'string' && data.src.trim().length > 0 && !isTrustedStarterSvg(data.src);
-    const match = (opts.mediaLibrary || []).find(a => a && a.id === assetId);
-    if (match && typeof match.src === 'string' && match.src.trim()) {
-      if (!hasCustomSrc) data.src = match.src;
-      delete data.libraryAssetId;
-    } else if (!hasCustomSrc) {
-      missingAssetId = assetId;
-      missingCount++;
-      delete data.libraryAssetId;
-    } else {
-      delete data.libraryAssetId;
-    }
-  }
 
   const processImageField = (target: Record<string, unknown>, field: string, isDeclPart: boolean) => {
     const res = validateEmbeddedImageAsset(target[field], { isDeclarativePart: isDeclPart });
@@ -609,35 +591,120 @@ export function prepareExportedElement(
       });
       return;
     }
-    // Embedded raster or trusted starter SVG.
-    if (seenEmbedded.has(res.src)) {
+    const key = canonicalizeAssetKey(res.src);
+    if (seenEmbedded.has(key)) {
       duplicateCount++;
       return;
     }
-    if (res.kind === 'embedded' && embeddedDecodedBytes + res.decodedBytes > ASSET_LIMITS.maxCombinedDecodedBytes) {
-      target[field] = '';
-      strippedCount++;
-      assetWarnings.push({
-        code: 'asset-combined-limit',
-        severity: 'warning',
-        message: `Combined embedded images would exceed the 3.50 MB decoded limit; an image was not embedded.`,
-      });
-      return;
-    }
-    seenEmbedded.set(res.src, res.decodedBytes);
+    seenEmbedded.set(key, res.decodedBytes);
     embeddedCount++;
     if (res.kind === 'embedded') embeddedDecodedBytes += res.decodedBytes;
   };
 
   // Validate image fields across built-in components and declarative parts.
   ['src', 'imageUrl', 'leftImage', 'rightImage'].forEach(field => {
-    if (field in data) processImageField(data, field, !!opts.isDeclarative);
+    if (field in elData) processImageField(elData, field, Boolean(opts.isDeclarative));
   });
-  if (Array.isArray(data.elements)) {
-    data.elements.forEach(part => {
+  if (Array.isArray(elData.elements)) {
+    elData.elements.forEach(part => {
       if (isPlainObject(part) && 'src' in part) processImageField(part, 'src', true);
     });
   }
+  // Also account for images embedded inside declarativeComponent.visualModel.elements
+  // so a tampered payload cannot smuggle extra decoded bytes past the combined cap.
+  const declElements = opts.declarativeRecord?.visualModel?.elements;
+  if (Array.isArray(declElements)) {
+    declElements.forEach(part => {
+      if (isPlainObject(part) && 'src' in part) processImageField(part as unknown as Record<string, unknown>, 'src', true);
+    });
+  }
+
+  const exceededCombinedLimit = embeddedDecodedBytes > ASSET_LIMITS.maxCombinedDecodedBytes;
+  const combinedLimitMessage = exceededCombinedLimit
+    ? `Combined embedded images (${(embeddedDecodedBytes / 1_000_000).toFixed(2)} MB decoded) exceed the 3.50 MB limit. Reduce or remove images before exporting.`
+    : null;
+
+  if (exceededCombinedLimit && combinedLimitMessage) {
+    assetWarnings.push({
+      code: 'asset-combined-limit',
+      severity: 'error',
+      message: combinedLimitMessage,
+    });
+  }
+
+  return {
+    assetSummary: {
+      embeddedCount,
+      embeddedDecodedBytes,
+      duplicateCount,
+      externalCount: externalAssetUrls.length,
+      missingCount: 0,
+      strippedCount,
+    },
+    externalAssetUrls,
+    assetWarnings,
+    exceededCombinedLimit,
+    combinedLimitMessage,
+  };
+}
+
+/**
+ * Deep-clones, validates assets (enforcing decoded byte caps + canonical duplicate
+ * accounting), and sanitizes the single selected element for standalone export.
+ * Never mutates the original element on the slide.
+ */
+export function prepareExportedElement(
+  rawElement: Record<string, unknown>,
+  opts: {
+    mediaLibrary?: Array<{ id?: string; name?: string; src?: string }>;
+    bakedArrowPts?: { x1: number; y1: number; x2: number; y2: number } | null;
+    isDeclarative?: boolean;
+    declarativeRecord?: DeclarativeComponentRecord | null;
+  } = {},
+): {
+  element: Record<string, unknown>;
+  assetSummary: ExportAssetSummary;
+  externalAssetUrls: string[];
+  missingAssetId: string | null;
+  detachedArrow: boolean;
+  assetWarnings: ExportComponentWarning[];
+  exceededCombinedLimit: boolean;
+  combinedLimitMessage: string | null;
+} {
+  const el = deepCloneJson(rawElement);
+  const data = isPlainObject(el.data) ? el.data : {};
+  el.data = data;
+
+  // Strip editor-only runtime flags; keep exact visual & interactive properties.
+  delete el.locked;
+  delete el.selected;
+
+  let missingAssetId: string | null = null;
+  let detachedArrow = false;
+  let missingCount = 0;
+
+  // Inline ONLY the single referenced mediaLibrary asset for media-block.
+  if (typeof data.libraryAssetId === 'string' && data.libraryAssetId.trim()) {
+    const assetId = data.libraryAssetId.trim();
+    const hasCustomSrc = typeof data.src === 'string' && data.src.trim().length > 0 && !isTrustedStarterSvg(data.src);
+    const match = (opts.mediaLibrary || []).find(a => a && a.id === assetId);
+    if (match && typeof match.src === 'string' && match.src.trim()) {
+      if (!hasCustomSrc) data.src = match.src;
+      delete data.libraryAssetId;
+    } else if (!hasCustomSrc) {
+      missingAssetId = assetId;
+      missingCount++;
+      delete data.libraryAssetId;
+    } else {
+      delete data.libraryAssetId;
+    }
+  }
+
+  // Run shared asset traversal, validation, canonical deduplication, and combined cap check.
+  const budget = collectAndValidateComponentAssets(data, {
+    isDeclarative: opts.isDeclarative,
+    declarativeRecord: opts.declarativeRecord,
+  });
 
   // Bake anchored arrow endpoints into world-stage pts and detach sibling IDs.
   // renderLegacyElementInner subtracts el.x / el.y after calling syncArrowBoxFromPts(el).
@@ -670,17 +737,15 @@ export function prepareExportedElement(
   return {
     element: el,
     assetSummary: {
-      embeddedCount,
-      embeddedDecodedBytes,
-      duplicateCount,
-      externalCount: externalAssetUrls.length,
+      ...budget.assetSummary,
       missingCount,
-      strippedCount,
     },
-    externalAssetUrls,
+    externalAssetUrls: budget.externalAssetUrls,
     missingAssetId,
     detachedArrow,
-    assetWarnings,
+    assetWarnings: budget.assetWarnings,
+    exceededCombinedLimit: budget.exceededCombinedLimit,
+    combinedLimitMessage: budget.combinedLimitMessage,
   };
 }
 
@@ -786,21 +851,19 @@ export function validateStandaloneComponentPayload(
     safeDecl = checked.value;
   }
 
-  // Validate asset fields inside element.data at boot as well (reject arbitrary SVGs/blobs/oversized).
+  // Validate asset fields and enforce combined decoded byte budget identically to export time.
   const elClone = deepCloneJson(raw.element);
   const elData = isPlainObject(elClone.data) ? elClone.data : {};
   elClone.data = elData;
-  const checkAsset = (target: Record<string, unknown>, field: string, isDeclPart: boolean) => {
-    const res = validateEmbeddedImageAsset(target[field], { isDeclarativePart: isDeclPart });
-    if (res.kind === 'rejected') target[field] = '';
-  };
-  ['src', 'imageUrl', 'leftImage', 'rightImage'].forEach(f => {
-    if (f in elData) checkAsset(elData, f, !!safeDecl);
+  const assetCheck = collectAndValidateComponentAssets(elData, {
+    isDeclarative: Boolean(safeDecl),
+    declarativeRecord: safeDecl,
   });
-  if (Array.isArray(elData.elements)) {
-    elData.elements.forEach(p => {
-      if (isPlainObject(p) && 'src' in p) checkAsset(p, 'src', true);
-    });
+  if (assetCheck.exceededCombinedLimit) {
+    return {
+      ok: false,
+      error: assetCheck.combinedLimitMessage || 'Combined embedded images exceed the 3.50 MB decoded limit.',
+    };
   }
 
   // Validate fallback object.
@@ -940,15 +1003,19 @@ export function analyzeComponentExport(input: ExportComponentInput): ComponentEx
     declarativeComponent = validated.value;
   }
 
-  // Determine whether this type is registered / known.
-  const isRegistered =
-    Boolean(declarativeComponent) ||
-    Boolean(compat) ||
-    BASIC_STATIC_SET.has(type) ||
-    Boolean(input.componentMeta && input.componentMeta.category !== 'legacy') ||
+  // Explicit compatibility gate:
+  // - Validated declarative custom components use their own strict schema rules.
+  // - The 8 static primitives use basic rendering rules.
+  // - Every interactive built-in MUST have an explicit entry in COMPONENT_EXPORT_COMPAT.
+  const isLegacyMeta = input.componentMeta?.category === 'legacy';
+  const isBasicStatic = BASIC_STATIC_SET.has(type);
+  const isSupportedDeclarative = Boolean(declarativeComponent);
+  const hasExplicitCompat = Boolean(compat);
+  const isRegisteredElsewhere =
+    Boolean(input.componentMeta && !isLegacyMeta) ||
     (Array.isArray(input.registeredTypes) && input.registeredTypes.includes(type));
 
-  if (!isRegistered || !COMPONENT_TYPE_RE.test(type) || input.componentMeta?.category === 'legacy') {
+  if (!COMPONENT_TYPE_RE.test(type) || isLegacyMeta) {
     return makeBlockedAnalysis(
       type || 'unknown',
       input.componentMeta?.name || type || 'Unknown Component',
@@ -959,27 +1026,56 @@ export function analyzeComponentExport(input: ExportComponentInput): ComponentEx
     );
   }
 
+  if (!isSupportedDeclarative && !isBasicStatic && !hasExplicitCompat) {
+    if (isRegisteredElsewhere) {
+      return makeBlockedAnalysis(
+        type,
+        input.componentMeta?.name || type,
+        width,
+        height,
+        `Component type "${type}" does not have an explicit standalone export compatibility entry yet and is blocked until verified.`,
+        'unverified-component',
+      );
+    }
+    return makeBlockedAnalysis(
+      type,
+      input.componentMeta?.name || type || 'Unknown Component',
+      width,
+      height,
+      `Component type "${type}" is unregistered or unsupported and cannot be exported safely.`,
+      'unknown-component',
+    );
+  }
+
   const componentName =
     declarativeComponent?.name ||
     compat?.label ||
     input.componentMeta?.name ||
     type.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 
-  const category: ComponentExportPayload['meta']['category'] = declarativeComponent
+  const category: ComponentExportPayload['meta']['category'] = isSupportedDeclarative
     ? 'declarative'
-    : compat
+    : hasExplicitCompat
       ? 'interactive'
-      : BASIC_STATIC_SET.has(type)
-        ? 'basic'
-        : input.componentMeta?.category === 'basic'
-          ? 'basic'
-          : 'interactive';
+      : 'basic';
 
   const prepared = prepareExportedElement(rawEl, {
     mediaLibrary: input.deck?.mediaLibrary,
     bakedArrowPts: input.bakedArrowPts,
-    isDeclarative: Boolean(declarativeComponent),
+    isDeclarative: isSupportedDeclarative,
+    declarativeRecord: declarativeComponent,
   });
+
+  if (prepared.exceededCombinedLimit) {
+    return makeBlockedAnalysis(
+      type,
+      componentName,
+      width,
+      height,
+      prepared.combinedLimitMessage || 'Combined embedded images exceed the 3.50 MB decoded limit.',
+      'asset-combined-limit',
+    );
+  }
 
   const el = prepared.element;
   const data = isPlainObject(el.data) ? el.data : {};
@@ -1140,8 +1236,13 @@ export function analyzeComponentExport(input: ExportComponentInput): ComponentEx
   const hasExternalImages = prepared.externalAssetUrls.length > 0;
   const hasPartialDegradation = hasAssetDegradation || hasSlideNav || hasCrossElement || hasExternalEmbed || hasExternalImages;
 
-  let interactionCode: ExportPreservationStatus = 'preserved';
-  let interactionLabel = 'Preserved';
+  let interactionCode: ExportPreservationStatus = compat ? compat.interaction : 'preserved';
+  let interactionLabel =
+    interactionCode === 'fallback'
+      ? 'Fallback'
+      : interactionCode === 'localized'
+        ? 'Localized'
+        : 'Preserved';
   let interactionDetail = compat?.detail || 'All supported component behavior runs locally inside the exported HTML.';
 
   if (type === 'index-grid') {

@@ -7,6 +7,7 @@ import {
   COMPONENT_EXPORT_COMPAT,
   analyzeComponentExport,
   buildExportFilename,
+  collectAndValidateComponentAssets,
   decodeBase64ByteLength,
   extractMinimalComponentTheme,
   prepareExportedElement,
@@ -317,7 +318,7 @@ describe('Release 2 standalone component export analyzer', () => {
     assert.equal(dedup.assetSummary.embeddedDecodedBytes, 1_400_000);
     assert.equal(dedup.interactionStatus.code, 'preserved');
 
-    // Three distinct 1.4 MB images (4.2 MB > 3.5 MB combined cap) -> third stripped, status partial.
+    // Three distinct 1.4 MB images (4.2 MB > 3.5 MB combined cap) -> BLOCKED at export time.
     const a1 = makePngDataUrl(1_400_000).replace(/Q/g, 'R').slice(0);
     const b1 = Buffer.alloc(1_400_000, 0x11).toString('base64');
     const c1 = Buffer.alloc(1_400_000, 0x22).toString('base64');
@@ -334,9 +335,20 @@ describe('Release 2 standalone component export analyzer', () => {
         },
       },
     });
-    assert.equal(overCombined.interactionStatus.code, 'partial');
-    assert.ok(overCombined.assetSummary.strippedCount >= 1);
-    assert.ok(overCombined.warnings.some((w) => w.code === 'asset-combined-limit'));
+    assert.equal(overCombined.blocked, true);
+    assert.equal(overCombined.payload, null);
+    assert.equal(overCombined.interactionStatus.code, 'blocked');
+    assert.ok(overCombined.warnings.some((w) => w.code === 'asset-combined-limit' && w.severity === 'error'));
+
+    // Canonical duplicate accounting: whitespace-padded base64 and jpg/jpeg aliases count once.
+    const rawB64 = Buffer.alloc(1_400_000, 0x33).toString('base64');
+    const spaced = `data:image/jpg;base64,${rawB64.slice(0, 100)}\n${rawB64.slice(100)}`;
+    const compact = `data:image/jpeg;base64,${rawB64}`;
+    const canon = collectAndValidateComponentAssets({ leftImage: spaced, rightImage: compact });
+    assert.equal(canon.exceededCombinedLimit, false);
+    assert.equal(canon.assetSummary.embeddedCount, 1);
+    assert.equal(canon.assetSummary.duplicateCount, 1);
+    assert.equal(canon.assetSummary.embeddedDecodedBytes, 1_400_000);
 
     // Missing media library asset -> missing status + partial preservation.
     const missing = analyzeComponentExport({
@@ -504,6 +516,48 @@ describe('Release 2 standalone component export analyzer', () => {
     const unsafe = analyzeComponentExport({ element: protoObj });
     assert.equal(unsafe.blocked, true);
     assert.equal(unsafe.interactionStatus.code, 'blocked');
+
+    // Newly registered interactive component WITHOUT explicit COMPONENT_EXPORT_COMPAT entry must be blocked.
+    const unverified = analyzeComponentExport({
+      element: { id: 'nv1', type: 'new-interactive-widget', w: 480, h: 240, data: {} },
+      registeredTypes: ['new-interactive-widget'],
+      componentMeta: { type: 'new-interactive-widget', name: 'New Widget', category: 'interactive', version: 1 },
+    });
+    assert.equal(unverified.blocked, true);
+    assert.equal(unverified.interactionStatus.code, 'blocked');
+    assert.equal(unverified.payload, null);
+    assert.ok(unverified.warnings.some((w) => w.code === 'unverified-component'));
+
+    // Even registeredTypes-only without componentMeta must never default to Preserved.
+    const unverifiedRegOnly = analyzeComponentExport({
+      element: { id: 'nv2', type: 'another-unverified-widget', w: 480, h: 240, data: {} },
+      registeredTypes: ['another-unverified-widget'],
+    });
+    assert.equal(unverifiedRegOnly.blocked, true);
+    assert.equal(unverifiedRegOnly.interactionStatus.code, 'blocked');
+    assert.equal(unverifiedRegOnly.payload, null);
+
+    // Explicitly listed built-in with valid compatibility entry retains its exact intended status.
+    for (const type of BUILTIN_INTERACTIVE_TYPES) {
+      const entry = COMPONENT_EXPORT_COMPAT[type];
+      const res = analyzeComponentExport({
+        element: { id: `chk_${type}`, type, w: 480, h: 240, data: {} },
+        registeredTypes: [type],
+        componentMeta: { type, name: entry.label, category: 'interactive', version: 1 },
+      });
+      assert.equal(res.blocked, false, `${type} should stay exportable`);
+      assert.equal(res.interactionStatus.code, entry.interaction, `${type} should keep status ${entry.interaction}`);
+    }
+
+    // All 8 static primitives remain exportable without needing COMPONENT_EXPORT_COMPAT entries.
+    for (const type of BASIC_STATIC_TYPES) {
+      const res = analyzeComponentExport({
+        element: { id: `st_${type}`, type, w: 200, h: 100, data: {} },
+        registeredTypes: [type],
+      });
+      assert.equal(res.blocked, false, `Static primitive ${type} should remain exportable`);
+      assert.equal(res.interactionStatus.code, 'preserved');
+    }
   });
 
   it('validates standalone payloads strictly at boot time and rejects tampering', () => {
@@ -586,5 +640,223 @@ describe('Release 2 standalone component export analyzer', () => {
     assert.ok(analysis.payload);
     assert.equal(analysis.payload.meta.category, 'basic');
     assert.ok(analysis.filename.endsWith('.html'));
+  });
+
+  it('rejects manually modified standalone payloads exceeding the 3.5 MB combined decoded asset cap at runtime', () => {
+    const base = analyzeComponentExport({
+      element: { id: 'hs_rt', type: 'hotspot-reveal', w: 600, h: 360, data: {} },
+    });
+    assert.ok(base.payload);
+
+    // Three distinct individually valid 1.4 MB PNGs (4.2 MB decoded > 3.5 MB combined cap).
+    // Note: each is < 1.5 MB individual cap, and deceptive size metadata is rejected / ignored.
+    const imgA = `data:image/png;base64,${Buffer.alloc(1_400_000, 0x41).toString('base64')}`;
+    const imgB = `data:image/png;base64,${Buffer.alloc(1_400_000, 0x42).toString('base64')}`;
+    const imgC = `data:image/png;base64,${Buffer.alloc(1_400_000, 0x43).toString('base64')}`;
+
+    const overCombinedPayload = {
+      ...base.payload,
+      element: {
+        ...base.payload.element,
+        data: {
+          imageUrl: imgA,
+          leftImage: imgB,
+          rightImage: imgC,
+          // Deceptive metadata inside data must not bypass real decoded-byte calculation.
+          assetDecodedBytes: 12,
+        },
+      },
+    };
+    // Keep total serialized payload under 5.5 MB? Wait: 4.2 MB binary -> 5.6 MB base64; use 3 × 1.25 MB (3.75 MB decoded, ~5.0 MB serialized < 5.5 MB payload cap)
+    // so the test specifically proves the 3.5 MB COMBINED asset check rejects it, NOT the 5.5 MB payload cap!
+    const okA = `data:image/png;base64,${Buffer.alloc(1_250_000, 0x41).toString('base64')}`;
+    const okB = `data:image/png;base64,${Buffer.alloc(1_250_000, 0x42).toString('base64')}`;
+    const okC = `data:image/png;base64,${Buffer.alloc(1_250_000, 0x43).toString('base64')}`;
+    const combinedOnlyViolation = {
+      ...base.payload,
+      element: {
+        ...base.payload.element,
+        data: {
+          imageUrl: okA,
+          leftImage: okB,
+          rightImage: okC,
+          assetDecodedBytes: 12,
+        },
+      },
+    };
+    assert.ok(JSON.stringify(combinedOnlyViolation).length < ASSET_LIMITS.maxPayloadUtf8Bytes);
+    const checked = validateStandaloneComponentPayload(combinedOnlyViolation);
+    assert.equal(checked.ok, false);
+    if (!checked.ok) assert.match(checked.error, /3\.50 MB/i);
+
+    // Payload exceeding 5.5 MB serialized limit also remains rejected.
+    const checkedHuge = validateStandaloneComponentPayload(overCombinedPayload);
+    assert.equal(checkedHuge.ok, false);
+
+    // Oversized declarative visualModel records are blocked by validateDeclarativeRecord (250 KB cap).
+    const declParts: VisualPart[] = Array.from({ length: 28 }, (_, idx) => {
+      const bytes = Buffer.alloc(130_000, idx + 1);
+      return {
+        id: `img_${idx}`,
+        type: 'image',
+        x: 0,
+        y: 0,
+        w: 40,
+        h: 40,
+        text: '',
+        color: '#121212',
+        bg: 'transparent',
+        border: '#121212',
+        fontSize: 12,
+        bold: false,
+        align: 'left',
+        radius: 0,
+        borderWidth: 0,
+        placeholder: '',
+        min: 0,
+        max: 100,
+        value: '',
+        bind: '',
+        src: `data:image/png;base64,${bytes.toString('base64')}`,
+        alt: `Part ${idx}`,
+        hidden: false,
+      };
+    });
+    const declOverBudget = validDeclarativeRecord('visual-many-imgs');
+    declOverBudget.visualModel.elements = declParts;
+    const declBlocked = analyzeComponentExport({
+      element: { id: 'dc_over', type: 'visual-many-imgs', w: 480, h: 240, data: {} },
+      declarativeRecord: declOverBudget,
+    });
+    assert.equal(declBlocked.blocked, true);
+    assert.equal(declBlocked.payload, null);
+    assert.ok(declBlocked.warnings.some((w) => w.code === 'unknown-component'));
+
+    // A valid compact declarative record's visualModel image (100 KB decoded) ALSO counts toward the
+    // shared 3.50 MB combined decoded cap when paired with valid elData.elements parts (24 × 145 KB = 3.48 MB).
+    // Neither alone exceeds 3.50 MB, and every URL is < 200k chars, yet combined decoded = 3.58 MB (> 3.50 MB)
+    // and total JSON is ~4.77 MB (< 5.50 MB).
+    const declCompact = validDeclarativeRecord('visual-plus-data');
+    declCompact.visualModel.elements = [
+      {
+        ...declParts[0],
+        id: 'decl_img_0',
+        src: `data:image/png;base64,${Buffer.alloc(100_000, 0x11).toString('base64')}`,
+      },
+    ];
+    const elDataParts = Array.from({ length: 24 }, (_, idx) => ({
+      id: `el_img_${idx}`,
+      src: `data:image/png;base64,${Buffer.alloc(145_000, 0x20 + idx).toString('base64')}`,
+    }));
+    const declCombined = analyzeComponentExport({
+      element: {
+        id: 'dc_combined',
+        type: 'visual-plus-data',
+        w: 480,
+        h: 240,
+        data: { elements: elDataParts },
+      },
+      declarativeRecord: declCompact,
+    });
+    assert.equal(declCombined.blocked, true);
+    assert.equal(declCombined.payload, null);
+    assert.ok(declCombined.warnings.some((w) => w.code === 'asset-combined-limit'));
+  });
+
+  it('fails closed in standalone boot when validator is missing, throws, or returns invalid results without leaking lifecycle resources', async () => {
+    const fsMod = await import('node:fs');
+    const pathMod = await import('node:path');
+    const runtimeSrc = fsMod.readFileSync(pathMod.resolve('src/studio/runtime.js'), 'utf8');
+    // Confirm the permissive fallback accepting rawPayload.element without a validator is gone.
+    assert.equal(runtimeSrc.includes('rawPayload && rawPayload.element ? { ok: true'), false);
+
+    // Execute the exact initStandaloneComponent() logic extracted inside a minimal isolated stub.
+    const startIdx = runtimeSrc.indexOf('function initStandaloneComponent()');
+    const endIdx = runtimeSrc.indexOf('const payload = checkedPayload.value;', startIdx);
+    assert.ok(startIdx > 0 && endIdx > startIdx);
+    const snippet = runtimeSrc.slice(startIdx, endIdx) + 'return () => {}; }';
+
+    const runScenario = (opts: { payloadText: string; validator?: unknown }) => {
+      let lifecycleHooks = 0;
+      const children: Array<{ role: string | null; textContent: string }> = [];
+      const resetBtn = { style: { display: '' } };
+      const frame = {
+        replaceChildren: () => { children.length = 0; },
+        appendChild: (el: { role: string | null; textContent: string }) => { children.push(el); },
+      };
+      const host = {};
+      const embeddedComponentEl = { textContent: opts.payloadText };
+      const docStub = {
+        getElementById: (id: string) =>
+          id === 'kds-component-frame' ? frame
+            : id === 'kds-component-host' ? host
+              : id === 'kds-component-reset' ? resetBtn
+                : null,
+        createElement: () => ({
+          role: null as string | null,
+          style: { cssText: '' },
+          textContent: '',
+          setAttribute(k: string, v: string) { if (k === 'role') this.role = v; },
+        }),
+      };
+      const depsStub = {
+        componentExportHelpers: opts.validator === undefined ? {} : { validateStandaloneComponentPayload: opts.validator },
+      };
+      const __lcStub = {
+        on: () => { lifecycleHooks++; return () => {}; },
+        setInterval: () => { lifecycleHooks++; return 1; },
+        setTimeout: () => { lifecycleHooks++; return 1; },
+      };
+      // eslint-disable-next-line no-new-func
+      const fn = new Function('document', 'embeddedComponentEl', 'deps', '__lc', `${snippet}; return initStandaloneComponent();`);
+      const dispose = fn(docStub, embeddedComponentEl, depsStub, __lcStub);
+      assert.equal(typeof dispose, 'function');
+      return { children, resetHidden: resetBtn.style.display === 'none', lifecycleHooks };
+    };
+
+    // 1. Missing validator -> fails closed, hides Reset, zero lifecycle hooks.
+    const missing = runScenario({ payloadText: JSON.stringify({ element: { type: 'text' } }) });
+    assert.equal(missing.resetHidden, true);
+    assert.equal(missing.lifecycleHooks, 0);
+    assert.equal(missing.children.length, 1);
+    assert.equal(missing.children[0].role, 'alert');
+    assert.match(missing.children[0].textContent, /validation is unavailable/i);
+
+    // 2. Throwing validator -> fails closed, never leaks exception message/stack trace.
+    const throwing = runScenario({
+      payloadText: JSON.stringify({ element: { type: 'text' } }),
+      validator: () => { throw new Error('SECRET_STACK_TRACE_TOKEN'); },
+    });
+    assert.equal(throwing.resetHidden, true);
+    assert.equal(throwing.lifecycleHooks, 0);
+    assert.equal(throwing.children[0].textContent.includes('SECRET_STACK_TRACE_TOKEN'), false);
+    assert.match(throwing.children[0].textContent, /validation failed unexpectedly/i);
+
+    // 3. Invalid / rejected validator return -> fails closed, never leaks internal error string.
+    const rejected = runScenario({
+      payloadText: JSON.stringify({ element: { type: 'text' } }),
+      validator: () => ({ ok: false, error: 'SECRET_INTERNAL_PAYLOAD_DETAIL' }),
+    });
+    assert.equal(rejected.resetHidden, true);
+    assert.equal(rejected.lifecycleHooks, 0);
+    assert.equal(rejected.children[0].textContent.includes('SECRET_INTERNAL_PAYLOAD_DETAIL'), false);
+    assert.match(rejected.children[0].textContent, /did not pass safety checks/i);
+
+    // 4. Malformed validator return shape ({ ok: 'yes' }) -> fails closed.
+    const malformed = runScenario({
+      payloadText: JSON.stringify({ element: { type: 'text' } }),
+      validator: () => ({ ok: 'yes', value: { element: { type: 'text' } } }),
+    });
+    assert.equal(malformed.resetHidden, true);
+    assert.equal(malformed.lifecycleHooks, 0);
+
+    // 5. Corrupted JSON -> fails closed, never leaks raw payload.
+    const corrupt = runScenario({
+      payloadText: '{not-valid-json SECRET_DATA',
+      validator: () => ({ ok: true, value: { element: { type: 'text' } } }),
+    });
+    assert.equal(corrupt.resetHidden, true);
+    assert.equal(corrupt.lifecycleHooks, 0);
+    assert.equal(corrupt.children[0].textContent.includes('SECRET_DATA'), false);
   });
 });

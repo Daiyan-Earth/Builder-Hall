@@ -5957,24 +5957,40 @@ function renderQuizPollComponent(el, container, context = {}) {
         const host = document.getElementById('kds-component-host');
         if (!frame || !host || !embeddedComponentEl) return () => {};
 
-        let rawPayload = null;
-        try {
-          rawPayload = JSON.parse(embeddedComponentEl.textContent || '{}');
-        } catch (err) {
-          console.error('Could not parse standalone component payload:', err);
-        }
-
-        // Re-validate the full payload identically to export time (never trust editable HTML JSON).
-        const validatePayload = deps.componentExportHelpers?.validateStandaloneComponentPayload;
-        const checkedPayload = typeof validatePayload === 'function'
-          ? validatePayload(rawPayload)
-          : (rawPayload && rawPayload.element ? { ok: true, value: rawPayload } : { ok: false, error: 'Missing payload.' });
-
-        if (!checkedPayload.ok) {
-          frame.innerHTML = `<div style="padding:20px;border:1.5px solid #121212;border-radius:10px;background:#FBF7F0;color:#7F1D1D;font-family:monospace;font-size:13px;max-width:460px;text-align:center;">Could not load exported component: ${escHtml(checkedPayload.error || 'Invalid payload')}</div>`;
+        const failClosed = (userMessage) => {
+          frame.replaceChildren();
+          const box = document.createElement('div');
+          box.setAttribute('role', 'alert');
+          box.style.cssText = 'padding:20px;border:1.5px solid #121212;border-radius:10px;background:#FBF7F0;color:#7F1D1D;font-family:monospace;font-size:13px;max-width:460px;text-align:center;';
+          box.textContent = userMessage;
+          frame.appendChild(box);
           const rb = document.getElementById('kds-component-reset');
           if (rb) rb.style.display = 'none';
           return () => {};
+        };
+
+        let rawPayload = null;
+        try {
+          rawPayload = JSON.parse(embeddedComponentEl.textContent || '');
+        } catch (_) {
+          return failClosed('Could not load exported component: The embedded component data is invalid or corrupted.');
+        }
+
+        // Strict fail-closed validation: never mount without the shared validator.
+        const validatePayload = deps.componentExportHelpers?.validateStandaloneComponentPayload;
+        if (typeof validatePayload !== 'function') {
+          return failClosed('Could not load exported component: Component validation is unavailable.');
+        }
+
+        let checkedPayload = null;
+        try {
+          checkedPayload = validatePayload(rawPayload);
+        } catch (_) {
+          return failClosed('Could not load exported component: Component validation failed unexpectedly.');
+        }
+
+        if (!checkedPayload || checkedPayload.ok !== true || !checkedPayload.value || typeof checkedPayload.value !== 'object') {
+          return failClosed('Could not load exported component: The embedded component data did not pass safety checks.');
         }
 
         const payload = checkedPayload.value;
