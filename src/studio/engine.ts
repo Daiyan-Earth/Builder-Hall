@@ -52,19 +52,13 @@ import {
   buildLayoutGridCss,
 } from './patterns.ts';
 import * as themeStudioHelpers from './themeStudio.ts';
-import { mountThemeStudioUI } from './themeStudioUI.js';
-import { buildStandaloneHtml, buildStandaloneComponentHtml, buildPreviewHtmlWithProbe } from './exportStandalone.ts';
+// Only the network editor uses async chunks. Standalone builds inject static implementations.
 import {
   STARTER_DIAGRAM_SVG,
   STARTER_MEDIA_SVG,
   isTrustedStarterSvg,
   safeImgSrcOrStarter,
 } from './starterAssets.ts';
-import * as componentExportHelpers from './componentExport.ts';
-import * as exportTargetsHelpers from './exportTargets.ts';
-import * as exportOptimizerHelpers from './exportOptimizer.ts';
-import * as exportPreviewHelpers from './exportPreview.ts';
-import htmlToImage from './vendor/htmlToImage.js';
 import {
   THEME_ROLE_CSS,
   STARTER_TEMPLATES,
@@ -159,25 +153,21 @@ export function mountStudio(root: HTMLElement): () => void {
       buildLayoutGridCss,
     },
     themeStudioHelpers,
-    mountThemeStudioUI,
+    loadTheme: () => import('./themeStudioUI.js'),
+    loadBuilder: () => import('./mountBuilder.js'),
+    loadExports: () => import('./exportTools.ts'),
+    loadDialog: () => import('./createExportDialog.js'),
+    loadImage: () => import('./vendor/htmlToImage.js').then(m => m.default),
     graphNiceStep,
     graphFmt,
     mulberry32,
     highlightCodeLine,
-    buildStandaloneHtml,
-    buildStandaloneComponentHtml,
-    buildPreviewHtmlWithProbe,
-    componentExportHelpers,
-    exportTargetsHelpers,
-    exportOptimizerHelpers,
-    exportPreviewHelpers,
     starterAssets: {
       STARTER_DIAGRAM_SVG,
       STARTER_MEDIA_SVG,
       isTrustedStarterSvg,
       safeImgSrcOrStarter,
     },
-    htmlToImage,
     declarativeHelpers: {
       DECLARATIVE_SCHEMA_VERSION,
       DECLARATIVE_LIBRARY_FORMAT,

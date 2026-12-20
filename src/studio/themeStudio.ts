@@ -258,7 +258,7 @@ export interface FontOption {
 }
 
 /**
- * Offline-safe font registry aligned with public/fonts.css embedded faces
+ * Offline-safe font registry aligned with public/fonts.css and the self-contained template
  * plus system fallbacks so exports never make external font requests.
  */
 export const FONT_REGISTRY: readonly FontOption[] = [

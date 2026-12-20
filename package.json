@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/studio/logic.test.ts src/studio/security.test.ts src/studio/theme.test.ts src/studio/themeStudio.test.ts src/studio/componentExport.test.ts src/studio/exportTargets.test.ts src/studio/exportOptimizer.test.ts src/studio/exportPreview.test.ts src/studio/ensureDist.test.ts src/studio/deckLibrary.test.ts",
+    "test": "tsx --test src/studio/logic.test.ts src/studio/security.test.ts src/studio/theme.test.ts src/studio/themeStudio.test.ts src/studio/componentExport.test.ts src/studio/exportTargets.test.ts src/studio/exportOptimizer.test.ts src/studio/exportPreview.test.ts src/studio/ensureDist.test.ts src/studio/deckLibrary.test.ts src/studio/release4.test.ts",
     "test:unit": "npm test",
     "test:unit:export": "tsx --test src/studio/componentExport.test.ts",
     "test:unit:theme": "tsx --test src/studio/theme.test.ts src/studio/themeStudio.test.ts",
