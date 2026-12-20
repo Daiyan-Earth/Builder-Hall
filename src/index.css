@@ -3224,3 +3224,33 @@ html.kds-portable-root:has(body.kds-bg-transparent) {
   }
 }
 
+
+/* Narrow workspaces scroll inside their tool panels. Keep a real canvas row. */
+@media (max-width: 1050px) {
+  #kds-theme-studio-modal .ts-window { overflow-y: auto; }
+  #kds-theme-studio-modal:not(.is-preview-expanded) .ts-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(280px, 1fr);
+    flex: none;
+  }
+  .ts-nav { padding: 6px; max-height: 130px; }
+  .ts-nav-list { display: flex; flex-wrap: wrap; gap: 4px; }
+  .ts-nav-list .ts-nav-btn { width: auto; padding: 6px 9px; }
+  .ts-saved-wrap { margin-top: 4px; }
+  .ts-center { min-width: 0; }
+  .ts-stage-wrap { min-height: clamp(185px, 49vw, 380px); }
+  .ts-preview-bar, .ts-preview-toggles, .ts-header-actions { flex-wrap: wrap; }
+  .ts-preview-bar, .ts-inspector, .ts-header-actions { min-width: 0; overflow: auto; }
+  .ts-header { gap: 6px; padding: 8px; }
+  .ts-header-actions { gap: 4px; }
+  .ts-header-actions .ts-btn { padding: 6px; }
+  #component-export-modal .kds-modal-card { max-height: 94dvh; overflow-y: auto; }
+  #component-export-modal .kds-exp-layout { display: flex; flex-direction: column; }
+  #component-export-modal .kds-exp-layout > * { width: 100%; min-width: 0; overflow: auto; }
+}
+@media (max-width: 768px) {
+  #ctx-toolbar { overflow-x: auto; }
+  #rail-drawer, #right-inspector { max-width: calc(100vw - 82px); overflow: auto; }
+  #deck-library-toolbar { flex-wrap: wrap; }
+  #deck-library-search { min-width: 0; }
+}

@@ -33,11 +33,12 @@ Playwright serves the production build on port 4173. Set `PLAYWRIGHT_CHROMIUM_EX
 
 ## How the editor saves a deck
 
-React mounts the editor through `src/studio/engine.ts`. The editor and standalone HTML share the runtime. Four modules handle deck persistence.
+React mounts the editor through `src/studio/engine.ts`. The editor and standalone HTML share the runtime. See the [Release 4 architecture and measurements](docs/release-4.md) for module boundaries, storage safeguards and verification.
 
 | Module under `src/studio/` | Responsibility |
 | --- | --- |
-| `runtime.js` | Owns the live editor model, undo history, edit tracking, and autosave timer. |
+| `runtime.js` | Owns the live editor model, edit tracking and autosave timer. |
+| `history.ts` | Keeps bounded snapshots and coordinates undo and redo with template changes. |
 | `deckLibraryUI.js` | Renders the deck manager and waits for outgoing edits to save before changing decks. |
 | `deckLibrary.ts` | Queues snapshots and library mutations, verifies deck identity, and restores backup status. |
 | `deckStorage.ts` | Commits changes in an IndexedDB transaction and provides a localStorage fallback. |

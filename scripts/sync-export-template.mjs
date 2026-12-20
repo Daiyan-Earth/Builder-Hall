@@ -52,6 +52,7 @@ import {
   tryRecoverLegacyVisualModel,
   buildDeclarativeFields,
   evaluateDeclarativeAction,
+  computeCompactComponentInsertionSize,
 } from './src/studio/declarativeComponents.ts';
 import { edgePointForBox, computeConnectorPts, syncArrowBoxFromPts } from './src/studio/geometry.ts';
 import {
@@ -110,6 +111,8 @@ import * as exportTargetsHelpers from './src/studio/exportTargets.ts';
 import * as exportOptimizerHelpers from './src/studio/exportOptimizer.ts';
 import htmlToImage from './src/studio/vendor/htmlToImage.js';
 import { createLifecycle } from './src/studio/lifecycle.ts';
+import { mountBuilder } from './src/studio/mountBuilder.js';
+import { createExportDialog } from './src/studio/createExportDialog.js';
 import { mountStudioRuntime } from './src/studio/runtime.js';
 
 const PRISTINE = document.documentElement.cloneNode(true);
@@ -487,7 +490,7 @@ if (!window.__kdsStudioMounted) {
       buildLayoutGridCss,
     },
     themeStudioHelpers,
-    mountThemeStudioUI,
+    mountThemeStudioUI, mountBuilder, createExportDialog,
     graphNiceStep,
     graphFmt,
     mulberry32,
@@ -516,6 +519,7 @@ if (!window.__kdsStudioMounted) {
       tryRecoverLegacyVisualModel,
       buildDeclarativeFields,
       evaluateDeclarativeAction,
+  computeCompactComponentInsertionSize,
     },
     visualBuilderHelpers: {
       THEME_ROLE_CSS,

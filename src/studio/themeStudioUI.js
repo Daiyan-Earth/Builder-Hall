@@ -427,7 +427,7 @@ export function mountThemeStudioUI(ctx) {
       delBtn.addEventListener('click', () => {
         const next = loadCustomThemes();
         next.splice(idx, 1);
-        saveCustomThemes(next);
+        if (saveCustomThemes(next) === false) return setStatus('Could not update saved themes. Check storage.', true);
         renderSavedThemesList();
         renderCustomThemesRail?.();
         setStatus(`Deleted "${th.name}".`);
@@ -1691,7 +1691,7 @@ export function mountThemeStudioUI(ctx) {
     const idx = list.findIndex((x) => (x.id && entry.id && x.id === entry.id) || String(x.name || '').toLowerCase() === rawName.toLowerCase());
     if (idx >= 0) list[idx] = entry;
     else list.push(entry);
-    saveCustomThemes(list);
+    if (saveCustomThemes(list) === false) return setStatus('Could not update saved themes. Check storage.', true);
     renderSavedThemesList();
     renderCustomThemesRail?.();
     setStatus(`Saved "${rawName}" to Custom Themes.`);
@@ -1778,5 +1778,10 @@ export function mountThemeStudioUI(ctx) {
     getDraft: () => (state.draft ? clone(state.draft) : null),
   });
   window.KineticThemeStudio = api;
+  lifecycle?.add(() => {
+    close();
+    modal.remove();
+    if (window.KineticThemeStudio === api) delete window.KineticThemeStudio;
+  });
   return api;
 }

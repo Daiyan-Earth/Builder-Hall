@@ -426,8 +426,9 @@ describe('export template and CSP hash integrity', () => {
     assert.equal(/\bnew Function\s*\(/.test(html), false);
   });
 
-  it('keeps runtime.js free of eval, new Function, dynamic script loaders, and raw bundle injection', () => {
-    const runtime = fs.readFileSync(path.resolve(import.meta.dirname, 'runtime.js'), 'utf8');
+  it('keeps runtime modules free of eval, new Function, dynamic script loaders, and raw bundle injection', () => {
+    const runtime = fs.readdirSync(import.meta.dirname).filter(name => name.endsWith('.js'))
+      .map(name => fs.readFileSync(path.resolve(import.meta.dirname, name), 'utf8')).join('\n');
     assert.equal(/\bnew Function\s*\(/.test(runtime), false);
     assert.equal(/\beval\s*\(/.test(runtime), false);
     assert.equal(runtime.includes('function executeVisualBundle'), false);
