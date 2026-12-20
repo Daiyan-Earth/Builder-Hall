@@ -504,9 +504,13 @@ export function resolveThemeConfig(
     border === LIME_GROVE_THEME.border;
 
   const matchesOrangeAccent = orange === '#FF5500';
+  const staleDarkOnOrange =
+    matchesOrangeAccent &&
+    !src.themeStudio &&
+    (!rawTokens?.onAccent || (isValidHex(rawTokens.onAccent) && normalizeHex(rawTokens.onAccent) === '#121212'));
   const baseTokenOverrides = matchesLimePalette
     ? { ...LIME_GROVE_THEME.tokens, ...(rawTokens || {}) }
-    : matchesOrangeAccent && !rawTokens?.onAccent
+    : staleDarkOnOrange
       ? { ...(rawTokens || {}), onAccent: '#FFFFFF' }
       : rawTokens;
 

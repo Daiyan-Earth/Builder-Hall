@@ -99,6 +99,7 @@ import {
   contrastRatio,
   mixHex,
 } from './src/studio/theme.ts';
+import * as componentExportHelpers from './src/studio/componentExport.ts';
 import htmlToImage from './src/studio/vendor/htmlToImage.js';
 import { createLifecycle } from './src/studio/lifecycle.ts';
 import { mountStudioRuntime } from './src/studio/runtime.js';
@@ -275,6 +276,74 @@ async function buildStandaloneHtml(opts) {
   };
 }
 
+async function buildStandaloneComponentHtml(opts) {
+  const safeFilename = String(opts.filename || 'component.html')
+    .toLowerCase()
+    .replace(/[\/\\\\:*?"<>|\\x00-\\x1f]/g, '-')
+    .replace(/[^a-z0-9.-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/\\.html$/i, '') || 'component';
+  const filename = safeFilename.slice(0, 64) + '.html';
+
+  const outDoc = document.implementation.createHTMLDocument((opts.title || 'Interactive Component') + ' — Kinetic Component');
+  const outRoot = outDoc.documentElement;
+  const outHead = outDoc.head;
+  const outBody = outDoc.body;
+  outRoot.setAttribute('lang', 'en');
+
+  const charset = outDoc.createElement('meta');
+  charset.setAttribute('charset', 'UTF-8');
+  outHead.prepend(charset);
+
+  const viewport = outDoc.createElement('meta');
+  viewport.setAttribute('name', 'viewport');
+  viewport.setAttribute('content', 'width=device-width, initial-scale=1.0');
+  charset.after(viewport);
+
+  PRISTINE.querySelectorAll('head style').forEach(styleEl => {
+    const clone = outDoc.createElement('style');
+    if (styleEl.id) clone.id = styleEl.id;
+    clone.textContent = styleEl.textContent || '';
+    outHead.appendChild(clone);
+  });
+
+  outBody.className = 'kds-component-only';
+  const host = outDoc.createElement('main');
+  host.id = 'kds-component-host';
+  const frame = outDoc.createElement('div');
+  frame.id = 'kds-component-frame';
+  host.appendChild(frame);
+  outBody.appendChild(host);
+
+  const safePayload = { ...opts.payload };
+  if (safePayload.declarativeComponent !== undefined && safePayload.declarativeComponent !== null) {
+    const checked = validateDeclarativeRecord(safePayload.declarativeComponent);
+    safePayload.declarativeComponent = checked.ok ? checked.value : null;
+  }
+
+  const embedded = outDoc.createElement('script');
+  embedded.id = 'kinetic-embedded-component';
+  embedded.type = 'application/json';
+  embedded.textContent = JSON.stringify(safePayload).replace(/</g, '\\\\u003c');
+  outBody.appendChild(embedded);
+
+  const srcEngine = PRISTINE.querySelector('#studio-engine-script');
+  if (!srcEngine || !srcEngine.textContent) {
+    throw new Error('Standalone export template is missing #studio-engine-script.');
+  }
+  const engine = outDoc.createElement('script');
+  engine.id = 'studio-engine-script';
+  engine.textContent = srcEngine.textContent;
+  outBody.appendChild(engine);
+
+  await applyHashLockedCsp(outRoot);
+
+  return {
+    filename,
+    html: '<!DOCTYPE html>\\n' + outRoot.outerHTML,
+  };
+}
+
 if (!window.__kdsStudioMounted) {
   window.__kdsStudioMounted = true;
   const lifecycle = createLifecycle();
@@ -317,6 +386,8 @@ if (!window.__kdsStudioMounted) {
     mulberry32,
     highlightCodeLine,
     buildStandaloneHtml,
+    buildStandaloneComponentHtml,
+    componentExportHelpers,
     htmlToImage,
     declarativeHelpers: {
       DECLARATIVE_SCHEMA_VERSION,
@@ -483,6 +554,8 @@ async function syncExportTemplate() {
     'kds-theme-studio-modal',
     'id="btn-open-theme-studio"',
     'builder-hall-theme',
+    'kinetic-embedded-component',
+    'buildStandaloneComponentHtml',
     `script-src 'sha256-${scriptHash}'`,
   ];
   const forbiddenChecks = [

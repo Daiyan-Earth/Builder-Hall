@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-V0UWWzkJb0WPi0Go5ZbDC56ocIYIL08p5IB72moSj8I='; style-src 'unsafe-inline'; font-src data:; img-src data: blob: https: http:; media-src data: blob: https: http:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com; base-uri 'none'; form-action 'none'; object-src 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ZnCWXoKcX3G5MPOmRHecRF9/XfYr6S0tC8CdfImHNX8='; style-src 'unsafe-inline'; font-src data:; img-src data: blob: https: http:; media-src data: blob: https: http:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com; base-uri 'none'; form-action 'none'; object-src 'none';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kinetic Deck Studio — Interactive Presentation Builder</title>
 
@@ -1885,6 +1885,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
     body.player-only #right-inspector,
     body.player-only #filmstrip-bar,
     body.player-only #selection-overlay,
+    body.player-only #btn-deck-library,
     body.player-only #btn-mode-toggle,
     body.player-only #btn-file-menu,
     body.player-only #btn-undo,
@@ -1898,7 +1899,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
       width: auto;
       min-width: 120px;
     }
-    #file-export, #file-export-html, #file-export-edit-html, #file-print, #file-import, #file-new-blank, #file-reset-demo { min-height: 36px; }
+    #file-deck-library, #file-export, #file-export-html, #file-export-edit-html, #file-print, #file-import, #file-new-blank, #file-reset-demo { min-height: 36px; }
     #fv-prev, #fv-next, #fv-timer, #fv-laser, #fv-board, #btn-exit-fullview, #btn-close-script { min-height: 34px; padding: 4px 12px; }
 
     /* Rich text lists & highlights inside slide elements (override Tailwind preflight reset) */
@@ -1912,10 +1913,12 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
     .el-content [data-inline-text] { outline: none; }
 
     /* Responsive tablet/mobile studio drawer & touch comfort */
+    #kds-drawer-backdrop { display: none; }
     @media (max-width: 960px) {
-      #left-studio { position: fixed; left: 0; top: 96px; bottom: 72px; z-index: 45; box-shadow: 6px 0 24px rgba(0,0,0,0.18); }
+      #kds-drawer-backdrop.open { display: block; position: fixed; inset: 0; top: var(--studio-top, 96px); bottom: 96px; z-index: 44; background: rgba(18, 18, 18, 0.34); }
+      #left-studio { position: fixed; left: 0; top: 96px; bottom: 96px; z-index: 45; box-shadow: 6px 0 24px rgba(0,0,0,0.18); }
       #left-studio #rail-drawer { width: min(260px, 72vw); }
-      #right-inspector { position: fixed; right: 0; top: 96px; bottom: 72px; width: min(320px, 84vw); z-index: 46; box-shadow: -6px 0 24px rgba(0,0,0,0.18); }
+      #right-inspector { position: fixed; right: 0; top: 96px; bottom: 96px; width: min(320px, 84vw); z-index: 46; box-shadow: -6px 0 24px rgba(0,0,0,0.18); }
       body.player-only #app-header { padding-left: 8px; padding-right: 8px; gap: 6px; }
       body.present-mode button, #fv-prev, #fv-next { min-height: 40px; }
     }
@@ -2021,8 +2024,43 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
 .film:hover button,.film.on button,.film button:focus{opacity:1}
 .tpl-pv{display:block;width:100%;aspect-ratio:16/9;margin-bottom:6px;background:var(--theme-surface,var(--bg-cream));border:1px solid var(--theme-border,#0003)}
 #left-studio>div:first-child{overflow-y:auto;overflow-x:hidden;min-height:0;scrollbar-width:thin}
-#slide-overview-modal,#slide-diagnostics-modal{position:fixed;inset:0;z-index:10050;background:rgba(18,18,18,.62);display:none;align-items:center;justify-content:center;padding:20px}
-#slide-overview-modal.open,#slide-diagnostics-modal.open{display:flex}
+#slide-overview-modal,#slide-diagnostics-modal,#deck-library-modal,#component-export-modal{position:fixed;inset:0;z-index:10050;background:rgba(18,18,18,.62);display:none;align-items:center;justify-content:center;padding:20px}
+#slide-overview-modal.open,#slide-diagnostics-modal.open,#deck-library-modal.open,#component-export-modal.open{display:flex}
+#component-export-modal .kds-modal-card{width:min(540px,96vw)}
+.kds-export-meta-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.kds-export-stat{border:1.5px solid var(--surface-border);border-radius:9px;padding:10px 12px;background:var(--surface-soft);min-width:0}
+.kds-export-stat-label{font-family:var(--font-mono);font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-muted);margin-bottom:3px}
+.kds-export-stat-val{font-size:13px;font-weight:700;color:var(--ink-black);line-height:1.25;overflow-wrap:anywhere}
+.kds-export-stat-detail{font-size:11px;color:var(--ink-muted);margin-top:2px;line-height:1.3}
+.kds-export-warnings{display:flex;flex-direction:column;gap:7px;margin-bottom:14px}
+.kds-export-warning{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:8px;border:1px solid var(--surface-border);background:#FDE8D7;color:#7A2B00;font-size:12px;line-height:1.35}
+.kds-export-warning.info{background:#E8EEF9;color:#1F3F73}
+.kds-export-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;border-top:1px solid var(--surface-border);flex-wrap:wrap}
+.kds-export-filename{font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1 1 180px}
+@media(max-width:520px){#component-export-modal{padding:8px}.kds-export-meta-grid{grid-template-columns:1fr}}
+body.kds-component-only{margin:0;min-height:100vh;min-height:100svh;width:100%;display:flex;align-items:center;justify-content:center;background:var(--theme-surface,var(--bg-cream));color:var(--theme-ink,var(--ink-black));overflow:hidden}
+#kds-component-host{width:100%;min-height:100vh;min-height:100svh;padding:clamp(16px,4vw,40px);box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#kds-component-frame{position:relative;flex:0 0 auto;display:flex;align-items:center;justify-content:center;transform-origin:center center}
+#kds-component-frame > .el-node{position:relative;flex:0 0 auto;box-sizing:border-box}
+#kds-component-frame .el-content{width:100%;height:100%;position:relative;z-index:1}
+.kds-component-toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:9999;background:var(--ink-black);color:var(--bg-cream);font-family:var(--font-mono);font-size:11px;font-weight:700;padding:8px 14px;border-radius:8px;border:1.5px solid var(--accent-orange);box-shadow:4px 4px 0 rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .16s ease}
+.kds-component-toast.show{opacity:1}
+#deck-library-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+#deck-library-search{flex:1 1 220px;min-width:0;border:1.5px solid var(--ink-black);border-radius:8px;padding:7px 10px;background:var(--bg-cream);color:var(--ink-black);font-size:13px}
+#deck-library-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(285px,1fr));gap:12px}
+.kds-deck-card{border:1.5px solid var(--ink-black);border-radius:10px;padding:12px;background:var(--surface-soft);display:flex;flex-direction:column;gap:10px;min-width:0;cursor:pointer;transition:transform .09s ease,box-shadow .09s ease}
+.kds-deck-card:hover{transform:translate(-1px,-1px);box-shadow:3px 3px 0 var(--ink-black)}
+.kds-deck-card.active{border:2px solid var(--accent-orange);background:var(--bg-cream);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent-orange) 22%,transparent)}
+.kds-deck-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--ink-muted)}
+.kds-deck-badge{font-size:11px;font-weight:700;padding:2px 7px;border-radius:4px;background:var(--ink-black);color:var(--bg-cream);white-space:nowrap}
+.kds-deck-title{font-size:15px;font-weight:700;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kds-deck-rename-input{width:100%;border:1.5px solid var(--accent-orange);border-radius:6px;padding:5px 8px;background:var(--bg-cream);color:var(--ink-black);font-size:14px;font-weight:700}
+.kds-deck-actions{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:auto}
+.kds-deck-actions button{border:1px solid var(--ink-black);border-radius:6px;padding:4px 8px;font-size:12px;font-weight:700;background:var(--bg-cream);color:var(--ink-black);cursor:pointer;white-space:nowrap}
+.kds-deck-actions button:hover:not(:disabled){background:var(--accent-fill-bg,#B84105);color:var(--accent-fill-fg,#fff)}
+.kds-deck-actions button[data-dact="delete"]:hover:not(:disabled){background:#D92626;color:#fff}
+.kds-deck-actions button:disabled{opacity:.4;cursor:not-allowed}
+@media(max-width:640px){#deck-library-modal{padding:8px}#deck-library-grid{grid-template-columns:1fr}}
 .kds-modal-card{width:min(1180px,96vw);max-height:92vh;overflow:hidden;background:var(--bg-cream);color:var(--ink-black);border:1.5px solid var(--ink-black);border-radius:14px;box-shadow:8px 8px 0 rgba(0,0,0,.28);display:flex;flex-direction:column}
 .kds-modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--surface-border);font-family:var(--font-mono);font-weight:800}
 .kds-modal-body{padding:16px;overflow:auto}
@@ -2062,11 +2100,11 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
 #tx-panel #ctx-typo-group{flex-wrap:wrap;gap:6px;border:0;padding:0;margin:0}
 #tx-panel #ctx-typo-group.hidden{display:none}
 #tx-panel #ctx-typo-group:not(.hidden)~.tx-hint{display:none}
-#tx-panel #ctx-typo-group>*{flex:1 1 calc(50% - 6px)}
+#tx-panel #ctx-typo-group>*{flex:1 1 calc(50% - 6px);min-width:0}
 #tx-panel #ctx-font,#tx-panel #ctx-typo-group>div{flex-basis:100%;width:100%;height:38px}
 #tx-panel #ctx-fs-input{flex:1;width:auto}#tx-panel #ctx-fs-dec,#tx-panel #ctx-fs-inc{width:48px}
 #tx-panel button,#tx-panel select,#tx-panel input[type=number]{min-height:36px;font-size:14px!important}
-#tx-panel #ctx-typo-group>button{border:1px solid var(--ink-black);border-radius:6px;background:var(--bg-cream);color:var(--ink-black);cursor:pointer}
+#tx-panel #ctx-typo-group>button{border:1px solid var(--ink-black);border-radius:6px;background:var(--bg-cream);color:var(--ink-black);cursor:pointer;min-width:0;padding:0 5px;font-size:12.5px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tx-panel #ctx-typo-group>button.active{background:var(--accent-fill-bg,var(--accent-orange-ink));color:var(--accent-fill-fg,var(--on-accent-ink,#fff))}
 #tx-panel>label{display:flex;justify-content:space-between;align-items:center;font-size:14px}
 #tx-panel h3{font-size:13px;font-weight:700;margin:4px 0}
@@ -2076,6 +2114,24 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
 #left-studio .rail-tab{width:68px!important;min-height:54px;padding:5px 0!important;gap:3px!important;justify-content:center}
 #left-studio .rail-tab svg{width:24px!important;height:24px!important;flex:none}
 #left-studio .rail-tab span{font-size:13px!important;line-height:16px;font-weight:600}
+@media (max-height:780px){
+  #left-studio>div:first-child{gap:1px!important;padding-top:2px!important;padding-bottom:2px!important}
+  #left-studio .rail-tab{min-height:42px;padding:3px 0!important;gap:1px!important}
+  #left-studio .rail-tab svg{width:19px!important;height:19px!important}
+  #left-studio .rail-tab span{font-size:11px!important;line-height:13px}
+}
+/* Responsive slide context toolbar so controls stay unclipped at 768px–1024px */
+#ctx-toolbar{scrollbar-width:none}
+#ctx-toolbar::-webkit-scrollbar{display:none}
+#ctx-slide-controls>*{flex-shrink:0}
+@media (max-width:1100px){
+  #ctx-slide-controls{gap:8px!important}
+  #ctx-slide-title{width:8.5rem!important}
+  #ctx-slide-controls label{gap:4px!important}
+}
+@media (max-width:820px){
+  #ctx-slide-title{width:7rem!important}
+}
 
 /* Late Accessibility & Contrast CSS */
 /* Folded from the former runtime patch layers v23, v24 and v32 (same order as before). */
@@ -2097,7 +2153,7 @@ body.edit-mode .tracking-widest:not(#artboard *):not(.thumb *),body.edit-mode .t
 :is(#artboard,.thumb) .bg-obsidian { color: var(--bg-cream); }
 .bg-obsidian .text-orange,
 .bg-obsidian.text-orange { color: var(--accent-on-obsidian, color-mix(in srgb, var(--accent-orange) 30%, var(--bg-cream))) !important; }
-:is(#artboard,.thumb,#left-studio,#right-inspector,#app-header,#ctx-toolbar,#confirm-modal,#link-modal,#kds-visual-builder-modal) .text-orange:not(.bg-obsidian):not(.bg-obsidian *):not(.bg-orange):not(.bg-orange *):not(.brutal-btn-orange) { color: var(--accent-orange-ink) !important; }
+:is(#artboard,#kds-component-host,.thumb,#left-studio,#right-inspector,#app-header,#ctx-toolbar,#confirm-modal,#link-modal,#kds-visual-builder-modal,#component-export-modal) .text-orange:not(.bg-obsidian):not(.bg-obsidian *):not(.bg-orange):not(.bg-orange *):not(.brutal-btn-orange) { color: var(--accent-orange-ink) !important; }
 :is(#artboard,.thumb) .bg-obsidian .text-muted,
 :is(#artboard,.thumb) .bg-obsidian [class*="text-[#D92626]"] { color: color-mix(in srgb, var(--bg-cream) 82%, var(--ink-black)) !important; }
 :is(#artboard,.thumb,#left-studio,#right-inspector,#kds-visual-builder-modal) [class*="text-[#D92626]"]:not(.bg-obsidian *):not(.bg-orange *) { color: var(--danger-ink, #B91C1C) !important; }
@@ -3141,6 +3197,7 @@ body.player-only .kds-ts-grid-layer {
   gap: 2px;
 }
 .ts-seg-wrap { flex-wrap: wrap; }
+.ts-seg-2col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
 .ts-seg-btn {
   padding: 4px 9px;
   border: none;
@@ -4640,11 +4697,12 @@ body.player-only .kds-ts-grid-layer {
   }
   function hexToRgba(hex, alphaPct) {
     const h = String(hex || "#121212").trim();
-    const clean = /^#[0-9a-fA-F]{6}$/.test(h) ? h.slice(1) : "121212";
+    const clean = /^#[0-9a-fA-F]{6}$/.test(h) ? h.slice(1) : /^#[0-9a-fA-F]{3}$/.test(h) ? `${h[1]}${h[1]}${h[2]}${h[2]}${h[3]}${h[3]}` : "121212";
     const r = parseInt(clean.slice(0, 2), 16);
     const g = parseInt(clean.slice(2, 4), 16);
     const b = parseInt(clean.slice(4, 6), 16);
-    return `rgba(${r},${g},${b},${(clamp(Number(alphaPct), 1, 100) / 100).toFixed(2)})`;
+    const pct = Number.isFinite(Number(alphaPct)) ? clamp(Number(alphaPct), 0, 100) : 100;
+    return `rgba(${r},${g},${b},${(pct / 100).toFixed(2)})`;
   }
   function safeImgSrc(raw) {
     const s = stripControlChars(String(raw || "")).trim();
@@ -7688,7 +7746,8 @@ body.player-only .kds-ts-grid-layer {
     const border = isValidHex(src.border) ? normalizeHex(src.border) : isValidHex(rawTokens?.border) ? normalizeHex(rawTokens.border) : matchedPreset?.border ?? baseBorder;
     const matchesLimePalette = cream === LIME_GROVE_THEME.cream && black === LIME_GROVE_THEME.black && orange === LIME_GROVE_THEME.orange && border === LIME_GROVE_THEME.border;
     const matchesOrangeAccent = orange === "#FF5500";
-    const baseTokenOverrides = matchesLimePalette ? { ...LIME_GROVE_THEME.tokens, ...rawTokens || {} } : matchesOrangeAccent && !rawTokens?.onAccent ? { ...rawTokens || {}, onAccent: "#FFFFFF" } : rawTokens;
+    const staleDarkOnOrange = matchesOrangeAccent && !src.themeStudio && (!rawTokens?.onAccent || isValidHex(rawTokens.onAccent) && normalizeHex(rawTokens.onAccent) === "#121212");
+    const baseTokenOverrides = matchesLimePalette ? { ...LIME_GROVE_THEME.tokens, ...rawTokens || {} } : staleDarkOnOrange ? { ...rawTokens || {}, onAccent: "#FFFFFF" } : rawTokens;
     const tokens = deriveSemanticTokens(cream, black, orange, border, {
       ...baseTokenOverrides,
       surface: cream,
@@ -9680,7 +9739,7 @@ body.player-only .kds-ts-grid-layer {
         <p class="ts-pv-subtitle">Create expressive visual identities with balanced colors, layered SVG decorations, offline typography, and calm ambient motion.</p>
         <div class="ts-pv-row-actions">
           <button type="button" class="${btnCls}">Get Started</button>
-          <span class="ts-pv-mono ts-pv-meta">${esc(t.tokens.surface)} \xB7 ${esc(t.tokens.ink)} \xB7 ${esc(t.tokens.accent)}</span>
+          <span class="ts-pv-mono ts-pv-meta">${esc(String(t.tokens.surface || "").toUpperCase())} \xB7 ${esc(String(t.tokens.ink || "").toUpperCase())} \xB7 ${esc(String(t.tokens.accent || "").toUpperCase())}</span>
         </div>
       </div>`;
     }
@@ -9721,7 +9780,7 @@ body.player-only .kds-ts-grid-layer {
             <span class="ts-mono">${esc(t.tokens.accent)}</span>
           </div>
         </div>
-        <div class="ts-seg ts-seg-wrap" style="margin-top:6px">
+        <div class="ts-seg ts-seg-wrap ts-seg-2col" style="margin-top:6px">
           ${[
         ["auto", "Auto"],
         ["complementary", "Complementary"],
@@ -11150,11 +11209,13 @@ body.player-only .kds-ts-grid-layer {
       if (!state.open) return;
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         close();
         return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.target.matches?.("input,textarea,select")) {
         e.preventDefault();
+        e.stopPropagation();
         if (e.shiftKey) btnRedo?.click();
         else btnUndo?.click();
       }
@@ -11168,6 +11229,506 @@ body.player-only .kds-ts-grid-layer {
     });
     window.KineticThemeStudio = api;
     return api;
+  }
+
+  // src/studio/componentExport.ts
+  var componentExport_exports = {};
+  __export(componentExport_exports, {
+    COMPONENT_EXPORT_COMPAT: () => COMPONENT_EXPORT_COMPAT,
+    analyzeComponentExport: () => analyzeComponentExport,
+    buildExportFilename: () => buildExportFilename,
+    extractMinimalComponentTheme: () => extractMinimalComponentTheme,
+    prepareExportedElement: () => prepareExportedElement
+  });
+  var COMPONENT_EXPORT_COMPAT = {
+    "diff-slider": {
+      label: "Before / After Comparison",
+      interaction: "full",
+      detail: "Snap buttons, draggable range slider, clip divider, and text/image modes preserved locally."
+    },
+    "quiz-poll": {
+      label: "Quiz / Live Poll",
+      interaction: "localized",
+      detail: "Choice selection, feedback, votes, and reset work locally; score variable is isolated."
+    },
+    "slider-calc": {
+      label: "Slider / Calculator",
+      interaction: "localized",
+      detail: "Slider updates and safe formula evaluation work locally; bound variable is isolated."
+    },
+    "hotspot-reveal": {
+      label: "Clickable Hotspot",
+      interaction: "full",
+      detail: "Pin selection, reveal panel, and visited tracking preserved locally."
+    },
+    "flip-card": {
+      label: "Flashcard / 3D Flip",
+      interaction: "full",
+      detail: "3D flip animation and front/back views preserved locally."
+    },
+    "drag-match": {
+      label: "Drag & Match",
+      interaction: "localized",
+      detail: "Matching, check, and reset work locally; score variable is isolated."
+    },
+    "timeline-stepper": {
+      label: "Timeline / Stepper",
+      interaction: "full",
+      detail: "Step navigation and auto-play playback work locally with isolated timers."
+    },
+    "media-block": {
+      label: "Image / Video / Embed",
+      interaction: "full",
+      detail: "Single image assets are embedded when available; external video embeds require internet."
+    },
+    "tabbed-view": {
+      label: "Multi-View Tabs",
+      interaction: "full",
+      detail: "Tab switching works locally with no deck dependencies."
+    },
+    "index-grid": {
+      label: "Interactive Deck Index",
+      interaction: "fallback",
+      detail: "Deck-coupled component exported as a read-only slide title snapshot; slide jumps disabled."
+    },
+    "chart-block": {
+      label: "Interactive Chart",
+      interaction: "localized",
+      detail: "Chart type switching and bar/slice inspection work locally; bound variables are seeded."
+    },
+    "data-graph": {
+      label: "X\u2013Y Data Graph",
+      interaction: "full",
+      detail: "Data plotting and point inspection work locally."
+    },
+    "graph-plot": {
+      label: "Function Graph",
+      interaction: "localized",
+      detail: "Pan, zoom, trace, tangent toggle, and parameter sliders work locally."
+    },
+    "network-graph": {
+      label: "Network Graph",
+      interaction: "localized",
+      detail: "Node dragging and shortest-path computation work locally; bound variables are seeded."
+    },
+    "table-block": {
+      label: "Interactive Table",
+      interaction: "full",
+      detail: "Search, column sorting, and row selection work locally."
+    },
+    "code-walk": {
+      label: "Code Walkthrough",
+      interaction: "full",
+      detail: "Step buttons and copy button work locally; keyboard stepping scopes to the component."
+    }
+  };
+  var BASIC_STATIC_TYPES = /* @__PURE__ */ new Set(["text", "pill", "rect", "circle", "triangle", "arrow", "divider", "shape", "image"]);
+  var VAR_TOKEN_RE = /\{\{\s*([a-zA-Z_][\w-]*)\s*\}\}/g;
+  var LARGE_ASSET_WARN_BYTES = 5e6;
+  function deepCloneJson(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+  function isPlainObject2(v) {
+    return !!v && typeof v === "object" && !Array.isArray(v);
+  }
+  function slugifyFilename(raw) {
+    const cleaned = String(raw || "component").toLowerCase().replace(/[/\\:*?"<>|\x00-\x1f]/g, " ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+    return `${cleaned || "component"}.html`;
+  }
+  function collectTemplateVarsFromValue(val, out, depth = 0) {
+    if (depth > 8 || val == null) return;
+    if (typeof val === "string") {
+      if (!val.includes("{{")) return;
+      let m;
+      VAR_TOKEN_RE.lastIndex = 0;
+      while ((m = VAR_TOKEN_RE.exec(val)) !== null) {
+        if (m[1] && !["__proto__", "constructor", "prototype"].includes(m[1])) {
+          out.add(m[1]);
+        }
+      }
+      return;
+    }
+    if (Array.isArray(val)) {
+      for (let i = 0; i < val.length; i++) collectTemplateVarsFromValue(val[i], out, depth + 1);
+      return;
+    }
+    if (isPlainObject2(val)) {
+      for (const k of Object.keys(val)) {
+        if (["__proto__", "constructor", "prototype"].includes(k)) continue;
+        collectTemplateVarsFromValue(val[k], out, depth + 1);
+      }
+    }
+  }
+  function collectBoundVarsFromElement(el) {
+    const vars = /* @__PURE__ */ new Set();
+    const data = isPlainObject2(el.data) ? el.data : {};
+    const addName = (raw) => {
+      const s = String(raw || "").trim();
+      if (s && /^[a-zA-Z_][\w-]{0,63}$/.test(s) && !["__proto__", "constructor", "prototype"].includes(s)) {
+        vars.add(s);
+      }
+    };
+    addName(data.varName);
+    addName(data.scoreVar);
+    addName(data.selectedVar);
+    addName(data.traceVar);
+    addName(data.traceYVar);
+    addName(data.costVar);
+    if (Array.isArray(data.params)) {
+      data.params.forEach((p) => {
+        if (isPlainObject2(p)) addName(p.bind);
+      });
+    }
+    if (isPlainObject2(el.showIf)) addName(el.showIf.name);
+    if (Array.isArray(el.actions)) {
+      el.actions.forEach((a) => {
+        if (isPlainObject2(a) && a.name) addName(a.name);
+      });
+    }
+    collectTemplateVarsFromValue(data, vars);
+    return vars;
+  }
+  function isExternalHttpUrl(raw) {
+    if (typeof raw !== "string") return false;
+    const s = raw.trim();
+    return /^https?:\/\//i.test(s);
+  }
+  function isDataUrl(raw) {
+    if (typeof raw !== "string") return false;
+    return /^data:/i.test(raw.trim());
+  }
+  function extractMinimalComponentTheme(rawTheme) {
+    const resolved = resolveThemeConfig(rawTheme || void 0);
+    const minimal = {
+      ...resolved.id ? { id: resolved.id } : {},
+      ...resolved.name ? { name: resolved.name } : {},
+      cream: resolved.cream,
+      black: resolved.black,
+      orange: resolved.orange,
+      border: resolved.border,
+      radius: resolved.radius,
+      shadow: resolved.shadow,
+      pattern: "solid",
+      tokens: { ...resolved.tokens },
+      ...resolved.vizPalette ? { vizPalette: [...resolved.vizPalette] } : {},
+      ...resolved.typography ? { typography: deepCloneJson(resolved.typography) } : {},
+      ...resolved.geometry ? { geometry: deepCloneJson(resolved.geometry) } : {},
+      ...resolved.themeStudio ? { themeStudio: true } : {}
+    };
+    return minimal;
+  }
+  function buildExportFilename(element, componentName) {
+    const type = String(element.type || "component");
+    if (type === "diff-slider") {
+      const data2 = isPlainObject2(element.data) ? element.data : {};
+      const customTitle = String(data2.title || "").trim();
+      return slugifyFilename(customTitle || "before-after-comparison");
+    }
+    const data = isPlainObject2(element.data) ? element.data : {};
+    const titleHint = String(data.title || "").trim() || String(data.name || "").trim() || (type === "text" || type === "pill" ? String(data.text || "").trim().slice(0, 48) : "") || componentName || type;
+    return slugifyFilename(titleHint);
+  }
+  function prepareExportedElement(rawElement, opts = {}) {
+    const el = deepCloneJson(rawElement);
+    const data = isPlainObject2(el.data) ? el.data : {};
+    el.data = data;
+    delete el.locked;
+    delete el.selected;
+    let embeddedAssetCount = 0;
+    let missingAssetId = null;
+    let detachedArrow = false;
+    let totalDataUrlBytes = 0;
+    const externalAssetUrls = [];
+    const trackAssetSrc = (raw) => {
+      if (typeof raw !== "string" || !raw.trim()) return;
+      if (isDataUrl(raw)) {
+        embeddedAssetCount++;
+        totalDataUrlBytes += raw.length;
+      } else if (isExternalHttpUrl(raw)) {
+        if (!externalAssetUrls.includes(raw.trim())) externalAssetUrls.push(raw.trim());
+      }
+    };
+    if (typeof data.libraryAssetId === "string" && data.libraryAssetId.trim()) {
+      const assetId = data.libraryAssetId.trim();
+      const match = (opts.mediaLibrary || []).find((a) => a && a.id === assetId);
+      if (match && typeof match.src === "string" && safeImgSrc(match.src)) {
+        if (!data.src) data.src = match.src;
+        delete data.libraryAssetId;
+      } else if (!data.src) {
+        missingAssetId = assetId;
+      } else {
+        delete data.libraryAssetId;
+      }
+    }
+    ["src", "imageUrl", "leftImage", "rightImage"].forEach((field) => trackAssetSrc(data[field]));
+    if (Array.isArray(data.elements)) {
+      data.elements.forEach((part) => {
+        if (isPlainObject2(part)) trackAssetSrc(part.src);
+      });
+    }
+    if (el.type === "arrow" && (data.fromId || data.toId)) {
+      detachedArrow = true;
+      if (opts.bakedArrowPts && Number.isFinite(opts.bakedArrowPts.x1) && Number.isFinite(opts.bakedArrowPts.y1) && Number.isFinite(opts.bakedArrowPts.x2) && Number.isFinite(opts.bakedArrowPts.y2)) {
+        const p = opts.bakedArrowPts;
+        const minX = Math.min(p.x1, p.x2) - 8;
+        const minY = Math.min(p.y1, p.y2) - 8;
+        const w = Math.max(16, Math.abs(p.x2 - p.x1) + 16);
+        const h = Math.max(16, Math.abs(p.y2 - p.y1) + 16);
+        el.x = Math.round(minX);
+        el.y = Math.round(minY);
+        el.w = Math.round(w);
+        el.h = Math.round(h);
+        el.rot = 0;
+        data.pts = { x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2 };
+      }
+      delete data.fromId;
+      delete data.toId;
+    }
+    return {
+      element: el,
+      embeddedAssetCount,
+      externalAssetUrls,
+      missingAssetId,
+      detachedArrow,
+      totalDataUrlBytes
+    };
+  }
+  function analyzeComponentExport(input) {
+    const rawEl = input.element || {};
+    const type = String(rawEl.type || "unknown").trim().toLowerCase();
+    const isCustomDeclarativeInput = input.declarativeRecord !== void 0 && input.declarativeRecord !== null;
+    let declarativeComponent = null;
+    let declarativeError = null;
+    if (isCustomDeclarativeInput) {
+      const validated = validateDeclarativeRecord(input.declarativeRecord);
+      if (validated.ok) declarativeComponent = validated.value;
+      else declarativeError = validated.error;
+    }
+    const compat = COMPONENT_EXPORT_COMPAT[type];
+    const componentName = declarativeComponent?.name || compat?.label || input.componentMeta?.name || (type ? type.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "Component");
+    const category = declarativeComponent ? "declarative" : input.componentMeta?.category || (compat ? "interactive" : BASIC_STATIC_TYPES.has(type) ? "basic" : "unknown");
+    const prepared = prepareExportedElement(rawEl, {
+      mediaLibrary: input.deck?.mediaLibrary,
+      bakedArrowPts: input.bakedArrowPts
+    });
+    const el = prepared.element;
+    const data = isPlainObject2(el.data) ? el.data : {};
+    const theme = extractMinimalComponentTheme(input.deck?.theme);
+    const warnings = [];
+    const externalItems = [...prepared.externalAssetUrls];
+    const varNames = collectBoundVarsFromElement(el);
+    const initialVars = {};
+    const externalWriters = new Set(input.externalVarWriters || []);
+    let hasExternalVarDependency = false;
+    varNames.forEach((name) => {
+      if (input.currentVars && Object.prototype.hasOwnProperty.call(input.currentVars, name)) {
+        const v = input.currentVars[name];
+        if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+          initialVars[name] = v;
+        }
+      }
+      if (externalWriters.has(name)) {
+        hasExternalVarDependency = true;
+      }
+    });
+    if (type === "slider-calc" && typeof data.varName === "string" && data.varName.trim()) {
+      const k = data.varName.trim();
+      if (!(k in initialVars)) {
+        const fallbackVal = Number(data.defaultValue ?? data.min ?? 0);
+        initialVars[k] = Number.isFinite(fallbackVal) ? fallbackVal : 0;
+      }
+    }
+    if (hasExternalVarDependency) {
+      warnings.push({
+        code: "external-var",
+        severity: "warning",
+        message: "One or more variables were updated by other slide elements. Their current values were seeded locally."
+      });
+    }
+    if (prepared.missingAssetId) {
+      warnings.push({
+        code: "missing-media-asset",
+        severity: "warning",
+        message: "The referenced media library image could not be found and was not embedded."
+      });
+    }
+    if (prepared.totalDataUrlBytes > LARGE_ASSET_WARN_BYTES) {
+      warnings.push({
+        code: "large-embedded-asset",
+        severity: "info",
+        message: `Embedded images add ~${(prepared.totalDataUrlBytes / (1024 * 1024)).toFixed(1)} MB to the HTML file.`
+      });
+    }
+    if (prepared.externalAssetUrls.length) {
+      warnings.push({
+        code: "external-media",
+        severity: "warning",
+        message: "Uses external image URL(s). An internet connection is required to load them."
+      });
+    }
+    if (type === "media-block" && data.mediaType === "embed" && typeof data.embedUrl === "string" && data.embedUrl.trim()) {
+      const info = classifyEmbedUrl(data.embedUrl);
+      if (info.allowed && info.embedUrl) {
+        externalItems.push(info.embedUrl);
+        warnings.push({
+          code: "external-embed",
+          severity: "warning",
+          message: `Embeds an external ${info.provider === "vimeo" ? "Vimeo" : "YouTube"} player. An internet connection is required.`
+        });
+      } else if (info.provider === "external" && info.safeLink) {
+        externalItems.push(info.safeLink);
+        warnings.push({
+          code: "external-embed",
+          severity: "warning",
+          message: "Links to an external website. Opens in a new tab when clicked."
+        });
+      }
+    }
+    const actions = Array.isArray(el.actions) ? el.actions : [];
+    let hasSlideNav = false;
+    let hasCrossElement = false;
+    actions.forEach((a) => {
+      if (!isPlainObject2(a)) return;
+      const actType = String(a.type || "");
+      if (actType === "goto" || actType === "next" || actType === "prev") hasSlideNav = true;
+      if (["show", "hide", "toggle", "anim"].includes(actType) && a.target && a.target !== "self" && a.target !== el.id) {
+        hasCrossElement = true;
+      }
+    });
+    if (hasSlideNav) {
+      warnings.push({
+        code: "cross-slide-nav",
+        severity: "warning",
+        message: "Contains slide navigation actions (goto/next/prev). They will display a safe notice in standalone mode."
+      });
+    }
+    if (hasCrossElement) {
+      warnings.push({
+        code: "cross-element-action",
+        severity: "warning",
+        message: "Triggers actions targeting other slide elements. Those external targets are safely ignored when standalone."
+      });
+    }
+    if (isPlainObject2(el.showIf) && el.showIf.name) {
+      const varName = String(el.showIf.name);
+      if (externalWriters.has(varName)) {
+        warnings.push({
+          code: "showif-external",
+          severity: "warning",
+          message: `Visibility depends on "${varName}", which is controlled elsewhere. Shown using its seeded value.`
+        });
+      }
+    }
+    if (prepared.detachedArrow) {
+      warnings.push({
+        code: "detached-arrow",
+        severity: "warning",
+        message: "Connector endpoints were baked in place because linked slide elements are not exported."
+      });
+    }
+    let snapshotSlides = null;
+    if (type === "index-grid") {
+      snapshotSlides = (input.deck?.slides || []).map((s, idx) => ({
+        id: String(s.id || `slide-${idx + 1}`),
+        title: String(s.title || `Slide ${idx + 1}`)
+      }));
+      warnings.push({
+        code: "deck-index-snapshot",
+        severity: "warning",
+        message: "Deck Index requires the full presentation. Exported as a read-only slide title snapshot with jumps disabled."
+      });
+    }
+    if (input.isLegacyQuarantined) {
+      warnings.push({
+        code: "legacy-quarantined",
+        severity: "warning",
+        message: "Legacy JavaScript components are disabled for security and cannot be executed in standalone exports."
+      });
+    } else if (declarativeError) {
+      warnings.push({
+        code: "unknown-component",
+        severity: "warning",
+        message: `Custom component failed strict validation (${declarativeError}). Exported with safe fallback.`
+      });
+    } else if (category === "unknown") {
+      warnings.push({
+        code: "unknown-component",
+        severity: "warning",
+        message: `Component type "${type}" is not registered. Standalone file will render a safe placeholder.`
+      });
+    }
+    let interactionCode = "full";
+    let interactionLabel = "Interactive (Preserved)";
+    let interactionDetail = compat?.detail || "All supported component behavior runs locally inside the exported HTML.";
+    if (type === "index-grid" || input.isLegacyQuarantined || declarativeError || category === "unknown") {
+      interactionCode = "fallback";
+      interactionLabel = "Fallback Mode";
+      interactionDetail = type === "index-grid" ? "Read-only slide title snapshot; slide navigation requires the full presentation." : "Component cannot run dynamically; exported safely without executing untrusted code.";
+    } else if (declarativeComponent) {
+      interactionCode = "full";
+      interactionLabel = "Interactive (Declarative)";
+      interactionDetail = "Validated visual model, variables, and actions run safely with zero eval().";
+    } else if (category === "basic") {
+      interactionCode = hasSlideNav || hasCrossElement ? "partial" : "full";
+      interactionLabel = hasSlideNav || hasCrossElement ? "Static (Partial Actions)" : "Static Element";
+      interactionDetail = hasSlideNav || hasCrossElement ? "Visual styling preserved; deck-coupled actions degrade safely." : "Styling, typography, shapes, and self-contained properties preserved.";
+    } else if (hasSlideNav || hasCrossElement) {
+      interactionCode = "partial";
+      interactionLabel = "Mostly Preserved";
+      interactionDetail = "Core component interactions preserved; external slide/element triggers degrade safely.";
+    } else if (compat?.interaction === "localized" || hasExternalVarDependency) {
+      interactionCode = "localized";
+      interactionLabel = "Interactive (Localized)";
+      interactionDetail = compat?.detail || "Core interactions run locally using seeded variable values.";
+    }
+    const hasEmbedded = prepared.embeddedAssetCount > 0;
+    const hasExternalMedia = prepared.externalAssetUrls.length > 0;
+    const assetStatus = prepared.missingAssetId ? { code: "missing", label: "Missing Asset", detail: "A referenced media library image could not be found." } : hasEmbedded && hasExternalMedia ? { code: "mixed", label: "Embedded + External", detail: `${prepared.embeddedAssetCount} embedded, ${prepared.externalAssetUrls.length} external URL(s).` } : hasEmbedded ? { code: "embedded", label: "Embedded", detail: `${prepared.embeddedAssetCount} asset(s) bundled inline.` } : hasExternalMedia ? { code: "external", label: "External URL(s)", detail: `${prepared.externalAssetUrls.length} image URL(s) require internet access.` } : { code: "none", label: "Self-Contained", detail: "No extra image files required." };
+    const uniqueExternal = Array.from(new Set(externalItems));
+    const width = Math.max(24, Math.round(Number(el.w) || 600));
+    const height = Math.max(24, Math.round(Number(el.h) || 360));
+    const filename = buildExportFilename(el, componentName);
+    const payload = {
+      schemaVersion: 1,
+      meta: {
+        name: componentName,
+        type,
+        category,
+        componentVersion: Math.max(1, Number(el.componentVersion || input.componentMeta?.version || 1)),
+        width,
+        height,
+        exportedAt: input.exportedAt || (/* @__PURE__ */ new Date()).toISOString()
+      },
+      element: el,
+      theme,
+      initialVars,
+      declarativeComponent,
+      fallback: {
+        warnings,
+        snapshotSlides
+      }
+    };
+    return {
+      filename,
+      componentName,
+      componentType: type,
+      format: "HTML",
+      dimensions: { width, height },
+      interactionStatus: {
+        code: interactionCode,
+        label: interactionLabel,
+        detail: interactionDetail
+      },
+      assetStatus,
+      externalDependencies: {
+        hasExternal: uniqueExternal.length > 0,
+        label: uniqueExternal.length > 0 ? `${uniqueExternal.length} external URL(s)` : "None",
+        items: uniqueExternal
+      },
+      warnings,
+      referencedVars: Array.from(varNames),
+      payload
+    };
   }
 
   // src/studio/vendor/htmlToImage.js
@@ -12165,6 +12726,30 @@ body.player-only .kds-ts-grid-layer {
       return id;
     };
     let __disposed = false;
+    const embeddedComponentEl = document.getElementById("kinetic-embedded-component");
+    const isComponentOnly = !!embeddedComponentEl;
+    let standaloneSnapshotSlides = null;
+    let __componentToastTimer = null;
+    function showComponentToast(msg, ms = 2400) {
+      let el = document.getElementById("kds-component-toast");
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "kds-component-toast";
+        el.className = "kds-component-toast";
+        el.setAttribute("role", "status");
+        document.body.appendChild(el);
+      }
+      el.textContent = String(msg || "");
+      el.classList.add("show");
+      if (__componentToastTimer) __lc.clearTimeout(__componentToastTimer);
+      __componentToastTimer = __lc.setTimeout(() => el?.classList.remove("show"), ms);
+    }
+    const isStudioModalOpen = () => !!(document.getElementById("kds-visual-builder-modal")?.classList.contains("open") || document.getElementById("kds-theme-studio-modal")?.classList.contains("open") || document.getElementById("deck-library-modal")?.classList.contains("open") || document.getElementById("component-export-modal")?.classList.contains("open"));
+    let filmstripThumbsDirty = true;
+    let layersDirty = true;
+    const invalidateFilmstripThumbs = () => {
+      filmstripThumbsDirty = true;
+    };
     const loadHtmlToImage = () => {
       if (deps.htmlToImage && typeof deps.htmlToImage.toPng === "function") return Promise.resolve(deps.htmlToImage);
       return Promise.reject(new Error("PNG export library is unavailable in this build"));
@@ -12203,17 +12788,19 @@ body.player-only .kds-ts-grid-layer {
     } = deps;
     const STAGE_W = 1280;
     const STAGE_H = 720;
-    const seedEl = document.getElementById("kinetic-seed-deck");
+    const seedEl = isComponentOnly ? null : document.getElementById("kinetic-seed-deck");
     const SAVE_KEY = "kinetic-deck-studio:v6b" + (seedEl ? ":" + seedEl.dataset.key : "");
-    try {
-      window.__deckBC = new BroadcastChannel(SAVE_KEY);
-      window.__deckBC.onmessage = () => {
-        try {
-          showToast("DECK EDITED IN ANOTHER TAB. RELOAD BEFORE EDITING", 8e3);
-        } catch (_) {
-        }
-      };
-    } catch (_) {
+    if (!isComponentOnly) {
+      try {
+        window.__deckBC = new BroadcastChannel(SAVE_KEY);
+        window.__deckBC.onmessage = () => {
+          try {
+            showToast("DECK EDITED IN ANOTHER TAB. RELOAD BEFORE EDITING", 8e3);
+          } catch (_) {
+          }
+        };
+      } catch (_) {
+      }
     }
     const TIMER_LIMIT_KEY = "kinetic-deck-timer-limit";
     const WB_SIZE_KEY = "kinetic-deck-wb-size";
@@ -13574,21 +14161,25 @@ body.player-only .kds-ts-grid-layer {
       const rt = ensureRuntime(el);
       container.innerHTML = "";
       {
+        const list = isComponentOnly && Array.isArray(standaloneSnapshotSlides) ? standaloneSnapshotSlides : deck.slides;
         container.innerHTML = `
             <div class="w-full h-full grid grid-cols-3 gap-3 content-start overflow-auto p-1">
-              ${deck.slides.map((s, idx) => `
-                <div class="brutal-card ${s.id === deck.currentSlideId ? "bg-obsidian text-cream" : "bg-cream"} p-3.5 flex items-center justify-between gap-2">
+              ${list.map((s, idx) => `
+                <div class="brutal-card ${!isComponentOnly && s.id === deck.currentSlideId ? "bg-obsidian text-cream" : "bg-cream"} p-3.5 flex items-center justify-between gap-2">
                   <div class="min-w-0">
                     <div class="font-mono-code text-[10px] text-orange font-bold">${String(idx + 1).padStart(2, "0")} // SLIDE</div>
                     <div class="font-display font-bold text-base truncate mt-0.5">${escHtml2(s.title)}</div>
                   </div>
-                  <button data-jump-id="${escHtml2(s.id)}" class="w-idx-go ${s.id === deck.currentSlideId ? "brutal-btn-orange" : "brutal-btn bg-obsidian text-cream"} px-2.5 py-1 rounded font-mono-code text-[10px] font-bold shrink-0">${escHtml2(d.buttonLabel || "GO ->")}</button>
+                  <button data-jump-id="${escHtml2(s.id)}" class="w-idx-go ${!isComponentOnly && s.id === deck.currentSlideId ? "brutal-btn-orange" : "brutal-btn bg-obsidian text-cream"} px-2.5 py-1 rounded font-mono-code text-[10px] font-bold shrink-0">${escHtml2(isComponentOnly ? "LOCKED" : d.buttonLabel || "GO ->")}</button>
                 </div>
               `).join("")}
             </div>
           `;
         container.querySelectorAll(".w-idx-go").forEach((b) => {
-          b.addEventListener("click", () => goToSlideById(b.dataset.jumpId));
+          b.addEventListener("click", () => {
+            if (isComponentOnly) showComponentToast("Slide navigation requires the full presentation.");
+            else goToSlideById(b.dataset.jumpId);
+          });
         });
         return;
       }
@@ -14417,13 +15008,13 @@ body.player-only .kds-ts-grid-layer {
               draw();
             }
           });
-          const endDrag2 = (e) => {
+          const endDrag = (e) => {
             if (!drag) return;
             const wasClick = !drag.moved, ni = drag.ni;
             drag = null;
             if (wasClick) clickNode(ni);
           };
-          svg.addEventListener("pointerup", endDrag2);
+          svg.addEventListener("pointerup", endDrag);
           svg.addEventListener("pointercancel", () => {
             drag = null;
           });
@@ -14760,7 +15351,8 @@ body.player-only .kds-ts-grid-layer {
     }
     function handleCodeWalkStepNavigation(el, direction) {
       if (Number(el.step || 0) > iRuntime.step) return false;
-      const box2 = artboardElements.querySelector(`[data-cw="${el.id}"]`);
+      const scope = artboardElements || document.getElementById("kds-component-frame");
+      const box2 = scope?.querySelector?.(`[data-cw="${el.id}"]`);
       if (!box2 || !box2.getClientRects().length || getComputedStyle(box2).visibility === "hidden") return false;
       const rt = ensureRuntime(el), next = (rt.i || 0) + direction;
       if (next < 0 || next > codeSteps(el.data).length) return false;
@@ -14872,7 +15464,7 @@ body.player-only .kds-ts-grid-layer {
                 rot: 0,
                 z: 1,
                 locked: false,
-                style: { bg: "", color: "#FF5500", border: "", borderWidth: 0, radius: 0, opacity: 1, shadow: false, fontFamily: "JetBrains Mono", fontSize: 15, fontWeight: 700, italic: false, underline: false, textAlign: "left", lineHeight: 1.2, padding: 2 },
+                style: { bg: "", color: "#B84105", border: "", borderWidth: 0, radius: 0, opacity: 1, shadow: false, fontFamily: "JetBrains Mono", fontSize: 15, fontWeight: 700, italic: false, underline: false, textAlign: "left", lineHeight: 1.2, padding: 2 },
                 data: { text: "01 // UNIVERSAL INTERACTIVE PRESENTATION STUDIO" }
               },
               {
@@ -14885,7 +15477,7 @@ body.player-only .kds-ts-grid-layer {
                 rot: 0,
                 z: 2,
                 locked: false,
-                style: { bg: "#121212", color: "#FF5500", border: "#121212", borderWidth: 1.5, radius: 999, opacity: 1, shadow: true, fontFamily: "JetBrains Mono", fontSize: 13, fontWeight: 700, italic: false, underline: false, textAlign: "center", lineHeight: 1.2, padding: 6 },
+                style: { bg: "#121212", color: "#FF5500", border: "#121212", borderWidth: 1.5, radius: 999, opacity: 1, shadow: true, fontFamily: "JetBrains Mono", fontSize: 14, fontWeight: 700, italic: false, underline: false, textAlign: "center", lineHeight: 1.2, padding: 6 },
                 data: { text: "FOR ANY TOPIC OR CLASS" }
               },
               {
@@ -14920,7 +15512,7 @@ body.player-only .kds-ts-grid-layer {
                 x: 64,
                 y: 472,
                 w: 790,
-                h: 80,
+                h: 108,
                 rot: 0,
                 z: 5,
                 locked: false,
@@ -14963,7 +15555,7 @@ body.player-only .kds-ts-grid-layer {
                 rot: 0,
                 z: 8,
                 locked: false,
-                style: { bg: "", color: "#FF5500", border: "", borderWidth: 0, radius: 0, opacity: 1, shadow: false, fontFamily: "JetBrains Mono", fontSize: 14, fontWeight: 700, italic: false, underline: false, textAlign: "right", lineHeight: 1.4, padding: 2 },
+                style: { bg: "", color: "#B84105", border: "", borderWidth: 0, radius: 0, opacity: 1, shadow: false, fontFamily: "JetBrains Mono", fontSize: 14, fontWeight: 700, italic: false, underline: false, textAlign: "right", lineHeight: 1.4, padding: 2 },
                 data: { text: "PRESS [F] TO PRESENT \u2022 [E] TO PREVIEW" }
               }
             ]
@@ -14974,7 +15566,7 @@ body.player-only .kds-ts-grid-layer {
             bg: "",
             script: "This Interactive Index block automatically stays synced with every slide in your deck.",
             elements: [
-              dT(uid("el"), 64, 40, 400, 28, "02 // LIVE DECK MAP", 14, "#FF5500"),
+              dT(uid("el"), 64, 40, 400, 28, "02 // LIVE DECK MAP", 14, "#B84105"),
               dT(uid("el"), 64, 68, 620, 56, "Interactive Roadmap", 42, "#121212"),
               {
                 id: uid("el"),
@@ -14997,7 +15589,7 @@ body.player-only .kds-ts-grid-layer {
             bg: "",
             script: "On the left is a Quiz & Poll block bound to {{score}}. On the right is a Slider Calculator bound to {{minutes}} \u2014 move the slider in Preview/Present mode and watch the live text below react immediately!",
             elements: [
-              dT(uid("el"), 56, 34, 520, 26, "03 // LIVE AUDIENCE QUIZ + VARIABLE SLIDER", 13, "#FF5500"),
+              dT(uid("el"), 56, 34, 520, 26, "03 // LIVE AUDIENCE QUIZ + VARIABLE SLIDER", 14, "#B84105"),
               dT(uid("el"), 56, 60, 820, 50, "Quizzes, Polls & What-If Sliders", 38, "#121212"),
               {
                 id: uid("el"),
@@ -15038,7 +15630,7 @@ body.player-only .kds-ts-grid-layer {
                 style: { bg: "#121212", color: "#FBF7F0", border: "#121212", borderWidth: 1.5, radius: 12, opacity: 1, shadow: true, fontFamily: "JetBrains Mono", fontSize: 16, fontWeight: 700, textAlign: "center", padding: 14 },
                 data: { text: "Live Sync -> Score: {{score}} pts  |  Study: {{minutes}} min/day" }
               },
-              dT(uid("el"), 56, 616, 1168, 36, "Bonus: Great commitment! Over 60 min/day unlocks rapid mastery.", 18, "#FF5500", { showIf: { name: "minutes", op: ">=", value: "60" } })
+              dT(uid("el"), 56, 616, 1168, 36, "Bonus: Great commitment! Over 60 min/day unlocks rapid mastery.", 18, "#B84105", { showIf: { name: "minutes", op: ">=", value: "60" } })
             ]
           },
           {
@@ -15047,7 +15639,7 @@ body.player-only .kds-ts-grid-layer {
             bg: "",
             script: "Click the numbered pins on the diagram to inspect each component, and click the 3D Flashcard on the right to flip between prompt and explanation.",
             elements: [
-              dT(uid("el"), 56, 34, 520, 26, "04 // VISUAL EXPLORATION & ACTIVE RECALL", 13, "#FF5500"),
+              dT(uid("el"), 56, 34, 520, 26, "04 // VISUAL EXPLORATION & ACTIVE RECALL", 14, "#B84105"),
               dT(uid("el"), 56, 60, 820, 50, "Clickable Hotspots & 3D Flashcards", 38, "#121212"),
               {
                 id: uid("el"),
@@ -15083,7 +15675,7 @@ body.player-only .kds-ts-grid-layer {
             bg: "",
             script: "On top, drag concepts onto their matching cards (or tap left then right). Below, click steps or Auto-Play the Timeline Stepper.",
             elements: [
-              dT(uid("el"), 56, 30, 520, 24, "05 // HANDS-ON ACTIVITIES & SEQUENCES", 13, "#FF5500"),
+              dT(uid("el"), 56, 28, 520, 26, "05 // HANDS-ON ACTIVITIES & SEQUENCES", 14, "#B84105"),
               dT(uid("el"), 56, 54, 820, 44, "Drag & Match + Timeline Stepper", 34, "#121212"),
               {
                 id: uid("el"),
@@ -15119,7 +15711,7 @@ body.player-only .kds-ts-grid-layer {
             bg: "",
             script: "Compare static vs. interactive slides with the drag curtain, switch views with Tabs, or drop in your own images and YouTube videos with the Media block.",
             elements: [
-              dT(uid("el"), 56, 30, 520, 24, "06 // COMPARE, TABS & MEDIA EMBEDS", 13, "#FF5500"),
+              dT(uid("el"), 56, 28, 520, 26, "06 // COMPARE, TABS & MEDIA EMBEDS", 14, "#B84105"),
               dT(uid("el"), 56, 54, 820, 44, "Before / After, Tabs & Visual Media", 34, "#121212"),
               {
                 id: uid("el"),
@@ -15168,12 +15760,12 @@ body.player-only .kds-ts-grid-layer {
             bg: "",
             script: "Click +1 POINT three times to unlock the message. Hover the dark card to reveal its tooltip (and move out to hide it), and watch the bottom line appear automatically after 1 second.",
             elements: [
-              dT("d-tag", 56, 34, 480, 26, "07 // CLICK ACTIONS, HOVER, CONDITIONS", 13, "#FF5500"),
+              dT("d-tag", 56, 34, 480, 26, "07 // CLICK ACTIONS, HOVER, CONDITIONS", 14, "#B84105"),
               dT("d-head", 56, 62, 900, 52, "Build Custom Rules on Any Element", 38, "#121212"),
               dT("d-score", 56, 150, 520, 80, "Score: {{score}}", 64, "#121212"),
-              dB("d-add", 56, 260, 220, "+1 POINT", "#FF5500", "#FBF7F0", [{ on: "click", type: "addvar", name: "score", value: "1" }, { on: "click", type: "anim", target: "d-score", anim: "pulse" }]),
+              dB("d-add", 56, 260, 220, "+1 POINT", "#B84105", "#FBF7F0", [{ on: "click", type: "addvar", name: "score", value: "1" }, { on: "click", type: "anim", target: "d-score", anim: "pulse" }]),
               dB("d-reset", 296, 260, 160, "RESET", "#FBF7F0", "#121212", [{ on: "click", type: "setvar", name: "score", value: "0" }]),
-              dT("d-win", 56, 340, 640, 40, "UNLOCKED: you reached 3 points!", 24, "#FF5500", { showIf: { name: "score", op: ">=", value: "3" } }),
+              dT("d-win", 56, 340, 640, 40, "UNLOCKED: you reached 3 points!", 24, "#B84105", { showIf: { name: "score", op: ">=", value: "3" } }),
               { id: "d-hover", type: "rect", x: 720, y: 150, w: 440, h: 130, rot: 0, z: 2, locked: false, style: { bg: "#121212", color: "#FBF7F0", border: "#121212", borderWidth: 1.5, radius: 12, opacity: 1, shadow: true, fontFamily: "JetBrains Mono", fontSize: 20, fontWeight: 700, textAlign: "center", padding: 8 }, data: { text: "HOVER ME" }, actions: [{ on: "hover", type: "show", target: "d-tip" }, { on: "leave", type: "hide", target: "d-tip" }] },
               dT("d-tip", 720, 296, 440, 60, "Shows while hovering and hides when you leave!", 16, "#5A554D", { startHidden: true }),
               dT("d-auto", 56, 460, 640, 40, "Appeared by itself, 1 second after the slide opened.", 18, "#121212", { startHidden: true, actions: [{ on: "enter", delay: 1, type: "show", target: "self" }, { on: "enter", delay: 1, type: "anim", target: "self", anim: "bounce" }] }),
@@ -15186,7 +15778,7 @@ body.player-only .kds-ts-grid-layer {
             bg: "",
             script: "Press Space or Right Arrow to reveal Step 1, Step 2, and Step 3 one click at a time! Also click Flip Card on the left \u2014 its When Card Flips trigger unlocks the bonus callout below it.",
             elements: [
-              dT("d8-tag", 56, 34, 560, 26, "08 // CLICKER BUILDS + BLOCK EVENTS", 13, "#FF5500"),
+              dT("d8-tag", 56, 34, 560, 26, "08 // CLICKER BUILDS + BLOCK EVENTS", 14, "#B84105"),
               dT("d8-head", 56, 60, 920, 48, "Step-by-Step Reveals & Smart Triggers", 36, "#121212"),
               {
                 id: "d8-flip",
@@ -15221,7 +15813,7 @@ body.player-only .kds-ts-grid-layer {
                 z: 4,
                 locked: false,
                 startHidden: true,
-                style: { bg: "#FF5500", color: "#FBF7F0", border: "#121212", borderWidth: 1.5, radius: 12, opacity: 1, shadow: true, fontFamily: "Space Grotesk", fontSize: 18, fontWeight: 700, textAlign: "center", padding: 14 },
+                style: { bg: "#B84105", color: "#FBF7F0", border: "#121212", borderWidth: 1.5, radius: 12, opacity: 1, shadow: true, fontFamily: "Space Grotesk", fontSize: 18, fontWeight: 700, textAlign: "center", padding: 14 },
                 data: { text: "UNLOCKED BY FLASHCARD FLIP!\nEvery interactive block can now drive actions." }
               },
               dT("d8-hint", 590, 130, 620, 36, "PRESS [SPACE] OR [->] TO REVEAL STEPS:", 14, "#5A554D"),
@@ -15279,7 +15871,7 @@ body.player-only .kds-ts-grid-layer {
             script: "This text lives on this slide, but a button on slide 7 made it visible.",
             elements: [
               dT("d-h8", 56, 60, 900, 52, "Actions Can Reach Other Slides", 38, "#121212"),
-              dT("d-secret", 56, 200, 900, 90, "You unlocked this from slide 7.", 44, "#FF5500", { startHidden: true }),
+              dT("d-secret", 56, 200, 900, 90, "You unlocked this from slide 7.", 44, "#B84105", { startHidden: true }),
               dB("d-back", 56, 360, 260, "<- BACK TO SLIDE 7", "#FBF7F0", "#121212", [{ on: "click", type: "goto", target: "s7" }])
             ]
           },
@@ -15289,7 +15881,7 @@ body.player-only .kds-ts-grid-layer {
             bg: "",
             script: "Left: drag the a and b sliders to reshape the curves, hover to trace, click to pin a point, toggle TANGENT, scroll to zoom and drag to pan. Right: click a node to see its connections, or switch to PATH mode and pick two nodes to find the cheapest route.",
             elements: [
-              dT("d10-tag", 40, 30, 600, 26, "10 // GRAPH SYSTEMS", 13, "#FF5500"),
+              dT("d10-tag", 40, 30, 600, 26, "10 // GRAPH SYSTEMS", 14, "#B84105"),
               dT("d10-head", 40, 54, 1100, 52, "Plot It. Link It. Explore It.", 38, "#121212"),
               {
                 id: "d10-plot",
@@ -15325,8 +15917,8 @@ body.player-only .kds-ts-grid-layer {
         ]
       };
     }
-    const embeddedDeckEl = document.getElementById("kinetic-embedded-deck");
-    const isPlayerOnly = !!embeddedDeckEl;
+    const embeddedDeckEl = isComponentOnly ? null : document.getElementById("kinetic-embedded-deck");
+    const isPlayerOnly = !!embeddedDeckEl || isComponentOnly;
     let deck = createStarterDeck();
     let selectedId = null;
     let selectedIds = /* @__PURE__ */ new Set();
@@ -15334,7 +15926,7 @@ body.player-only .kds-ts-grid-layer {
     let clipboardPasteCount = 0;
     let testingId = null;
     let editingTextId = null;
-    let isEditMode = !isPlayerOnly;
+    let isEditMode = !isPlayerOnly && !isComponentOnly;
     let wasEditBeforeFull = true;
     let isFullView = false;
     let smartSnap = true;
@@ -15471,7 +16063,7 @@ body.player-only .kds-ts-grid-layer {
           }
         }
       });
-      if (typeof syncVarsPanelLiveValues === "function") syncVarsPanelLiveValues();
+      if (!isComponentOnly && typeof syncVarsPanelLiveValues === "function") syncVarsPanelLiveValues();
     }
     function compressImageFile(file, maxDim = 1280, quality = 0.85) {
       return new Promise((resolve, reject) => {
@@ -15545,12 +16137,16 @@ body.player-only .kds-ts-grid-layer {
         }
       });
       if (jump) {
+        if (isComponentOnly) {
+          showComponentToast("Slide navigation requires the full presentation.");
+          return;
+        }
         if (jump.type === "next") goToSlideIndex(getSlideIndex() + 1);
         else if (jump.type === "prev") goToSlideIndex(getSlideIndex() - 1);
         else if (deck.slides.some((sl) => sl.id === jump.target)) goToSlideById(jump.target);
         return;
       }
-      if (stepNext) stepForward();
+      if (stepNext && !isComponentOnly) stepForward();
       if (opts.preserveDom || !isEditMode && !stepNext) syncLiveBindings();
       else renderArtboard();
       anims.forEach(([id, kind]) => {
@@ -15572,9 +16168,11 @@ body.player-only .kds-ts-grid-layer {
     let editsSinceBackup = 0;
     let backupNudged = false;
     const BACKUP_KEY = "kinetic-deck-last-backup";
-    try {
-      lastBackupAt = Number(localStorage.getItem(BACKUP_KEY)) || 0;
-    } catch (_) {
+    if (!isComponentOnly) {
+      try {
+        lastBackupAt = Number(localStorage.getItem(BACKUP_KEY)) || 0;
+      } catch (_) {
+      }
     }
     const artboardWrapper = document.getElementById("artboard-wrapper");
     const artboardScaleBox = document.getElementById("artboard-scale-box");
@@ -15866,6 +16464,486 @@ body.player-only .kds-ts-grid-layer {
         tx.onabort = () => reject(tx.error || new Error("IDB write aborted"));
       });
     }
+    async function idbDel(key) {
+      const db = await idbOpen();
+      return new Promise((resolve, reject) => {
+        let tx;
+        try {
+          tx = db.transaction(IDB_STORE, "readwrite");
+        } catch (err) {
+          reject(err);
+          return;
+        }
+        const req = tx.objectStore(IDB_STORE).delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || req.error || new Error("IDB delete failed"));
+        tx.onabort = () => reject(tx.error || new Error("IDB delete aborted"));
+      });
+    }
+    const DECK_INDEX_KEY = SAVE_KEY + ":library-index";
+    const DECK_ITEM_PREFIX = SAVE_KEY + ":deck:";
+    const ACTIVE_DECK_KEY = SAVE_KEY + ":active-deck-id";
+    let activeDeckId = null;
+    let deckLibrary = [];
+    let deckLibraryModal = null;
+    let deckLibrarySearch = "";
+    let renamingDeckId = null;
+    async function storageReadStr(key) {
+      let val = null;
+      try {
+        val = await idbGet(key);
+      } catch (_) {
+      }
+      let lsVal = null;
+      try {
+        lsVal = localStorage.getItem(key);
+      } catch (_) {
+      }
+      if (lsVal && !val) return lsVal;
+      if (lsVal && val) {
+        try {
+          const sA = Number(JSON.parse(lsVal)?.savedAt) || 0;
+          const sB = Number(JSON.parse(val)?.savedAt) || 0;
+          if (sA > sB) return lsVal;
+        } catch (_) {
+        }
+      }
+      return val;
+    }
+    async function storageWriteStr(key, str) {
+      let idbOk = false;
+      try {
+        await idbSet(key, str);
+        idbOk = true;
+      } catch (_) {
+      }
+      let lsOk = false;
+      if (!idbOk || str.length < 12e5) {
+        try {
+          localStorage.setItem(key, str);
+          lsOk = true;
+        } catch (_) {
+        }
+      }
+      return { idbOk, lsOk };
+    }
+    async function storageDelKey(key) {
+      try {
+        await idbDel(key);
+      } catch (_) {
+      }
+      try {
+        localStorage.removeItem(key);
+      } catch (_) {
+      }
+    }
+    async function saveDeckIndex() {
+      const json = JSON.stringify({ savedAt: Date.now(), decks: deckLibrary });
+      await storageWriteStr(DECK_INDEX_KEY, json);
+      if (activeDeckId) {
+        try {
+          localStorage.setItem(ACTIVE_DECK_KEY, activeDeckId);
+        } catch (_) {
+        }
+      }
+    }
+    function syncActiveDeckMeta(ts = Date.now()) {
+      if (!activeDeckId || !deck) return;
+      const title = String(deck.title || "Untitled Deck").trim() || "Untitled Deck";
+      const slideCount = Array.isArray(deck.slides) ? deck.slides.length : 0;
+      const existing = deckLibrary.find((d) => d.id === activeDeckId);
+      if (existing) {
+        existing.title = title;
+        existing.slideCount = slideCount;
+        existing.updatedAt = ts;
+      } else {
+        deckLibrary.unshift({ id: activeDeckId, title, slideCount, updatedAt: ts });
+      }
+    }
+    async function loadDeckLibrary() {
+      try {
+        const raw = await storageReadStr(DECK_INDEX_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed?.decks)) {
+            deckLibrary = parsed.decks.filter((d) => d && typeof d.id === "string");
+          }
+        }
+      } catch (_) {
+      }
+      try {
+        const storedActive = localStorage.getItem(ACTIVE_DECK_KEY);
+        if (storedActive && deckLibrary.some((d) => d.id === storedActive)) activeDeckId = storedActive;
+      } catch (_) {
+      }
+      if (!activeDeckId) {
+        if (deckLibrary.length) {
+          activeDeckId = deckLibrary[0].id;
+        } else {
+          activeDeckId = uid("deck");
+          syncActiveDeckMeta(Date.now());
+          await storageWriteStr(DECK_ITEM_PREFIX + activeDeckId, serializeDeck());
+          await saveDeckIndex();
+        }
+      } else {
+        syncActiveDeckMeta(deckLibrary.find((d) => d.id === activeDeckId)?.updatedAt || Date.now());
+      }
+    }
+    function buildBlankDeck(title = "Untitled Interactive Deck", theme = null) {
+      const firstId = uid("s");
+      return {
+        v: 2,
+        title,
+        currentSlideId: firstId,
+        theme: theme ? deepClone(theme) : deepClone(createStarterDeck().theme),
+        slides: [{ id: firstId, title: "Slide 01", bg: "", script: "", elements: [] }]
+      };
+    }
+    async function activateDeckModel(targetId, nextDeck, { toast = "", persist = true } = {}) {
+      activeDeckId = targetId;
+      deck = nextDeck;
+      undoStack = [];
+      redoStack = [];
+      setSelection([], null);
+      resetInteractionRuntime();
+      invalidateFilmstripThumbs();
+      layersDirty = true;
+      applyThemeToDOM();
+      renderAll();
+      fitArtboard();
+      updateHistoryUI();
+      if (persist) {
+        const now = Date.now();
+        syncActiveDeckMeta(now);
+        const json = serializeDeck();
+        await saveToLocalStorage(json);
+        await saveDeckIndex();
+      }
+      refreshSaveStatus();
+      if (toast) showToast(toast);
+    }
+    async function switchToDeck(id) {
+      if (!id || id === activeDeckId) {
+        closeDeckLibrary();
+        return;
+      }
+      await saveToLocalStorage();
+      let nextDeck = null;
+      try {
+        const raw = await storageReadStr(DECK_ITEM_PREFIX + id);
+        if (raw) nextDeck = normalizeDeck(JSON.parse(raw));
+      } catch (_) {
+      }
+      if (!nextDeck) {
+        showToast("COULD NOT OPEN SAVED DECK", 4e3);
+        return;
+      }
+      renamingDeckId = null;
+      await activateDeckModel(id, nextDeck, { toast: `OPENED: ${nextDeck.title || "Untitled Deck"}` });
+      closeDeckLibrary();
+    }
+    async function createNewDeckInLibrary(kind = "blank") {
+      await saveToLocalStorage();
+      const id = uid("deck");
+      const nextDeck = kind === "starter" ? createStarterDeck() : buildBlankDeck(`Untitled Deck ${deckLibrary.length + 1}`, deck?.theme);
+      deckLibrary.unshift({
+        id,
+        title: nextDeck.title || "Untitled Deck",
+        slideCount: nextDeck.slides.length,
+        updatedAt: Date.now()
+      });
+      renamingDeckId = null;
+      await activateDeckModel(id, nextDeck, { toast: kind === "starter" ? "NEW STARTER DEMO CREATED" : "NEW BLANK DECK CREATED" });
+      closeDeckLibrary();
+    }
+    async function duplicateDeckInLibrary(id) {
+      const entry = deckLibrary.find((d) => d.id === id);
+      if (!entry) return;
+      let raw = null;
+      if (id === activeDeckId) {
+        raw = serializeDeck();
+      } else {
+        raw = await storageReadStr(DECK_ITEM_PREFIX + id);
+      }
+      let cloned = null;
+      try {
+        cloned = raw ? normalizeDeck(JSON.parse(raw)) : null;
+      } catch (_) {
+      }
+      if (!cloned) {
+        showToast("COULD NOT DUPLICATE DECK", 4e3);
+        return;
+      }
+      const newId = uid("deck");
+      cloned.title = `${cloned.title || entry.title || "Untitled Deck"} Copy`;
+      const now = Date.now();
+      const json = JSON.stringify({ ...cloned, savedAt: now });
+      await storageWriteStr(DECK_ITEM_PREFIX + newId, json);
+      deckLibrary.unshift({ id: newId, title: cloned.title, slideCount: cloned.slides.length, updatedAt: now });
+      await saveDeckIndex();
+      renderDeckLibrary();
+      showToast("DECK DUPLICATED");
+    }
+    async function commitDeckRename(id, nextTitleRaw) {
+      const nextTitle = String(nextTitleRaw || "").trim();
+      const entry = deckLibrary.find((d) => d.id === id);
+      renamingDeckId = null;
+      if (!entry || !nextTitle || nextTitle === entry.title) {
+        renderDeckLibrary();
+        return;
+      }
+      entry.title = nextTitle;
+      entry.updatedAt = Date.now();
+      if (id === activeDeckId) {
+        deck.title = nextTitle;
+        deckTitleInput.value = nextTitle;
+        await saveToLocalStorage();
+      } else {
+        try {
+          const raw = await storageReadStr(DECK_ITEM_PREFIX + id);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            parsed.title = nextTitle;
+            parsed.savedAt = entry.updatedAt;
+            await storageWriteStr(DECK_ITEM_PREFIX + id, JSON.stringify(parsed));
+          }
+        } catch (_) {
+        }
+      }
+      await saveDeckIndex();
+      renderDeckLibrary();
+      showToast("DECK RENAMED");
+    }
+    function requestDeleteDeck(id) {
+      const entry = deckLibrary.find((d) => d.id === id);
+      if (!entry) return;
+      const msg = deckLibrary.length <= 1 ? `Delete "${entry.title}"? A fresh blank deck will be created in its place.` : `Permanently delete "${entry.title}" from this browser?`;
+      openConfirm("Delete Saved Deck?", msg, async () => {
+        deckLibrary = deckLibrary.filter((d) => d.id !== id);
+        await storageDelKey(DECK_ITEM_PREFIX + id);
+        if (id === activeDeckId) {
+          if (deckLibrary.length) {
+            const nextEntry = deckLibrary[0];
+            let nextDeck = null;
+            try {
+              const raw = await storageReadStr(DECK_ITEM_PREFIX + nextEntry.id);
+              if (raw) nextDeck = normalizeDeck(JSON.parse(raw));
+            } catch (_) {
+            }
+            if (!nextDeck) nextDeck = buildBlankDeck();
+            await activateDeckModel(nextEntry.id, nextDeck, { toast: "DECK DELETED" });
+          } else {
+            const freshId = uid("deck");
+            const freshDeck = buildBlankDeck("Untitled Interactive Deck");
+            await activateDeckModel(freshId, freshDeck, { toast: "DECK DELETED \xB7 FRESH DECK READY" });
+          }
+        } else {
+          await saveDeckIndex();
+          showToast("DECK DELETED");
+        }
+        renderDeckLibrary();
+      });
+    }
+    function ensureDeckLibraryModal() {
+      if (deckLibraryModal) return deckLibraryModal;
+      const modal = document.createElement("div");
+      modal.id = "deck-library-modal";
+      modal.setAttribute("role", "dialog");
+      modal.setAttribute("aria-modal", "true");
+      modal.setAttribute("aria-labelledby", "deck-library-title");
+      modal.innerHTML = `
+          <div class="kds-modal-card">
+            <div class="kds-modal-head">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                <span id="deck-library-title">ALL SAVED DECKS</span>
+                <span id="deck-library-count" class="text-xs text-muted font-bold"></span>
+              </div>
+              <button type="button" data-decks-close aria-label="Close decks manager">CLOSE</button>
+            </div>
+            <div class="kds-modal-body">
+              <div id="deck-library-toolbar">
+                <input id="deck-library-search" type="search" placeholder="Search saved decks\u2026" aria-label="Search saved decks" />
+                <button type="button" id="btn-deck-new-blank" class="brutal-btn-orange px-3 py-1.5 rounded text-xs font-bold">+ New blank deck</button>
+                <button type="button" id="btn-deck-new-starter" class="brutal-btn bg-cream px-3 py-1.5 rounded text-xs font-bold">+ Starter demo deck</button>
+              </div>
+              <div id="deck-library-grid"></div>
+            </div>
+          </div>`;
+      document.body.appendChild(modal);
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) closeDeckLibrary();
+      });
+      modal.querySelector("[data-decks-close]").addEventListener("click", closeDeckLibrary);
+      modal.querySelector("#deck-library-search").addEventListener("input", (e) => {
+        deckLibrarySearch = e.target.value || "";
+        renderDeckLibrary();
+      });
+      modal.querySelector("#btn-deck-new-blank").addEventListener("click", () => createNewDeckInLibrary("blank"));
+      modal.querySelector("#btn-deck-new-starter").addEventListener("click", () => createNewDeckInLibrary("starter"));
+      modal.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          if (renamingDeckId) {
+            e.preventDefault();
+            e.stopPropagation();
+            renamingDeckId = null;
+            renderDeckLibrary();
+            return;
+          }
+          e.preventDefault();
+          e.stopPropagation();
+          closeDeckLibrary();
+        }
+      });
+      deckLibraryModal = modal;
+      return modal;
+    }
+    function renderDeckLibrary() {
+      const modal = ensureDeckLibraryModal();
+      const grid = modal.querySelector("#deck-library-grid");
+      const countEl = modal.querySelector("#deck-library-count");
+      const q = deckLibrarySearch.trim().toLowerCase();
+      const sorted = [...deckLibrary].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      const filtered = q ? sorted.filter((d) => String(d.title || "").toLowerCase().includes(q)) : sorted;
+      countEl.textContent = `${deckLibrary.length} local deck${deckLibrary.length === 1 ? "" : "s"}`;
+      grid.replaceChildren();
+      if (!filtered.length) {
+        const empty = document.createElement("div");
+        empty.className = "text-sm text-muted py-8 text-center";
+        empty.style.gridColumn = "1 / -1";
+        empty.textContent = q ? `No decks match \u201C${deckLibrarySearch.trim()}\u201D.` : "No saved decks yet.";
+        grid.appendChild(empty);
+        return;
+      }
+      filtered.forEach((entry) => {
+        const isActive = entry.id === activeDeckId;
+        const card = document.createElement("div");
+        card.className = "kds-deck-card" + (isActive ? " active" : "");
+        card.dataset.deckId = entry.id;
+        const meta = document.createElement("div");
+        meta.className = "kds-deck-meta";
+        const countSpan = document.createElement("span");
+        countSpan.textContent = `${entry.slideCount || 1} slide${entry.slideCount === 1 ? "" : "s"} \xB7 ${entry.updatedAt ? fmtStamp(entry.updatedAt) : "Saved"}`;
+        meta.appendChild(countSpan);
+        if (isActive) {
+          const badge = document.createElement("span");
+          badge.className = "kds-deck-badge";
+          badge.textContent = "OPEN";
+          meta.appendChild(badge);
+        }
+        card.appendChild(meta);
+        if (renamingDeckId === entry.id) {
+          const input = document.createElement("input");
+          input.type = "text";
+          input.className = "kds-deck-rename-input";
+          input.value = entry.title || "Untitled Deck";
+          input.setAttribute("aria-label", "Rename deck");
+          input.addEventListener("click", (e) => e.stopPropagation());
+          input.addEventListener("keydown", (e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitDeckRename(entry.id, input.value);
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              renamingDeckId = null;
+              renderDeckLibrary();
+            }
+          });
+          card.appendChild(input);
+          const actions2 = document.createElement("div");
+          actions2.className = "kds-deck-actions";
+          const saveBtn = document.createElement("button");
+          saveBtn.type = "button";
+          saveBtn.textContent = "Save name";
+          saveBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            commitDeckRename(entry.id, input.value);
+          });
+          const cancelBtn = document.createElement("button");
+          cancelBtn.type = "button";
+          cancelBtn.textContent = "Cancel";
+          cancelBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            renamingDeckId = null;
+            renderDeckLibrary();
+          });
+          actions2.append(saveBtn, cancelBtn);
+          card.appendChild(actions2);
+          __lc.setTimeout(() => {
+            input.focus();
+            input.select();
+          }, 0);
+        } else {
+          const titleEl = document.createElement("div");
+          titleEl.className = "kds-deck-title";
+          titleEl.textContent = entry.title || "Untitled Deck";
+          titleEl.title = entry.title || "Untitled Deck";
+          card.appendChild(titleEl);
+          const actions2 = document.createElement("div");
+          actions2.className = "kds-deck-actions";
+          const openBtn = document.createElement("button");
+          openBtn.type = "button";
+          openBtn.dataset.dact = "open";
+          openBtn.textContent = isActive ? "Current" : "Open";
+          openBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            switchToDeck(entry.id);
+          });
+          const renBtn = document.createElement("button");
+          renBtn.type = "button";
+          renBtn.dataset.dact = "rename";
+          renBtn.textContent = "Rename";
+          renBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            renamingDeckId = entry.id;
+            renderDeckLibrary();
+          });
+          const dupBtn = document.createElement("button");
+          dupBtn.type = "button";
+          dupBtn.dataset.dact = "duplicate";
+          dupBtn.textContent = "Duplicate";
+          dupBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            duplicateDeckInLibrary(entry.id);
+          });
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.dataset.dact = "delete";
+          delBtn.textContent = "Delete";
+          delBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            requestDeleteDeck(entry.id);
+          });
+          actions2.append(openBtn, renBtn, dupBtn, delBtn);
+          card.appendChild(actions2);
+          card.addEventListener("click", () => {
+            switchToDeck(entry.id);
+          });
+        }
+        grid.appendChild(card);
+      });
+    }
+    function openDeckLibrary() {
+      if (isPlayerOnly) return;
+      fileDropdown?.classList.add("hidden");
+      syncActiveDeckMeta(lastSaveAt || Date.now());
+      deckLibrarySearch = "";
+      renamingDeckId = null;
+      const modal = ensureDeckLibraryModal();
+      const searchEl = modal.querySelector("#deck-library-search");
+      if (searchEl) searchEl.value = "";
+      renderDeckLibrary();
+      modal.classList.add("open");
+      __lc.setTimeout(() => {
+        modal.querySelector("[data-decks-close]")?.focus();
+      }, 0);
+    }
+    function closeDeckLibrary() {
+      renamingDeckId = null;
+      deckLibraryModal?.classList.remove("open");
+    }
+    document.getElementById("btn-deck-library")?.addEventListener("click", openDeckLibrary);
+    document.getElementById("file-deck-library")?.addEventListener("click", openDeckLibrary);
     function scheduleSave() {
       if (isPlayerOnly) return;
       clearTimeout(saveTimer);
@@ -15964,6 +17042,14 @@ body.player-only .kds-ts-grid-layer {
         const recovered = saveFailed;
         saveFailed = false;
         lastSaveAt = Date.now();
+        if (activeDeckId) {
+          syncActiveDeckMeta(lastSaveAt);
+          try {
+            await storageWriteStr(DECK_ITEM_PREFIX + activeDeckId, json);
+            await saveDeckIndex();
+          } catch (_) {
+          }
+        }
         refreshSaveStatus();
         if (recovered) showToast("AUTOSAVE WORKING AGAIN");
       } else {
@@ -16088,6 +17174,7 @@ body.player-only .kds-ts-grid-layer {
       pruneHistoryImages();
       setSelection(Array.from(selectedIds), selectedId);
       updateHistoryUI();
+      invalidateFilmstripThumbs();
       applyThemeToDOM();
       renderAll();
       scheduleSave();
@@ -16111,6 +17198,7 @@ body.player-only .kds-ts-grid-layer {
       pruneHistoryImages();
       setSelection(Array.from(selectedIds), selectedId);
       updateHistoryUI();
+      invalidateFilmstripThumbs();
       applyThemeToDOM();
       renderAll();
       scheduleSave();
@@ -16124,22 +17212,27 @@ body.player-only .kds-ts-grid-layer {
       confirmCallback = onOk;
       confirmModal.classList.remove("hidden");
     }
-    document.getElementById("confirm-modal-cancel").addEventListener("click", () => {
-      confirmModal.classList.add("hidden");
-      confirmCallback = null;
-    });
-    document.getElementById("confirm-modal-ok").addEventListener("click", () => {
-      confirmModal.classList.add("hidden");
-      if (confirmCallback) confirmCallback();
-      confirmCallback = null;
-    });
+    if (!isComponentOnly) {
+      document.getElementById("confirm-modal-cancel")?.addEventListener("click", () => {
+        confirmModal?.classList.add("hidden");
+        confirmCallback = null;
+      });
+      document.getElementById("confirm-modal-ok")?.addEventListener("click", () => {
+        confirmModal?.classList.add("hidden");
+        if (confirmCallback) confirmCallback();
+        confirmCallback = null;
+      });
+    }
     let zoom = 1, panX = 0, panY = 0, spaceDown = false, handOn = false, pan = null;
     function fitArtboard() {
       const W = artboardWrapper.clientWidth, H = artboardWrapper.clientHeight;
-      stageScale = Math.max(0.1, Math.min((W - 20) / STAGE_W, (H - 20) / STAGE_H)) * (isEditMode ? zoom : 1);
+      const topPad = 10;
+      const bottomPad = isEditMode ? W <= 600 ? 96 : 54 : 10;
+      const availH = Math.max(120, H - topPad - bottomPad);
+      stageScale = Math.max(0.1, Math.min((W - 20) / STAGE_W, availH / STAGE_H)) * (isEditMode ? zoom : 1);
       artboardScaleBox.style.transform = `scale(${stageScale})`;
       const centeredLeft = (W - STAGE_W * stageScale) / 2;
-      const centeredTop = (H - STAGE_H * stageScale) / 2;
+      const centeredTop = topPad + (availH - STAGE_H * stageScale) / 2;
       if (isEditMode) {
         const maxPanX = (STAGE_W * stageScale + W) / 2 - 80;
         const maxPanY = (STAGE_H * stageScale + H) / 2 - 80;
@@ -16147,7 +17240,7 @@ body.player-only .kds-ts-grid-layer {
         panY = clamp2(panY, -maxPanY, maxPanY);
       }
       artboardScaleBox.style.left = (isEditMode ? centeredLeft + panX : Math.max(10, centeredLeft)) + "px";
-      artboardScaleBox.style.top = (isEditMode ? centeredTop + panY : Math.max(10, centeredTop)) + "px";
+      artboardScaleBox.style.top = (isEditMode ? centeredTop + panY : Math.max(topPad, centeredTop)) + "px";
       const zoomControls = document.getElementById("zoom-ctl");
       if (zoomControls) {
         zoomControls.style.display = isEditMode ? "" : "none";
@@ -16187,7 +17280,10 @@ body.player-only .kds-ts-grid-layer {
       Object.entries(themeVars).forEach(([k, val]) => targetEl.style.setProperty(k, val));
       if (themeStudioHelpers?.buildTypographyGeometryCssVars) {
         const tgVars = themeStudioHelpers.buildTypographyGeometryCssVars(t.typography, t.geometry, cfg);
-        Object.entries(tgVars).forEach(([k, val]) => targetEl.style.setProperty(k, val));
+        Object.entries(tgVars).forEach(([k, val]) => {
+          if (!t.themeStudio && (k === "--card-radius" || k === "--card-shadow")) return;
+          targetEl.style.setProperty(k, val);
+        });
       }
       targetEl.dataset.themeDark = themeVars["--theme-is-dark"] || "0";
       targetEl.dataset.themeId = cfg.id || "";
@@ -16443,6 +17539,7 @@ body.player-only .kds-ts-grid-layer {
       return BASE[k] ? deck.theme[BASE[k]] : v;
     };
     function applyThemeToDOM() {
+      invalidateFilmstripThumbs();
       const cfg = themeHelpers.resolveThemeConfig(deck.theme);
       deck.theme = { ...deck.theme, ...cfg, ...deck.theme?.fx ? { fx: deck.theme.fx } : {} };
       const t = deck.theme;
@@ -16462,12 +17559,15 @@ body.player-only .kds-ts-grid-layer {
           return "";
         }
       })();
-      applyPresentationThemeLayers(artboard, t, {
-        scopeId: "ab",
-        includeLayoutGrid: isEditMode && !isFullView && !isPlayerOnly,
-        allowMotion: true,
-        slideBgOverride: curSlideBg
-      });
+      if (artboard) {
+        applyPresentationThemeLayers(artboard, t, {
+          scopeId: "ab",
+          includeLayoutGrid: isEditMode && !isFullView && !isPlayerOnly,
+          allowMotion: true,
+          slideBgOverride: curSlideBg
+        });
+      }
+      if (isComponentOnly) return;
       const setInput = (id, val) => {
         const el = document.getElementById(id);
         if (el && val) el.value = val;
@@ -16500,7 +17600,7 @@ body.player-only .kds-ts-grid-layer {
         togglePatBtn.textContent = t.pattern === "custom" ? "CUSTOM ON" : "+ CUSTOM";
       }
       if (typeof syncCustomPatternControls === "function") syncCustomPatternControls();
-      artboard.dataset.fx = themeFx(t);
+      if (artboard) artboard.dataset.fx = themeFx(t);
       markThemeCards();
     }
     function codeSteps(d) {
@@ -17129,7 +18229,7 @@ body.player-only .kds-ts-grid-layer {
     ui.id = "sel-parts";
     ui.style.cssText = "display:none;gap:3px;align-items:center";
     box.style.cssText = "position:fixed;z-index:9998;pointer-events:none;display:none;outline:2px dashed #F4511E";
-    document.body.append(box);
+    if (!isComponentOnly) document.body.append(box);
     const pill = document.getElementById("sel-pill");
     const partsEl = () => getCurrentSlide()?.elements.find((x) => x.id === partsId);
     const partsRoot = () => getRenderedElementNode(partsId)?.querySelector(".el-fit") || null;
@@ -17246,12 +18346,22 @@ body.player-only .kds-ts-grid-layer {
     let partsIntervalId = null;
     function syncParts() {
       const editing = isEditMode && !isFullView;
+      if (!editing && !partsId && ui.style.display === "none" && box.style.display === "none") {
+        if (partsIntervalId) {
+          __lc.clearInterval(partsIntervalId);
+          partsIntervalId = null;
+        }
+        return;
+      }
       const sel = getCurrentSlide()?.elements.find((x) => selectedIds.size === 1 && selectedIds.has(x.id));
       if (partsId && (!editing || !sel || sel.id !== partsId)) partsId = partSel = null;
-      const show = editing && sel && INTERACTIVE_TYPES.has(sel.type) && !sel.locked && testingId !== sel.id;
-      ui.style.display = show ? "flex" : "none";
-      ui.title = partsId ? "" : "Edit parts inside this block (or Alt+click an item)";
-      pill.classList.toggle("parts-on", !!(show && partsId));
+      const show = !!(editing && sel && INTERACTIVE_TYPES.has(sel.type) && !sel.locked && testingId !== sel.id);
+      const nextUiDisplay = show ? "flex" : "none";
+      if (ui.style.display !== nextUiDisplay) ui.style.display = nextUiDisplay;
+      const nextTitle = partsId ? "" : "Edit parts inside this block (or Alt+click an item)";
+      if (ui.title !== nextTitle) ui.title = nextTitle;
+      const nextPartsOn = !!(show && partsId);
+      if (pill.classList.contains("parts-on") !== nextPartsOn) pill.classList.toggle("parts-on", nextPartsOn);
       if (show && ui.parentElement !== pill) pill.append(ui);
       const n = partsId && current();
       const hasText = !!(n && String(n.textContent || "").trim());
@@ -17270,7 +18380,8 @@ body.player-only .kds-ts-grid-layer {
         if (sizeInput && document.activeElement !== sizeInput) sizeInput.value = part.fontSize ?? Math.round(parseFloat(getComputedStyle(sample).fontSize) || 14);
         if (colorInput && document.activeElement !== colorInput) colorInput.value = safeHexColor(part.color) || rgbToHex2(getComputedStyle(sample).color);
       }
-      box.style.display = n ? "block" : "none";
+      const nextBoxDisplay = n ? "block" : "none";
+      if (box.style.display !== nextBoxDisplay) box.style.display = nextBoxDisplay;
       if (n) {
         const r = n.getBoundingClientRect();
         Object.assign(box.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
@@ -17282,7 +18393,9 @@ body.player-only .kds-ts-grid-layer {
         partsIntervalId = null;
       }
     }
-    __lc.observe(new MutationObserver(syncParts)).observe(pill, { childList: true });
+    if (pill && !isComponentOnly) {
+      __lc.observe(new MutationObserver(syncParts)).observe(pill, { childList: true });
+    }
     function hitPart(root, x, y) {
       let best = null, area = Infinity;
       root.querySelectorAll("*").forEach((n) => {
@@ -17295,84 +18408,86 @@ body.player-only .kds-ts-grid-layer {
       });
       return best;
     }
-    __lc.on(window, "pointerdown", (e) => {
-      if (!isEditMode || isFullView || ui.contains(e.target) || e.button) return;
-      if (document.getElementById("kds-visual-builder-modal")?.classList.contains("open")) return;
-      if (e.altKey && !partsId) {
-        const hit = [...artboardElements.querySelectorAll(".el-fit")].reverse().find((f) => {
-          const r2 = f.getBoundingClientRect();
-          return e.clientX >= r2.left && e.clientX <= r2.right && e.clientY >= r2.top && e.clientY <= r2.bottom;
-        });
-        const el = hit && findEl(hit.closest("[data-el-id]").dataset.elId);
-        if (!el || el.locked) return;
-        setSelection([el.id], el.id);
-        partsId = el.id;
-        renderAll();
-      }
-      const root = partsId && partsRoot();
-      if (!root) return;
-      const r = root.parentElement.getBoundingClientRect();
-      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      const n = hitPart(root, e.clientX, e.clientY);
-      const cur = current();
-      const c = cur && cur.getBoundingClientRect();
-      const held = c && e.clientX >= c.left && e.clientX <= c.right && e.clientY >= c.top && e.clientY <= c.bottom;
-      if (!held) partSel = n ? partKey(root, n) : null;
-      const tap = held && n ? partKey(root, n) : null;
-      if (partSel) {
-        const p = partsEl().data.parts?.[partSel] || { dx: 0, dy: 0 };
-        partDrag = { x: e.clientX, y: e.clientY, dx: p.dx, dy: p.dy, c: centerDelta(), snap: deepClone(deck), moved: false, tap };
-      }
-      syncParts();
-    }, true);
-    __lc.on(window, "pointermove", (e) => {
-      if (!partDrag) return;
-      e.stopImmediatePropagation();
-      const x = e.clientX - partDrag.x, y = e.clientY - partDrag.y;
-      if (!partDrag.moved && Math.hypot(x, y) < 3) return;
-      partDrag.moved = true;
-      const d = toLocal(partsEl(), x, y), snapX = Math.abs(d.x - partDrag.c.x) < 6, snapY = Math.abs(d.y - partDrag.c.y) < 6;
-      changePart((p) => {
-        p.dx = partDrag.dx + (snapX ? partDrag.c.x : d.x);
-        p.dy = partDrag.dy + (snapY ? partDrag.c.y : d.y);
-      }, null);
-      syncParts();
-      box.style.outlineStyle = snapX || snapY ? "solid" : "dashed";
-    }, true);
-    const endDrag = () => {
-      if (partDrag?.moved) recordHistory("Move block part", partDrag.snap);
-      else if (partDrag?.tap) partSel = partDrag.tap;
-      partDrag = null;
-      box.style.outlineStyle = "dashed";
-    };
-    __lc.on(window, "pointerup", endDrag, true);
-    __lc.on(window, "pointercancel", endDrag, true);
-    ["click", "dblclick", "mousedown"].forEach((t) => __lc.on(window, t, (e) => {
-      const root = partsId && !ui.contains(e.target) && partsRoot();
-      if (!root) return;
-      const r = root.parentElement.getBoundingClientRect();
-      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+    if (!isComponentOnly) {
+      __lc.on(window, "pointerdown", (e) => {
+        if (!isEditMode || isFullView || ui.contains(e.target) || e.button) return;
+        if (isStudioModalOpen()) return;
+        if (e.altKey && !partsId) {
+          const hit = [...artboardElements.querySelectorAll(".el-fit")].reverse().find((f) => {
+            const r2 = f.getBoundingClientRect();
+            return e.clientX >= r2.left && e.clientX <= r2.right && e.clientY >= r2.top && e.clientY <= r2.bottom;
+          });
+          const el = hit && findEl(hit.closest("[data-el-id]").dataset.elId);
+          if (!el || el.locked) return;
+          setSelection([el.id], el.id);
+          partsId = el.id;
+          renderAll();
+        }
+        const root = partsId && partsRoot();
+        if (!root) return;
+        const r = root.parentElement.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
         e.preventDefault();
         e.stopImmediatePropagation();
-      }
-    }, true));
-    __lc.on(window, "keydown", (e) => {
-      if (document.getElementById("kds-visual-builder-modal")?.classList.contains("open")) return;
-      if (!partsId || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return;
-      const step = e.shiftKey ? 10 : 1;
-      const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-      if (move) changePart((p) => {
-        p.dx += move[0];
-        p.dy += move[1];
-      });
-      else if (e.key === "Escape") actions.done();
-      else if (e.key !== "Delete" && e.key !== "Backspace") return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      syncParts();
-    }, true);
+        const n = hitPart(root, e.clientX, e.clientY);
+        const cur = current();
+        const c = cur && cur.getBoundingClientRect();
+        const held = c && e.clientX >= c.left && e.clientX <= c.right && e.clientY >= c.top && e.clientY <= c.bottom;
+        if (!held) partSel = n ? partKey(root, n) : null;
+        const tap = held && n ? partKey(root, n) : null;
+        if (partSel) {
+          const p = partsEl().data.parts?.[partSel] || { dx: 0, dy: 0 };
+          partDrag = { x: e.clientX, y: e.clientY, dx: p.dx, dy: p.dy, c: centerDelta(), snap: deepClone(deck), moved: false, tap };
+        }
+        syncParts();
+      }, true);
+      __lc.on(window, "pointermove", (e) => {
+        if (!partDrag) return;
+        e.stopImmediatePropagation();
+        const x = e.clientX - partDrag.x, y = e.clientY - partDrag.y;
+        if (!partDrag.moved && Math.hypot(x, y) < 3) return;
+        partDrag.moved = true;
+        const d = toLocal(partsEl(), x, y), snapX = Math.abs(d.x - partDrag.c.x) < 6, snapY = Math.abs(d.y - partDrag.c.y) < 6;
+        changePart((p) => {
+          p.dx = partDrag.dx + (snapX ? partDrag.c.x : d.x);
+          p.dy = partDrag.dy + (snapY ? partDrag.c.y : d.y);
+        }, null);
+        syncParts();
+        box.style.outlineStyle = snapX || snapY ? "solid" : "dashed";
+      }, true);
+      const endDrag = () => {
+        if (partDrag?.moved) recordHistory("Move block part", partDrag.snap);
+        else if (partDrag?.tap) partSel = partDrag.tap;
+        partDrag = null;
+        box.style.outlineStyle = "dashed";
+      };
+      __lc.on(window, "pointerup", endDrag, true);
+      __lc.on(window, "pointercancel", endDrag, true);
+      ["click", "dblclick", "mousedown"].forEach((t) => __lc.on(window, t, (e) => {
+        const root = partsId && !ui.contains(e.target) && partsRoot();
+        if (!root) return;
+        const r = root.parentElement.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      }, true));
+      __lc.on(window, "keydown", (e) => {
+        if (isStudioModalOpen()) return;
+        if (!partsId || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return;
+        const step = e.shiftKey ? 10 : 1;
+        const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+        if (move) changePart((p) => {
+          p.dx += move[0];
+          p.dy += move[1];
+        });
+        else if (e.key === "Escape") actions.done();
+        else if (e.key !== "Delete" && e.key !== "Backspace") return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        syncParts();
+      }, true);
+    }
     function buildElementInner(el, container) {
       const definition = getComponentDefinition(el?.type);
       const contextRuntime = el ? ensureRuntime(el) : {};
@@ -17386,7 +18501,18 @@ body.player-only .kds-ts-grid-layer {
         displayText,
         helpers: COMPONENT_DEV_HELPERS,
         createElement: COMPONENT_DEV_HELPERS.createElement,
-        refresh: () => renderArtboard(),
+        refresh: () => {
+          if (isComponentOnly) {
+            const frame = document.getElementById("kds-component-frame");
+            const contentEl = frame?.querySelector(".el-content");
+            if (contentEl) {
+              buildElementContent(el, contentEl);
+              syncLiveBindings();
+            }
+            return;
+          }
+          renderArtboard();
+        },
         toast: (message, duration) => showToast(String(message || ""), duration),
         renderLegacy: () => renderLegacyElementInner(el, container)
       };
@@ -17662,8 +18788,8 @@ body.player-only .kds-ts-grid-layer {
         node.style.filter = "none";
         node.style.backgroundColor = st.bg || "transparent";
         node.style.color = st.color || "var(--ink-black)";
-        const isExplicitShapeRadius = el.type === "circle" || Number(st.radius) >= 900;
-        node.style.borderRadius = el.type === "circle" ? "9999px" : useTs && !st.geometryFixed && !isExplicitShapeRadius && Number(st.radius ?? 0) > 0 ? `var(--ts-radius, ${st.radius ?? 0}px)` : `${st.radius ?? 0}px`;
+        const isExplicitShapeRadius = el.type === "circle" || Number(st.radius) >= 900 || !!st.cornerRadiusTouched;
+        node.style.borderRadius = el.type === "circle" ? "9999px" : !isExplicitShapeRadius && !st.geometryFixed && Number(st.radius ?? 0) > 0 ? (useTs ? "var(--ts-radius, " : "var(--card-radius, ") + `${st.radius ?? 0}px)` : `${st.radius ?? 0}px`;
         node.style.border = st.borderWidth > 0 ? useTs && !st.geometryFixed ? `var(--ts-border-width, ${st.borderWidth}px) solid ${st.border || "var(--ink-black)"}` : `${st.borderWidth}px solid ${st.border || "var(--ink-black)"}` : "none";
         node.style.boxShadow = st.shadow ? useTs && !st.geometryFixed ? "var(--ts-shadow, var(--card-shadow) var(--card-shadow) 0px var(--ink-black))" : "var(--card-shadow) var(--card-shadow) 0px var(--ink-black)" : "none";
         node.style.padding = useTs && !st.geometryFixed && Number(st.padding ?? 0) > 0 ? `calc(${st.padding ?? 0}px * var(--ts-spacing-scale, 1))` : `${st.padding ?? 0}px`;
@@ -17721,7 +18847,10 @@ body.player-only .kds-ts-grid-layer {
       const rawFg = st.color || deck.theme.black;
       const isAccentText = String(st.color || "").toUpperCase() === String(deck.theme.orange || "").toUpperCase();
       const fgCandidate = isAccentText && !solid(isShape ? effectiveShapeBg : st.bg) ? ratio(deck.theme.orange, bg) >= 4.5 ? deck.theme.orange : ratio(mix(deck.theme.orange, deck.theme.black, 0.7), bg) >= 4.5 ? mix(deck.theme.orange, deck.theme.black, 0.7) : readable(deck.theme.orange, bg) : rawFg;
-      const fg = readable(fgCandidate, bg);
+      const bgUp = String(bg || "").trim().toUpperCase();
+      const isBrandOrangeBg = bgUp === "#FF5500" || bgUp === "#F50" || /^RGB\(\s*255\s*,\s*85\s*,\s*0\s*\)$/i.test(bgUp);
+      const isLightFg = /^#(FFFFFF|FFF|FBF7F0)$/i.test(String(fgCandidate || "").trim());
+      const fg = isBrandOrangeBg && isLightFg && ratio(fgCandidate, bg) >= 3 ? fgCandidate : readable(fgCandidate, bg);
       node.style.color = fg;
       if (isShape || !solid(st.bg)) return;
       const set = (k, v) => node.style.setProperty(k, v);
@@ -17734,6 +18863,406 @@ body.player-only .kds-ts-grid-layer {
       const matchesThemeBg = String(bg || "").toUpperCase() === String(deck.theme.cream || "").toUpperCase();
       const cardVizPalette = computeVizSeriesPalette(deck.theme.orange, fg, bg, matchesThemeBg ? deck.theme.vizPalette : void 0);
       cardVizPalette.forEach((col, idx) => set(`--viz-series-${idx + 1}`, col));
+    }
+    function runSafeDeclarativeAction(action, rt, parts = []) {
+      const ran = declarativeHelpers?.evaluateDeclarativeAction?.(action, rt, parts) || false;
+      if (ran && action?.variable && ["increment", "decrement", "set-variable", "toggle-variable"].includes(action.type)) {
+        parts.forEach((part) => {
+          if (part.type === "text" && part.bind === action.variable) delete rt.textOverrides[part.id];
+        });
+      }
+      return ran;
+    }
+    function createDeclarativeRuntime(element) {
+      const data = element?.data || {};
+      const variables = /* @__PURE__ */ Object.create(null);
+      (data.variables || []).forEach((v) => {
+        if (v && typeof v.name === "string" && !["__proto__", "constructor", "prototype"].includes(v.name)) {
+          variables[v.name] = v.value;
+        }
+      });
+      const visibility = /* @__PURE__ */ Object.create(null);
+      (data.elements || []).forEach((part) => {
+        if (part?.hidden && part.id) visibility[part.id] = false;
+      });
+      return { visibility, textOverrides: /* @__PURE__ */ Object.create(null), variables, values: /* @__PURE__ */ Object.create(null), message: "" };
+    }
+    function renderDeclarativeVisualBlock(element, container, ctx) {
+      const ROLE_CSS = visualBuilderHelpers.THEME_ROLE_CSS;
+      const roleCss = (role, fb, fallbackVar = "transparent") => {
+        if (role && Object.prototype.hasOwnProperty.call(ROLE_CSS, role)) return ROLE_CSS[role];
+        if (!fb) return fallbackVar;
+        const clean = fb === "transparent" ? "transparent" : sanitizeSafeColor2(fb);
+        return clean || fallbackVar;
+      };
+      const interp = (text, vars) => {
+        const s = String(text ?? "");
+        if (!s.includes("{{")) return s;
+        return s.replace(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g, (m, k) => vars && Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] === void 0 || vars[k] === null ? "" : String(vars[k]) : m);
+      };
+      const actionsOf = (p) => Array.isArray(p.actions) && p.actions.length ? p.actions : p.action ? [p.action] : [];
+      const safeData = element?.data || {};
+      const rt = ctx.runtime || {};
+      const parts = Array.isArray(safeData.elements) ? safeData.elements : [];
+      rt.visibility = rt.visibility || /* @__PURE__ */ Object.create(null);
+      rt.textOverrides = rt.textOverrides || /* @__PURE__ */ Object.create(null);
+      rt.variables = rt.variables || /* @__PURE__ */ Object.create(null);
+      rt.values = rt.values || /* @__PURE__ */ Object.create(null);
+      (safeData.variables || []).forEach((v) => {
+        if (v && typeof v.name === "string" && !["__proto__", "constructor", "prototype"].includes(v.name) && !(v.name in rt.variables)) {
+          rt.variables[v.name] = v.value;
+        }
+      });
+      parts.forEach((p) => {
+        if (p?.id && rt.visibility[p.id] === void 0 && p.hidden) rt.visibility[p.id] = false;
+      });
+      const root = document.createElement("div");
+      root.style.cssText = "position:relative;width:100%;height:100%;overflow:hidden;box-sizing:border-box;font-family:inherit;color:var(--ink-black);";
+      const scaleW = Math.max(1, Number(safeData.width) || 800), scaleH = Math.max(1, Number(safeData.height) || 450);
+      if (safeData.title || safeData.subtitle) {
+        const heading = document.createElement("div");
+        heading.style.cssText = "position:absolute;left:2%;right:2%;top:2%;z-index:1001;pointer-events:none;padding:4px 8px;background:color-mix(in srgb,var(--bg-cream) 92%,transparent);color:var(--ink-black);border-radius:6px;";
+        if (safeData.title) {
+          const title = document.createElement("div");
+          title.textContent = interp(safeData.title, rt.variables);
+          title.style.cssText = "font-size:15px;font-weight:800;line-height:1.2";
+          heading.appendChild(title);
+        }
+        if (safeData.subtitle) {
+          const sub = document.createElement("div");
+          sub.textContent = interp(safeData.subtitle, rt.variables);
+          sub.style.cssText = "font-size:11px;color:var(--ink-muted)";
+          heading.appendChild(sub);
+        }
+        root.appendChild(heading);
+      }
+      const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+      const rawTextFor = (p) => has(rt.textOverrides, p.id) ? rt.textOverrides[p.id] : p.type === "text" && p.bind && !String(p.text || "").includes("{{") ? rt.variables[p.bind] ?? p.text ?? "" : p.text ?? "";
+      const refreshAll = () => {
+        if (typeof ctx.refresh === "function") ctx.refresh();
+      };
+      const runActions2 = (p) => {
+        let anyRan = false;
+        actionsOf(p).forEach((act) => {
+          if (runSafeDeclarativeAction(act, rt, parts)) anyRan = true;
+        });
+        if (anyRan) refreshAll();
+      };
+      parts.forEach((p) => {
+        if (!p || !p.id || rt.visibility[p.id] === false) return;
+        const isCircle = p.type === "shape" && p.shapeKind === "circle";
+        const isPill = p.type === "shape" && p.shapeKind === "pill";
+        const isDiamond = p.type === "shape" && p.shapeKind === "diamond";
+        const node = document.createElement(p.type === "button" ? "button" : "div");
+        if (p.type === "button") node.type = "button";
+        node.dataset.visualPart = p.id;
+        Object.assign(node.style, {
+          position: "absolute",
+          left: Number(p.x || 0) / scaleW * 100 + "%",
+          top: Number(p.y || 0) / scaleH * 100 + "%",
+          width: Number(p.w || 100) / scaleW * 100 + "%",
+          height: Number(p.h || 40) / scaleH * 100 + "%",
+          boxSizing: "border-box",
+          overflow: "hidden",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: p.align === "left" ? "flex-start" : p.align === "right" ? "flex-end" : "center",
+          padding: p.type === "image" || p.type === "divider" || p.type === "progress" || p.type === "toggle" || p.type === "slider" ? "0" : "8px 12px",
+          margin: "0",
+          fontFamily: "inherit",
+          fontSize: `${Math.max(8, Math.min(120, Number(p.fontSize) || 16))}px`,
+          fontWeight: p.bold ? "800" : "500",
+          textAlign: p.align === "left" || p.align === "right" ? p.align : "center",
+          color: roleCss(p.colorRole, p.color, "var(--theme-ink, var(--ink-black))"),
+          background: roleCss(p.bgRole, p.bg, "var(--theme-surface-soft, var(--surface-soft))"),
+          border: `${Math.max(0, Math.min(24, Number(p.borderWidth) || 0))}px solid ${roleCss(p.borderRole, p.border, "transparent")}`,
+          borderRadius: isCircle ? "9999px" : isPill ? "999px" : `${Math.max(0, Number(p.radius) || 0)}px`,
+          clipPath: isDiamond ? "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)" : "",
+          cursor: p.type === "button" ? "pointer" : "default",
+          textDecoration: "none"
+        });
+        if (p.type === "image") {
+          const cleanSrc = safeImgSrc2(p.src || "");
+          if (cleanSrc) {
+            const img = document.createElement("img");
+            img.src = cleanSrc;
+            img.alt = String(p.alt || "");
+            img.style.cssText = "width:100%;height:100%;object-fit:cover";
+            img.onerror = () => {
+              img.replaceWith(Object.assign(document.createElement("div"), { textContent: p.alt || "Image unavailable", style: "font-size:11px;opacity:.65;padding:8px;text-align:center" }));
+            };
+            node.appendChild(img);
+          }
+        } else if (p.type === "divider") {
+        } else if (p.type === "input") {
+          const input = document.createElement("input");
+          input.type = "text";
+          input.placeholder = String(p.placeholder || "");
+          input.value = String(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] ?? "" : "") ?? p.value ?? "");
+          input.style.cssText = "width:100%;height:100%;min-width:0;border:0;outline:none;background:transparent;color:inherit;font:inherit;padding:0 6px";
+          input.addEventListener("input", () => {
+            rt.values[p.id] = input.value;
+            if (p.bind) {
+              rt.variables[p.bind] = input.value;
+              refreshAll();
+            }
+          });
+          node.appendChild(input);
+        } else if (p.type === "slider") {
+          const mn = Number(p.min ?? 0), mx = Number(p.max ?? 100);
+          const val = Number(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] ?? p.value ?? mn : p.value ?? mn));
+          const wrap = document.createElement("div");
+          wrap.style.cssText = "width:100%;display:grid;gap:4px;padding:4px 8px;box-sizing:border-box";
+          const top = document.createElement("div");
+          top.style.cssText = "display:flex;justify-content:space-between;align-items:center;font-size:0.9em;gap:6px";
+          const lbl = document.createElement("span");
+          lbl.textContent = interp(rawTextFor(p), rt.variables) || "Slider";
+          const num = document.createElement("span");
+          num.textContent = String(val);
+          num.style.fontVariantNumeric = "tabular-nums";
+          top.append(lbl, num);
+          const input = document.createElement("input");
+          input.type = "range";
+          input.min = String(mn);
+          input.max = String(mx);
+          input.value = String(val);
+          input.style.cssText = "width:100%;margin:0;accent-color:" + roleCss(p.colorRole, p.color, "var(--theme-accent, var(--accent-orange))");
+          input.addEventListener("input", () => {
+            const n = Number(input.value);
+            rt.values[p.id] = n;
+            num.textContent = String(n);
+            if (p.bind) {
+              rt.variables[p.bind] = n;
+              refreshAll();
+            }
+          });
+          wrap.append(top, input);
+          node.style.color = "var(--ink-black)";
+          node.appendChild(wrap);
+        } else if (p.type === "progress") {
+          const mn = Number(p.min ?? 0), mx = Math.max(mn + 1e-4, Number(p.max ?? 100));
+          const val = Number(p.bind && p.bind in rt.variables ? rt.variables[p.bind] : p.value ?? mn);
+          const pct = Math.max(0, Math.min(100, (val - mn) / (mx - mn) * 100));
+          const trackBg = roleCss(p.bgRole, p.bg, "var(--theme-surface-soft, var(--surface-soft))");
+          const trackBorder = `${Math.max(0, Number(p.borderWidth) || 0)}px solid ${roleCss(p.borderRole, p.border, "transparent")}`;
+          const trackRadius = `${Math.max(4, Number(p.radius) || 999)}px`;
+          node.style.background = "transparent";
+          node.style.border = "0";
+          node.style.borderRadius = "0";
+          node.style.overflow = "visible";
+          const wrap = document.createElement("div");
+          wrap.style.cssText = "width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;gap:6px;box-sizing:border-box";
+          const txt = document.createElement("div");
+          txt.style.cssText = "width:100%;display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:inherit;font-weight:inherit;color:var(--ink-black);line-height:1.15";
+          const lSpan = document.createElement("span");
+          lSpan.textContent = interp(rawTextFor(p), rt.variables) || "Progress";
+          lSpan.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+          const pSpan = document.createElement("span");
+          pSpan.textContent = `${Math.round(pct)}%`;
+          pSpan.style.cssText = "font-variant-numeric:tabular-nums;flex-shrink:0";
+          txt.append(lSpan, pSpan);
+          const track = document.createElement("div");
+          track.style.cssText = `position:relative;width:100%;flex:1;min-height:12px;max-height:20px;background:${trackBg};border:${trackBorder};border-radius:${trackRadius};overflow:hidden;box-sizing:border-box`;
+          const bar = document.createElement("div");
+          bar.style.cssText = `position:absolute;left:0;top:0;bottom:0;width:${pct.toFixed(1)}%;background:${roleCss(p.colorRole, p.color, "var(--theme-accent, var(--accent-orange))")};border-radius:${trackRadius};transition:width .18s ease`;
+          track.appendChild(bar);
+          wrap.append(txt, track);
+          node.appendChild(wrap);
+        } else if (p.type === "toggle") {
+          const on = Boolean(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] : p.value));
+          const acc = roleCss(p.colorRole, p.color, "var(--theme-accent, var(--accent-orange))");
+          const btn2 = document.createElement("button");
+          btn2.type = "button";
+          btn2.style.cssText = "width:100%;height:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px;border:0;background:transparent;color:var(--ink-black);font:inherit;cursor:pointer";
+          const lbl = document.createElement("span");
+          lbl.textContent = interp(rawTextFor(p), rt.variables) || "Toggle";
+          const track = document.createElement("span");
+          track.style.cssText = `flex-shrink:0;width:36px;height:20px;border-radius:999px;background:${on ? acc : "color-mix(in srgb,var(--ink-black) 22%,transparent)"};position:relative`;
+          const knob = document.createElement("span");
+          knob.style.cssText = `position:absolute;top:2px;left:${on ? "18px" : "2px"};width:16px;height:16px;border-radius:999px;background:var(--bg-cream);box-shadow:0 1px 2px rgba(0,0,0,.25)`;
+          track.appendChild(knob);
+          btn2.append(lbl, track);
+          btn2.addEventListener("click", () => {
+            const next = !on;
+            rt.values[p.id] = next;
+            if (p.bind) rt.variables[p.bind] = next;
+            actionsOf(p).forEach((act) => {
+              runSafeDeclarativeAction(act, rt, parts);
+            });
+            refreshAll();
+          });
+          node.appendChild(btn2);
+        } else {
+          const span = document.createElement("span");
+          span.style.cssText = "max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.25";
+          span.textContent = interp(rawTextFor(p), rt.variables);
+          node.appendChild(span);
+        }
+        if (p.type === "button") node.addEventListener("click", () => runActions2(p));
+        root.appendChild(node);
+      });
+      if (rt.message) {
+        const msg = document.createElement("div");
+        msg.textContent = interp(rt.message, rt.variables);
+        msg.style.cssText = "position:absolute;left:50%;transform:translateX(-50%);bottom:12px;max-width:86%;padding:6px 14px;background:var(--ink-black);color:var(--bg-cream);border:1.5px solid var(--surface-border);border-radius:999px;font-size:12px;font-weight:700;z-index:1000;box-shadow:0 4px 14px rgba(0,0,0,.28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
+        root.appendChild(msg);
+      }
+      container.replaceChildren(root);
+    }
+    function initStandaloneComponent() {
+      const frame = document.getElementById("kds-component-frame");
+      const host = document.getElementById("kds-component-host");
+      if (!frame || !host || !embeddedComponentEl) return () => {
+      };
+      let payload = null;
+      try {
+        payload = JSON.parse(embeddedComponentEl.textContent || "{}");
+      } catch (err) {
+        console.error("Could not parse standalone component payload:", err);
+      }
+      if (!payload || !payload.element || typeof payload.element !== "object") {
+        frame.innerHTML = '<div style="padding:20px;border:1.5px solid #121212;border-radius:10px;background:#FBF7F0;font-family:monospace;font-size:13px;">Could not load exported component data.</div>';
+        return () => {
+        };
+      }
+      const meta = payload.meta || {};
+      const el = deepClone(payload.element);
+      el.id = String(el.id || uid("el"));
+      const minimalTheme = themeHelpers.resolveThemeConfig(payload.theme || {});
+      minimalTheme.pattern = "solid";
+      delete minimalTheme.layoutGrid;
+      delete minimalTheme.decorations;
+      delete minimalTheme.canvas;
+      delete minimalTheme.motion;
+      standaloneSnapshotSlides = Array.isArray(payload.fallback?.snapshotSlides) ? payload.fallback.snapshotSlides : null;
+      if (payload.declarativeComponent) {
+        const checked = declarativeHelpers?.validateDeclarativeRecord?.(payload.declarativeComponent);
+        if (checked?.ok) {
+          const rec = checked.value;
+          const m = rec.visualModel;
+          registerComponent({
+            type: rec.type,
+            name: rec.name,
+            description: "Custom declarative component",
+            category: "interactive",
+            version: rec.version || 1,
+            width: m.width || 800,
+            height: m.height || 450,
+            defaultData: () => deepClone(m),
+            createRuntime: createDeclarativeRuntime,
+            render: renderDeclarativeVisualBlock,
+            visualTemplate: true,
+            catalog: false
+          }, { replace: true });
+        }
+      }
+      const root = document.documentElement;
+      const rootVars = themeHelpers.themeToCssVars(minimalTheme);
+      Object.entries(rootVars).forEach(([k, val]) => root.style.setProperty(k, val));
+      if (minimalTheme.themeStudio && themeStudioHelpers?.buildTypographyGeometryCssVars) {
+        const tsVars = themeStudioHelpers.buildTypographyGeometryCssVars(minimalTheme);
+        Object.entries(tsVars).forEach(([k, val]) => root.style.setProperty(k, val));
+      }
+      root.dataset.themeDark = rootVars["--theme-is-dark"] || "0";
+      root.dataset.themeId = minimalTheme.id || "";
+      document.body.style.backgroundColor = "var(--theme-surface, var(--bg-cream))";
+      document.title = `${meta.name || "Interactive Component"} \u2014 Kinetic Component`;
+      const initialVars = payload.initialVars && typeof payload.initialVars === "object" ? payload.initialVars : {};
+      deck = {
+        id: "synthetic-component-deck",
+        title: String(meta.name || "Component"),
+        theme: minimalTheme,
+        vars: Object.entries(initialVars).map(([name, value]) => ({ name, value })),
+        mediaLibrary: [],
+        slides: [{
+          id: "synthetic-slide",
+          title: String(meta.name || "Component"),
+          bg: minimalTheme.cream,
+          pattern: "solid",
+          script: "",
+          elements: [el]
+        }],
+        currentSlideId: "synthetic-slide"
+      };
+      isEditMode = false;
+      testingId = null;
+      resetInteractionRuntime();
+      Object.entries(initialVars).forEach(([k, v]) => {
+        if (!["__proto__", "constructor", "prototype"].includes(k)) {
+          iRuntime.vars[k] = v;
+        }
+      });
+      const node = document.createElement("div");
+      node.className = "el-node";
+      node.dataset.elId = el.id;
+      node.dataset.elType = String(el.type || "");
+      const content = document.createElement("div");
+      content.className = "el-content w-full h-full";
+      node.appendChild(content);
+      const def = getComponentDefinition(el.type);
+      frame.replaceChildren(node);
+      renderedElementNodes.clear();
+      renderedElementNodes.set(el.id, node);
+      const isKnownStatic = ["text", "pill", "rect", "circle", "shape", "triangle", "arrow", "divider", "image"].includes(el.type);
+      if (!def && !isKnownStatic) {
+        node.style.width = `${Math.max(120, Number(el.w) || 480)}px`;
+        node.style.height = `${Math.max(80, Number(el.h) || 240)}px`;
+        content.innerHTML = `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;border:1.5px solid var(--ink-black);border-radius:12px;background:var(--surface-soft);font-family:var(--font-mono);font-size:12px;">Component type "${escHtml2(String(el.type || "unknown"))}" is unavailable in this standalone export.</div>`;
+      } else {
+        try {
+          if (def) el.data = normalizeComponentData(el.type, el.data || {}, { deck, slide: deck.slides[0], element: el });
+        } catch (err) {
+          console.warn("Component normalization fallback:", err);
+        }
+        applyElementBoxStyle(node, el, deck.slides[0]);
+        node.style.position = "relative";
+        node.style.left = "0";
+        node.style.top = "0";
+        node.style.margin = "0";
+        buildElementContent(el, content);
+        syncLiveBindings();
+        if (Array.isArray(el.actions) && el.actions.some((a) => a && a.on === "enter")) {
+          fireEnter();
+        }
+      }
+      const fitComponentToViewport = () => {
+        const w = Math.max(24, Number(el.w) || 600);
+        const h = Math.max(24, Number(el.h) || 360);
+        const rad = (Number(el.rot) || 0) * Math.PI / 180;
+        const bbW = Math.abs(w * Math.cos(rad)) + Math.abs(h * Math.sin(rad));
+        const bbH = Math.abs(w * Math.sin(rad)) + Math.abs(h * Math.cos(rad));
+        const cs = getComputedStyle(host);
+        const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+        const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+        const availW = Math.max(120, window.innerWidth - padX);
+        const availH = Math.max(120, window.innerHeight - padY);
+        const scale = Math.min(1, availW / bbW, availH / bbH);
+        frame.style.width = `${Math.round(bbW)}px`;
+        frame.style.height = `${Math.round(bbH)}px`;
+        frame.style.transform = scale < 0.999 ? `scale(${scale.toFixed(4)})` : "";
+      };
+      fitComponentToViewport();
+      __lc.on(window, "resize", fitComponentToViewport);
+      if (el.type === "code-walk") {
+        __lc.on(window, "keydown", (e) => {
+          if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || "") || e.target?.isContentEditable) return;
+          if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+            if (handleCodeWalkStepNavigation(el, 1)) e.preventDefault();
+          } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+            if (handleCodeWalkStepNavigation(el, -1)) e.preventDefault();
+          }
+        });
+      }
+      return () => {
+        clearWidgetTimers();
+        clearEnterTimers();
+        __intervals.forEach((id) => __lc.clearInterval(id));
+        __disposed = true;
+        __lc.dispose?.();
+      };
+    }
+    if (isComponentOnly) {
+      return initStandaloneComponent();
     }
     function updateSelectionOverlay() {
       const list = getSelectedElements();
@@ -17810,6 +19339,7 @@ body.player-only .kds-ts-grid-layer {
           ${isWidget ? `<button data-act="test" class="${testingId === el.id ? "pill-active" : ""}" title="Try this block here without leaving the editor">&#9654; ${testingId === el.id ? "DONE" : "TRY"}</button>` : ""}
           ${isWidget || isConnector || isShape ? `<button data-act="customize" title="${isConnector ? "Connect two elements & style line" : isShape ? "Change shape, hollow/fill, dashed border" : "Edit this block's text and options"}">&#9881; ${isConnector ? "CONNECT" : isShape ? "SHAPE" : "CONTENT"}</button>` : ""}
           ${canSaveBlock ? `<button data-act="save-block" title="Turn this element into a reusable block in My Blocks">BLOCK</button>` : ""}
+          <button data-act="export" title="Export this component as an independent standalone HTML file">EXPORT</button>
           <button data-act="dup" title="Duplicate (Ctrl+D)">CLONE</button>
           <button data-act="lock" title="Lock / Unlock position">${el.locked ? "UNLOCK" : "LOCK"}</button>
           <button data-act="del" class="pill-danger" title="Delete (Del)">DEL</button>
@@ -17972,117 +19502,121 @@ body.player-only .kds-ts-grid-layer {
     }
     let dragSlideIdx = null;
     const filmstripThumbCache = /* @__PURE__ */ new Map();
+    const filmstripCardCache = /* @__PURE__ */ new Map();
+    function getOrCreateFilmCard(thumbKey) {
+      let entry = filmstripCardCache.get(thumbKey);
+      if (entry) return entry;
+      const card = document.createElement("div");
+      card.draggable = true;
+      card.className = "film";
+      const num = document.createElement("span");
+      num.className = "num";
+      const more = document.createElement("button");
+      more.textContent = "\u22EF";
+      more.title = "Slide options";
+      const getIdx = () => Number(card.dataset.slideIdx);
+      const menu = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const idx = getIdx();
+        const total = deck.slides.length;
+        openMenu(e.clientX, e.clientY, [
+          ["Duplicate slide", () => duplicateSlide(idx)],
+          ["Move left", () => moveSlide(idx, idx - 1), idx === 0],
+          ["Move right", () => moveSlide(idx, idx + 1), idx === total - 1],
+          ["Delete slide", () => deleteSlide(idx), total < 2]
+        ]);
+      };
+      more.onclick = menu;
+      card.oncontextmenu = menu;
+      card.addEventListener("dragstart", (e) => {
+        dragSlideIdx = getIdx();
+        try {
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", String(dragSlideIdx));
+        } catch (_) {
+        }
+      });
+      card.addEventListener("dragover", (e) => {
+        const idx = getIdx();
+        if (dragSlideIdx === null || dragSlideIdx === idx) return;
+        e.preventDefault();
+        card.classList.add("film-drop-target");
+      });
+      card.addEventListener("dragleave", () => card.classList.remove("film-drop-target"));
+      card.addEventListener("drop", (e) => {
+        e.preventDefault();
+        card.classList.remove("film-drop-target");
+        const idx = getIdx();
+        if (dragSlideIdx !== null && dragSlideIdx !== idx) {
+          const from = dragSlideIdx;
+          dragSlideIdx = null;
+          moveSlide(from, idx);
+        }
+      });
+      card.addEventListener("dragend", () => {
+        dragSlideIdx = null;
+        filmstripList.querySelectorAll(".film-drop-target").forEach((x) => x.classList.remove("film-drop-target"));
+      });
+      card.addEventListener("click", () => {
+        goToSlideById(card.dataset.slideId);
+      });
+      card.append(num, more);
+      entry = { card, num, more, thumbNode: null };
+      filmstripCardCache.set(thumbKey, entry);
+      return entry;
+    }
     function renderFilmstrip() {
       const curIdx = getSlideIndex();
-      const total = deck.slides.length;
       updateSlideCounters();
       if (!isEditMode) return;
-      filmstripList.innerHTML = "";
       const liveThumbIds = /* @__PURE__ */ new Set();
       const themeSignature = JSON.stringify(deck.theme || {});
+      const existing = filmstripList.children;
+      const needsReorder = existing.length !== deck.slides.length || deck.slides.some((s, i) => existing[i]?.dataset?.slideId !== String(s.id));
+      const activeSlide = getCurrentSlide();
       deck.slides.forEach((s, idx) => {
         const thumbKey = String(s.id);
         liveThumbIds.add(thumbKey);
-        const thumbSignature = themeSignature + "|" + JSON.stringify(s);
         let cachedThumb = filmstripThumbCache.get(thumbKey);
-        if (!cachedThumb || cachedThumb.signature !== thumbSignature) {
-          cachedThumb = { signature: thumbSignature, node: thumbOf(s) };
-          filmstripThumbCache.set(thumbKey, cachedThumb);
+        const canSkipStringify = !filmstripThumbsDirty && s !== activeSlide && cachedThumb && cachedThumb.slideRef === s && cachedThumb.themeSig === themeSignature;
+        if (!canSkipStringify) {
+          const thumbSignature = themeSignature + "|" + JSON.stringify(s);
+          if (!cachedThumb || cachedThumb.signature !== thumbSignature) {
+            cachedThumb = { signature: thumbSignature, slideRef: s, themeSig: themeSignature, node: thumbOf(s) };
+            filmstripThumbCache.set(thumbKey, cachedThumb);
+          } else {
+            cachedThumb.slideRef = s;
+            cachedThumb.themeSig = themeSignature;
+          }
         }
+        const entry = getOrCreateFilmCard(thumbKey);
+        const { card, num } = entry;
+        card.dataset.slideId = thumbKey;
+        card.dataset.slideIdx = String(idx);
         const active = idx === curIdx;
-        const card = document.createElement("div");
-        card.draggable = true;
-        card.className = `group relative shrink-0 w-40 h-14 rounded-lg border-[1.5px] p-1.5 flex flex-col justify-between cursor-pointer transition-all ${active ? "border-orange bg-obsidian text-cream shadow-[2.5px_2.5px_0_var(--accent-orange)]" : "border-obsidian bg-cream hover:bg-soft"}`;
-        card.innerHTML = `
-            <div class="flex items-center justify-between font-mono-code text-[9px]">
-              <span class="font-bold text-orange">${String(idx + 1).padStart(2, "0")}</span>
-              <div class="flex items-center gap-0.5 opacity-60 group-hover:opacity-100 transition-opacity">
-                ${idx > 0 ? '<button data-sact="left" class="px-1.5 py-1 text-[10px] rounded border border-obsidian/30 hover:bg-orange hover:text-cream" title="Move slide left">&lsaquo;</button>' : ""}
-                ${idx < total - 1 ? '<button data-sact="right" class="px-1.5 py-1 text-[10px] rounded border border-obsidian/30 hover:bg-orange hover:text-cream" title="Move slide right">&rsaquo;</button>' : ""}
-                <button data-sact="dup" class="px-1.5 py-1 text-[10px] rounded border border-obsidian/30 hover:bg-orange hover:text-cream" title="Duplicate slide">COPY</button>
-                ${total > 1 ? '<button data-sact="del" class="px-1.5 py-1 text-[10px] rounded border border-obsidian/30 hover:bg-[#D92626] hover:text-cream" title="Delete slide">DEL</button>' : ""}
-              </div>
-            </div>
-            <div class="font-display text-[11px] font-bold truncate">${escHtml2(s.title)}</div>
-          `;
-        card.addEventListener("dragstart", (e) => {
-          dragSlideIdx = idx;
-          try {
-            e.dataTransfer.effectAllowed = "move";
-            e.dataTransfer.setData("text/plain", String(idx));
-          } catch (_) {
-          }
-        });
-        card.addEventListener("dragover", (e) => {
-          if (dragSlideIdx === null || dragSlideIdx === idx) return;
-          e.preventDefault();
-          card.classList.add("film-drop-target");
-        });
-        card.addEventListener("dragleave", () => card.classList.remove("film-drop-target"));
-        card.addEventListener("drop", (e) => {
-          e.preventDefault();
-          card.classList.remove("film-drop-target");
-          if (dragSlideIdx !== null && dragSlideIdx !== idx) {
-            const from = dragSlideIdx;
-            dragSlideIdx = null;
-            moveSlide(from, idx);
-          }
-        });
-        card.addEventListener("dragend", () => {
-          dragSlideIdx = null;
-          filmstripList.querySelectorAll(".film-drop-target").forEach((x) => x.classList.remove("film-drop-target"));
-        });
-        card.addEventListener("click", (e) => {
-          const act = e.target.closest("button")?.dataset.sact;
-          if (act === "left") {
-            e.stopPropagation();
-            moveSlide(idx, idx - 1);
-            return;
-          }
-          if (act === "right") {
-            e.stopPropagation();
-            moveSlide(idx, idx + 1);
-            return;
-          }
-          if (act === "dup") {
-            e.stopPropagation();
-            duplicateSlide(idx);
-            return;
-          }
-          if (act === "del") {
-            e.stopPropagation();
-            deleteSlide(idx);
-            return;
-          }
-          goToSlideById(s.id);
-        });
-        card.className = "film" + (idx === curIdx ? " on" : "");
-        card.title = s.title;
-        card.innerHTML = "";
-        const more = document.createElement("button");
-        more.textContent = "\u22EF";
-        more.title = "Slide options";
-        const menu = (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          openMenu(e.clientX, e.clientY, [
-            ["Duplicate slide", () => duplicateSlide(idx)],
-            ["Move left", () => moveSlide(idx, idx - 1), idx === 0],
-            ["Move right", () => moveSlide(idx, idx + 1), idx === total - 1],
-            ["Delete slide", () => deleteSlide(idx), total < 2]
-          ]);
-        };
-        more.onclick = menu;
-        card.oncontextmenu = menu;
-        const num = document.createElement("span");
-        num.className = "num";
-        num.textContent = idx + 1;
-        card.append(cachedThumb.node, num, more);
-        filmstripList.appendChild(card);
+        if (card.classList.contains("on") !== active) card.classList.toggle("on", active);
+        if (card.title !== s.title) card.title = s.title;
+        const idxLabel = String(idx + 1);
+        if (num.textContent !== idxLabel) num.textContent = idxLabel;
+        if (entry.thumbNode !== cachedThumb.node) {
+          if (entry.thumbNode) entry.thumbNode.replaceWith(cachedThumb.node);
+          else card.prepend(cachedThumb.node);
+          entry.thumbNode = cachedThumb.node;
+        }
+        if (needsReorder) filmstripList.appendChild(card);
       });
-      for (const id of filmstripThumbCache.keys()) {
-        if (!liveThumbIds.has(id)) filmstripThumbCache.delete(id);
+      filmstripThumbsDirty = false;
+      for (const id of [...filmstripThumbCache.keys()]) {
+        if (!liveThumbIds.has(id)) {
+          filmstripCardCache.get(id)?.card.remove();
+          filmstripThumbCache.delete(id);
+          filmstripCardCache.delete(id);
+        }
       }
+      [...filmstripList.children].forEach((ch) => {
+        if (!liveThumbIds.has(ch.dataset?.slideId)) ch.remove();
+      });
     }
     function describeElement(el) {
       const d = el.data || {};
@@ -18091,14 +19625,20 @@ body.player-only .kds-ts-grid-layer {
       return clean ? `${el.type.replace("-", " ")}: ${clean}` : el.type.replace("-", " ");
     }
     function renderLayers() {
+      const layersPanel = layersList.closest('[data-rail-panel="layers"]');
+      if (railDrawer.classList.contains("hidden") || layersPanel?.classList.contains("hidden")) {
+        layersDirty = true;
+        return;
+      }
+      layersDirty = false;
       const slide = getCurrentSlide();
       if (!slide) return;
       const ordered = [...slide.elements].sort((a, b) => (b.z || 0) - (a.z || 0));
-      layersList.innerHTML = "";
       if (!ordered.length) {
         layersList.innerHTML = '<div class="text-muted text-[10px] py-4 text-center">No elements on this slide.</div>';
         return;
       }
+      const frag = document.createDocumentFragment();
       ordered.forEach((el) => {
         const row = document.createElement("div");
         const active = selectedIds.has(el.id);
@@ -18111,8 +19651,9 @@ body.player-only .kds-ts-grid-layer {
         row.addEventListener("click", (e) => {
           selectElement(el.id, e.shiftKey);
         });
-        layersList.appendChild(row);
+        frag.appendChild(row);
       });
+      layersList.replaceChildren(frag);
     }
     const renderAllHooks = /* @__PURE__ */ new Set();
     renderAllHooks.add(syncParts);
@@ -18752,6 +20293,8 @@ body.player-only .kds-ts-grid-layer {
         if (window.KineticVisualBuilder?.openFromModel) {
           window.KineticVisualBuilder.openFromModel(model);
         }
+      } else if (act === "export") {
+        openComponentExportModal(el);
       } else if (act === "dup") {
         duplicateSelectedElement();
       } else if (act === "lock") {
@@ -18763,6 +20306,160 @@ body.player-only .kds-ts-grid-layer {
       } else if (act === "del") {
         deleteSelectedElement();
       }
+    }
+    let activeComponentExportAnalysis = null;
+    function closeComponentExportModal() {
+      const modal = document.getElementById("component-export-modal");
+      if (modal) modal.classList.remove("open");
+      activeComponentExportAnalysis = null;
+    }
+    function ensureComponentExportModal() {
+      let modal = document.getElementById("component-export-modal");
+      if (modal) return modal;
+      modal = document.createElement("div");
+      modal.id = "component-export-modal";
+      modal.setAttribute("role", "dialog");
+      modal.setAttribute("aria-modal", "true");
+      modal.setAttribute("aria-labelledby", "component-export-title");
+      modal.innerHTML = `
+          <div class="kds-modal-card">
+            <div class="kds-modal-head">
+              <span id="component-export-title">EXPORT COMPONENT</span>
+              <button type="button" data-cexp-close aria-label="Close export dialog">Close</button>
+            </div>
+            <div class="kds-modal-body">
+              <div id="component-export-body"></div>
+            </div>
+          </div>
+        `;
+      document.body.appendChild(modal);
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) closeComponentExportModal();
+      });
+      modal.querySelector("[data-cexp-close]")?.addEventListener("click", closeComponentExportModal);
+      modal.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          closeComponentExportModal();
+        }
+      });
+      return modal;
+    }
+    async function downloadActiveComponentExport() {
+      const analysis = activeComponentExportAnalysis;
+      if (!analysis || typeof deps.buildStandaloneComponentHtml !== "function") return;
+      const btn2 = document.getElementById("btn-component-export-download");
+      if (btn2) {
+        btn2.disabled = true;
+        btn2.textContent = "Exporting...";
+      }
+      try {
+        const out = await deps.buildStandaloneComponentHtml({
+          filename: analysis.filename,
+          title: analysis.componentName,
+          payload: analysis.payload
+        });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([out.html], { type: "text/html;charset=utf-8" }));
+        link.download = out.filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+        closeComponentExportModal();
+        showToast(`EXPORTED ${out.filename.toUpperCase()}`);
+      } catch (err) {
+        console.error(err);
+        showToast("EXPORT FAILED: " + (err?.message || "Unable to export component"), 5e3);
+        if (btn2) {
+          btn2.disabled = false;
+          btn2.textContent = "Download HTML";
+        }
+      }
+    }
+    function openComponentExportModal(el) {
+      if (!el || typeof deps.componentExportHelpers?.analyzeComponentExport !== "function") return;
+      if (editingTextId) finishInlineTextEdit();
+      const slide = getCurrentSlide();
+      const def = getComponentDefinition(el.type);
+      const declRecords = window.KineticComponentManager?.getDeclarativeRecords?.() || [];
+      const declRecord = declRecords.find((r) => r && r.type === el.type) || null;
+      const legacyRecords = window.KineticComponentManager?.getLegacyRecords?.() || [];
+      const isLegacyQuarantined = legacyRecords.some((r) => r && r.type === el.type);
+      const externalVarWriters = [];
+      (deck.slides || []).forEach((sl) => {
+        (sl.elements || []).forEach((other) => {
+          if (!other || other.id === el.id) return;
+          const d = other.data || {};
+          if (d.varName) externalVarWriters.push(String(d.varName));
+          if (d.scoreVar) externalVarWriters.push(String(d.scoreVar));
+          if (d.selectedVar) externalVarWriters.push(String(d.selectedVar));
+          if (d.traceVar) externalVarWriters.push(String(d.traceVar));
+          if (d.traceYVar) externalVarWriters.push(String(d.traceYVar));
+          if (d.costVar) externalVarWriters.push(String(d.costVar));
+          if (Array.isArray(other.actions)) {
+            other.actions.forEach((a) => {
+              if (a && (a.type === "setvar" || a.type === "addvar") && a.name) externalVarWriters.push(String(a.name));
+            });
+          }
+        });
+      });
+      const bakedArrowPts = el.type === "arrow" && el.data?.fromId && el.data?.toId ? resolveConnectorPts(el, slide) : null;
+      const analysis = deps.componentExportHelpers.analyzeComponentExport({
+        element: el,
+        deck,
+        currentVars: iRuntime.vars,
+        componentMeta: def ? { type: def.type, name: def.name, category: def.category, version: def.version } : void 0,
+        bakedArrowPts,
+        declarativeRecord: declRecord,
+        isLegacyQuarantined,
+        externalVarWriters
+      });
+      activeComponentExportAnalysis = analysis;
+      const modal = ensureComponentExportModal();
+      const body = modal.querySelector("#component-export-body");
+      const warningsHtml = analysis.warnings.length ? `<div class="kds-export-warnings">${analysis.warnings.map((w) => `
+              <div class="kds-export-warning ${w.severity === "info" ? "info" : ""}">
+                <strong>${w.severity === "info" ? "INFO" : "NOTE"}:</strong>
+                <span>${escHtml2(w.message)}</span>
+              </div>
+            `).join("")}</div>` : "";
+      body.innerHTML = `
+          <div style="margin-bottom:14px">
+            <div style="font-size:18px;font-weight:800;line-height:1.2">${escHtml2(analysis.componentName)}</div>
+            <div style="font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);margin-top:3px">${escHtml2(analysis.componentType)} \xB7 ${analysis.dimensions.width} \xD7 ${analysis.dimensions.height}px</div>
+          </div>
+          <div class="kds-export-meta-grid">
+            <div class="kds-export-stat">
+              <div class="kds-export-stat-label">Export Format</div>
+              <div class="kds-export-stat-val">Standalone ${escHtml2(analysis.format)}</div>
+              <div class="kds-export-stat-detail">Works directly in browsers</div>
+            </div>
+            <div class="kds-export-stat">
+              <div class="kds-export-stat-label">Interactions</div>
+              <div class="kds-export-stat-val">${escHtml2(analysis.interactionStatus.label)}</div>
+              <div class="kds-export-stat-detail">${escHtml2(analysis.interactionStatus.detail)}</div>
+            </div>
+            <div class="kds-export-stat">
+              <div class="kds-export-stat-label">Required Assets</div>
+              <div class="kds-export-stat-val">${escHtml2(analysis.assetStatus.label)}</div>
+              <div class="kds-export-stat-detail">${escHtml2(analysis.assetStatus.detail)}</div>
+            </div>
+            <div class="kds-export-stat">
+              <div class="kds-export-stat-label">External Dependencies</div>
+              <div class="kds-export-stat-val">${escHtml2(analysis.externalDependencies.label)}</div>
+              <div class="kds-export-stat-detail">${analysis.externalDependencies.hasExternal ? "Internet needed when opened" : "Fully offline-capable"}</div>
+            </div>
+          </div>
+          ${warningsHtml}
+          <div class="kds-export-actions">
+            <span class="kds-export-filename" title="${escHtml2(analysis.filename)}">${escHtml2(analysis.filename)}</span>
+            <button type="button" id="btn-component-export-download" class="brutal-btn-orange px-4 py-2 rounded-lg font-mono-code text-xs font-bold">Download HTML</button>
+          </div>
+        `;
+      body.querySelector("#btn-component-export-download")?.addEventListener("click", downloadActiveComponentExport);
+      modal.classList.add("open");
+      body.querySelector("#btn-component-export-download")?.focus();
     }
     function getArrowStagePts(el, slide = null) {
       if (!el || el.type !== "arrow") return null;
@@ -18974,6 +20671,28 @@ body.player-only .kds-ts-grid-layer {
       fitArtboard();
     }
     let railAutoCollapsed = false;
+    const drawerBackdrop = document.createElement("div");
+    drawerBackdrop.id = "kds-drawer-backdrop";
+    document.body.appendChild(drawerBackdrop);
+    __lc.add(() => {
+      drawerBackdrop.remove();
+      deckLibraryModal?.remove();
+    });
+    function syncDrawerBackdrop() {
+      const narrow = window.innerWidth <= 960;
+      const anyOpen = !railDrawer.classList.contains("hidden") || !rightInspector.classList.contains("hidden");
+      drawerBackdrop.classList.toggle("open", narrow && anyOpen);
+    }
+    drawerBackdrop.addEventListener("click", () => {
+      railAutoCollapsed = false;
+      if (!railDrawer.classList.contains("hidden")) {
+        railDrawer.classList.add("hidden");
+        btnCollapseRail.innerHTML = "&raquo;";
+      }
+      rightInspector.classList.add("hidden");
+      syncDrawerBackdrop();
+      fitArtboard();
+    });
     function openRightBlockInspector() {
       const el = getSelectedElement();
       if (!el) return;
@@ -18982,15 +20701,17 @@ body.player-only .kds-ts-grid-layer {
         btnCollapseRail.click();
         railAutoCollapsed = true;
       }
+      syncDrawerBackdrop();
       renderRightBlockInspector();
       fitArtboard();
     }
     document.getElementById("btn-close-right-insp").addEventListener("click", () => {
       rightInspector.classList.add("hidden");
-      if (railAutoCollapsed) {
+      if (railAutoCollapsed && window.innerWidth > 960) {
         railAutoCollapsed = false;
         btnCollapseRail.click();
-      }
+      } else railAutoCollapsed = false;
+      syncDrawerBackdrop();
       fitArtboard();
     });
     function addInspField(parent, label, value, onChange, multiline = false) {
@@ -22199,7 +23920,7 @@ body.player-only .kds-ts-grid-layer {
     });
     bindContinuousStyle(ctxRadius, "Corner Radius", (el, v) => {
       el.style.radius = clamp2(Number(v), 0, 120);
-      if (el.type === "shape") el.style.cornerRadiusTouched = true;
+      el.style.cornerRadiusTouched = true;
     });
     ctxRadius.addEventListener("input", () => {
       if (ctxRadiusNum) ctxRadiusNum.value = ctxRadius.value;
@@ -22210,7 +23931,7 @@ body.player-only .kds-ts-grid-layer {
       ctxRadius.value = v;
       mutateSelectedStyle("Corner Radius", (el) => {
         el.style.radius = v;
-        if (el.type === "shape") el.style.cornerRadiusTouched = true;
+        el.style.cornerRadiusTouched = true;
       }, (el) => el.type !== "circle" && el.type !== "arrow" && el.type !== "triangle" && el.type !== "divider");
     });
     bindContinuousStyle(ctxArrowColor, "Arrowhead Color", (el, v) => {
@@ -22498,6 +24219,10 @@ body.player-only .kds-ts-grid-layer {
     document.querySelectorAll(".rail-tab").forEach((tab) => {
       tab.addEventListener("click", () => {
         const target = tab.dataset.rail;
+        if (window.innerWidth <= 960 && !rightInspector.classList.contains("hidden")) {
+          railAutoCollapsed = false;
+          rightInspector.classList.add("hidden");
+        }
         railDrawer.classList.remove("hidden");
         btnCollapseRail.innerHTML = "&laquo;";
         document.querySelectorAll(".rail-tab").forEach((t) => {
@@ -22510,12 +24235,19 @@ body.player-only .kds-ts-grid-layer {
           panel2.classList.toggle("hidden", panel2.dataset.railPanel !== target);
         });
         if (target === "vars" && typeof renderVarsPanel === "function") renderVarsPanel();
+        if (target === "layers" && layersDirty) renderLayers();
+        syncDrawerBackdrop();
         fitArtboard();
       });
     });
     btnCollapseRail.addEventListener("click", () => {
       const collapsed = railDrawer.classList.toggle("hidden");
       btnCollapseRail.innerHTML = collapsed ? "&raquo;" : "&laquo;";
+      if (!collapsed && window.innerWidth <= 960 && !rightInspector.classList.contains("hidden")) {
+        railAutoCollapsed = false;
+        rightInspector.classList.add("hidden");
+      }
+      syncDrawerBackdrop();
       fitArtboard();
     });
     let themeSnap = null;
@@ -22547,10 +24279,20 @@ body.player-only .kds-ts-grid-layer {
     bindThemeControl(document.getElementById("pick-orange"), "Theme Accent", (v) => updateCoreThemeColor("orange", "accent", v));
     bindThemeControl(document.getElementById("pick-border"), "Theme Border", (v) => updateCoreThemeColor("border", "border", v));
     bindThemeControl(document.getElementById("theme-radius"), "Card Radius", (v) => {
-      deck.theme.radius = Number(v);
+      const r = Number(v);
+      deck.theme.radius = r;
+      if (deck.theme.geometry) deck.theme.geometry = { ...deck.theme.geometry, radius: r };
     });
     bindThemeControl(document.getElementById("theme-shadow"), "Shadow Depth", (v) => {
-      deck.theme.shadow = Number(v);
+      const s = Number(v);
+      deck.theme.shadow = s;
+      if (deck.theme.geometry) {
+        deck.theme.geometry = {
+          ...deck.theme.geometry,
+          shadowStyle: s <= 0 ? "none" : deck.theme.geometry.shadowStyle === "none" ? "crisp" : deck.theme.geometry.shadowStyle,
+          shadowIntensity: s <= 0 ? 0 : clamp2(Math.round(s * 10), 10, 100)
+        };
+      }
     });
     document.querySelectorAll("[data-theme-token]").forEach((inp) => {
       const key = inp.dataset.themeToken;
@@ -24129,7 +25871,7 @@ body.player-only .kds-ts-grid-layer {
       setBlackout(null);
     }, true);
     __lc.on(document, "keydown", (e) => {
-      if (document.getElementById("kds-visual-builder-modal")?.classList.contains("open")) return;
+      if (isStudioModalOpen()) return;
       const active = document.activeElement;
       const tag = active?.tagName;
       const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || active?.isContentEditable;
@@ -24232,7 +25974,7 @@ body.player-only .kds-ts-grid-layer {
           return;
         }
         if (k === "v" && isEditMode && elementClipboard.length) {
-          setTimeout(() => {
+          __lc.setTimeout(() => {
             if (!window.__kineticImagePasted) pasteClipboardElements();
             window.__kineticImagePasted = false;
           }, 0);
@@ -24504,17 +26246,22 @@ body.player-only .kds-ts-grid-layer {
                 localStorage.setItem(SAVE_KEY + ":unreadable-copy", saved);
               } catch (_) {
               }
-              setTimeout(() => showToast("SAVED DECK COULD NOT BE READ. STARTER DECK LOADED", 6e3), 400);
+              __lc.setTimeout(() => showToast("SAVED DECK COULD NOT BE READ. STARTER DECK LOADED", 6e3), 400);
             }
           }
         } catch (err) {
           console.warn("Could not load saved studio deck:", err);
+        }
+        try {
+          await loadDeckLibrary();
+        } catch (_) {
         }
       }
       const hashIdx = parseInt(location.hash.replace("#", ""), 10);
       if (hashIdx >= 1 && hashIdx <= deck.slides.length) {
         deck.currentSlideId = deck.slides[hashIdx - 1].id;
       }
+      invalidateFilmstripThumbs();
       applyThemeToDOM();
       applyEditMode(!isPlayerOnly);
       try {
@@ -24527,19 +26274,22 @@ body.player-only .kds-ts-grid-layer {
         }
         try {
           deck = createStarterDeck();
+          invalidateFilmstripThumbs();
           applyThemeToDOM();
           renderAll();
         } catch (_) {
         }
-        setTimeout(() => showToast("DECK FAILED TO RENDER. BACKUP KEPT, FALLBACK LOADED", 6e3), 400);
+        __lc.setTimeout(() => showToast("DECK FAILED TO RENDER. BACKUP KEPT, FALLBACK LOADED", 6e3), 400);
       }
       updateHistoryUI();
       fitArtboard();
       refreshSaveStatus();
       if (window.innerWidth <= 960 && !railDrawer.classList.contains("hidden")) btnCollapseRail.click();
+      syncDrawerBackdrop();
       const placePanels = () => {
         const b = document.getElementById("ctx-toolbar").getBoundingClientRect().bottom;
         if (b > 0) document.documentElement.style.setProperty("--studio-top", b + "px");
+        syncDrawerBackdrop();
         fitArtboard();
       };
       if (window.ResizeObserver) {
@@ -24567,7 +26317,7 @@ body.player-only .kds-ts-grid-layer {
         menuEl.appendChild(b);
       });
       document.body.appendChild(menuEl);
-      menuEl.style.left = Math.min(x, innerWidth - menuEl.offsetWidth - 8) + "px";
+      menuEl.style.left = Math.max(8, Math.min(x, innerWidth - menuEl.offsetWidth - 8)) + "px";
       menuEl.style.top = Math.max(8, Math.min(y, innerHeight - menuEl.offsetHeight - 8)) + "px";
     }
     __lc.on(window, "pointerdown", (e) => {
@@ -24590,7 +26340,7 @@ body.player-only .kds-ts-grid-layer {
     artboardWrapper.addEventListener("contextmenu", (e) => {
       if (!isEditMode || editingTextId) return;
       e.preventDefault();
-      const hit = document.elementsFromPoint(e.clientX, e.clientY).map((n) => n.closest("[data-el-id]")).find(Boolean);
+      const hit = document.elementsFromPoint(e.clientX, e.clientY).map((n) => n.closest?.("[data-el-id]")).find(Boolean);
       const id = hit?.dataset.elId;
       if (id && !selectedIds.has(id)) {
         setSelection([id], id);
@@ -24663,7 +26413,7 @@ body.player-only .kds-ts-grid-layer {
       }
     }, { passive: false });
     __lc.on(window, "keydown", (e) => {
-      if (document.getElementById("kds-visual-builder-modal")?.classList.contains("open")) return;
+      if (isStudioModalOpen()) return;
       if (!(e.ctrlKey || e.metaKey) || !["0", "=", "+", "-"].includes(e.key)) return;
       const ae = document.activeElement;
       if (!isEditMode || ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable)) return;
@@ -24746,12 +26496,12 @@ body.player-only .kds-ts-grid-layer {
       };
       tplHost?.appendChild(b);
     });
-    const ACR = /\b(html|pdf|csv|json|svg|url|ui|id|3d|2d|ai|qr|png)\b/gi;
+    const ACR = /\b(html|pdf|csv|json|svg|url|ui|id|3d|2d|ai|qr|png|bg|wcag|rgb|hsl|css)\b/gi;
     function calm(root) {
       const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let n = root.nodeType === 3 ? root : w.nextNode(); n; n = w.nextNode()) {
         const t = n.nodeValue;
-        if (!/[A-Z]{3}/.test(t) || /[a-z]/.test(t) || n.parentElement?.closest("#artboard,#print-root,#kds-visual-builder-modal,.thumb,textarea,script,style,code,pre")) continue;
+        if (!/[A-Z]{3}/.test(t) || /[a-z]/.test(t) || /#[0-9A-F]{3,8}\b/i.test(t) || n.parentElement?.closest("#artboard,#print-root,#kds-visual-builder-modal,#kds-theme-studio-modal,.thumb,textarea,script,style,code,pre")) continue;
         n.nodeValue = t.toLowerCase().replace(/[a-z]/, (c) => c.toUpperCase()).replace(ACR, (a) => a.toUpperCase());
       }
     }
@@ -24797,7 +26547,7 @@ body.player-only .kds-ts-grid-layer {
       }
     }, { passive: false });
     __lc.on(window, "keydown", (e) => {
-      if (document.getElementById("kds-visual-builder-modal")?.classList.contains("open")) return;
+      if (isStudioModalOpen()) return;
       if ((e.ctrlKey || e.metaKey) && e.key === "0") {
         panX = panY = 0;
         fitArtboard();
@@ -24942,6 +26692,10 @@ body.player-only .kds-ts-grid-layer {
       tab.innerHTML = '<b style="font-size:18px;line-height:16px">T</b><span>Text</span>';
       blocksTab.before(tab);
       tab.addEventListener("click", () => {
+        if (window.innerWidth <= 960 && !rightInspector.classList.contains("hidden")) {
+          railAutoCollapsed = false;
+          rightInspector.classList.add("hidden");
+        }
         railDrawer.classList.remove("hidden");
         btnCollapseRail.innerHTML = "&laquo;";
         document.querySelectorAll(".rail-tab").forEach((t) => {
@@ -24951,6 +26705,7 @@ body.player-only .kds-ts-grid-layer {
           t.classList.toggle("hover:bg-cream", !on);
         });
         document.querySelectorAll("[data-rail-panel]").forEach((p) => p.classList.toggle("hidden", p !== panel2));
+        syncDrawerBackdrop();
         fitArtboard();
       });
       let lastText = null;
@@ -25076,6 +26831,7 @@ body.player-only .kds-ts-grid-layer {
         if (!deck.slides.some((s) => (s.transition || "none") !== pick.value)) return;
         const before = deepClone(deck);
         deck.slides.forEach((s) => s.transition = pick.value);
+        invalidateFilmstripThumbs();
         recordHistory("Apply Transition to All Slides", before);
       });
       const FRAMES = { fade: { opacity: [0, 1] }, slide: { opacity: [0, 1], translate: ["60px 0", "0 0"] }, zoom: { opacity: [0, 1], scale: ["0.92", "1"] } };
@@ -25118,26 +26874,35 @@ body.player-only .kds-ts-grid-layer {
           renderAll();
         }
       });
+      let presenterTimer = null;
       item("Open presenter window (notes)", () => {
         let w = null;
         try {
           w = window.open("", "presenter", "width=720,height=560");
-          w.document.title = "Presenter view";
+          if (w && w.document) w.document.title = "Presenter view";
         } catch (_) {
           w = null;
         }
-        if (!w) {
-          const m = Object.assign(document.createElement("div"), { textContent: "The presenter window was blocked. Download this file, open it in Chrome or Edge, and allow pop-ups. (In-app previews block new windows.) Click to close.", style: "position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:99999;max-width:420px;padding:14px 18px;border-radius:8px;background:#16181d;color:#fff;cursor:pointer;font-size:14px" });
-          m.onclick = () => m.remove();
-          document.body.appendChild(m);
+        if (!w || !w.document) {
+          if (!document.getElementById("kds-presenter-blocked-msg")) {
+            const m = Object.assign(document.createElement("div"), { id: "kds-presenter-blocked-msg", textContent: "The presenter window was blocked. Download this file, open it in Chrome or Edge, and allow pop-ups. (In-app previews block new windows.) Click to close.", style: "position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:99999;max-width:420px;padding:14px 18px;border-radius:8px;background:#16181d;color:#fff;cursor:pointer;font-size:14px" });
+            m.onclick = () => m.remove();
+            document.body.appendChild(m);
+          }
           return;
+        }
+        document.getElementById("kds-presenter-blocked-msg")?.remove();
+        if (presenterTimer) {
+          __lc.clearInterval(presenterTimer);
+          presenterTimer = null;
         }
         speakerDrawer.classList.add("closed");
         w.document.body.style.cssText = "margin:0;padding:20px;background:#16181d;color:#fff;font:16px/1.5 system-ui,sans-serif";
         w.document.body.innerHTML = '<p><b id="n"></b> &nbsp; <span id="t"></span></p><p><button id="b">Back</button> <button id="f">Next</button></p><div id="s" style="font-size:22px;white-space:pre-wrap"></div><hr><div id="x" style="color:#aab"></div>';
-        const $ = (id) => w.document.getElementById(id), start = Date.now();
-        $("b").onclick = () => stepBack();
-        $("f").onclick = () => stepForward();
+        const $ = (id) => w.document?.getElementById(id), start = Date.now();
+        const btnB = $("b"), btnF = $("f");
+        if (btnB) btnB.onclick = () => stepBack();
+        if (btnF) btnF.onclick = () => stepForward();
         w.document.onkeydown = (e) => {
           if (["ArrowRight", "PageDown", " "].includes(e.key)) {
             e.preventDefault();
@@ -25149,17 +26914,33 @@ body.player-only .kds-ts-grid-layer {
           }
         };
         const set = (id, v) => {
-          if ($(id).textContent !== v) $(id).textContent = v;
+          const el = $(id);
+          if (el && el.textContent !== v) el.textContent = v;
+        };
+        const slidePreviewText = (s) => {
+          const parts = [s.title || ""];
+          for (const el of s.elements || []) {
+            const d = el.data || {};
+            const txt = d.text || d.question || d.title || d.frontTitle || "";
+            if (txt) parts.push(String(txt));
+          }
+          return parts.join(" \xB7 ").replace(/\s+/g, " ").trim().slice(0, 140);
         };
         const tick = () => {
-          if (w.closed) return clearInterval(timer);
+          if (!w || w.closed) {
+            if (presenterTimer) {
+              __lc.clearInterval(presenterTimer);
+              presenterTimer = null;
+            }
+            return;
+          }
           const i = getSlideIndex(), next = deck.slides[i + 1], sec = Math.floor((Date.now() - start) / 1e3);
           set("n", `Slide ${i + 1} of ${deck.slides.length}`);
           set("t", `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`);
-          set("s", getCurrentSlide().script || "No notes for this slide.");
-          set("x", next ? "Next: " + thumbOf(next).textContent.replace(/\s+/g, " ").trim().slice(0, 140) : "This is the last slide.");
+          set("s", getCurrentSlide()?.script || "No notes for this slide.");
+          set("x", next ? "Next: " + slidePreviewText(next) : "This is the last slide.");
         };
-        const timer = __trackedSetInterval(tick, 500);
+        presenterTimer = __trackedSetInterval(tick, 500);
         tick();
       });
     }
@@ -25173,7 +26954,7 @@ body.player-only .kds-ts-grid-layer {
       };
       document.getElementById("btn-keys").onclick = openKeys;
       __lc.on(window, "keydown", (e) => {
-        if (document.getElementById("kds-visual-builder-modal")?.classList.contains("open")) return;
+        if (isStudioModalOpen()) return;
         if (dlg.open) return e.stopImmediatePropagation();
         if (e.key === "?" && !e.target.isContentEditable && !e.target.matches("input,textarea,select")) {
           e.preventDefault();
@@ -25241,7 +27022,7 @@ body.player-only .kds-ts-grid-layer {
         const nodes = artboardElements.querySelectorAll("[data-el-id]");
         const byId = /* @__PURE__ */ new Map();
         if (nodes.length) {
-          for (const sl of deck.slides) for (const e of sl.elements) if (!byId.has(e.id)) byId.set(e.id, e);
+          for (const e of getCurrentSlide()?.elements || []) if (!byId.has(e.id)) byId.set(e.id, e);
         }
         nodes.forEach((n) => {
           const el = byId.get(n.dataset.elId) || null;
@@ -25272,6 +27053,7 @@ body.player-only .kds-ts-grid-layer {
       });
       label(true);
       __lc.on(window, "keydown", (e) => {
+        if (isStudioModalOpen()) return;
         if (e.key !== "Enter" && e.key !== " ") return;
         const t = e.target;
         if (t.parentElement === filmstripList) {
@@ -25426,7 +27208,7 @@ body.player-only .kds-ts-grid-layer {
       pasteStyleBtn?.addEventListener("click", pasteSelectedStyle);
       syncStyleButtons();
       __lc.on(document, "keydown", (e) => {
-        if (document.getElementById("kds-visual-builder-modal")?.classList.contains("open")) return;
+        if (isStudioModalOpen()) return;
         const a = document.activeElement;
         const typing = a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable);
         if (!isEditMode || typing || !e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
@@ -25759,7 +27541,7 @@ body.player-only .kds-ts-grid-layer {
         const issues = scanSlideDeck();
         diagnosticsResults.replaceChildren();
         const warnings = issues.filter((x) => x.severity === "warning").length, info = issues.length - warnings;
-        diagnosticsModal.querySelector("#diagnostics-summary").textContent = `${issues.length} finding${issues.length === 1 ? "" : "s"} \xB7 ${warnings} warning${warnings === 1 ? "" : "s"} \xB7 ${info} potential overlap${info === 1 ? "" : "s"}`;
+        diagnosticsModal.querySelector("#diagnostics-summary").textContent = `${issues.length} finding${issues.length === 1 ? "" : "s"} \xB7 ${warnings} warning${warnings === 1 ? "" : "s"} \xB7 ${info} review item${info === 1 ? "" : "s"}`;
         if (!issues.length) {
           const good = document.createElement("div");
           good.className = "text-center p-8";
@@ -25812,6 +27594,13 @@ body.player-only .kds-ts-grid-layer {
         if (e.key !== "Escape") return;
         if (overviewModal.classList.contains("open")) closeSlideOverview();
         if (diagnosticsModal.classList.contains("open")) closeDiagnostics();
+        if (deckLibraryModal?.classList.contains("open") && confirmModal.classList.contains("hidden")) {
+          e.stopPropagation();
+          if (renamingDeckId) {
+            renamingDeckId = null;
+            renderDeckLibrary();
+          } else closeDeckLibrary();
+        }
       }, true);
       renderAllHooks.add(() => {
         syncStyleButtons();
@@ -25983,251 +27772,6 @@ body.player-only .kds-ts-grid-layer {
         },
         helpers: COMPONENT_DEV_HELPERS
       });
-      function runSafeDeclarativeAction(action, rt, parts = []) {
-        const ran = declarativeHelpers?.evaluateDeclarativeAction?.(action, rt, parts) || false;
-        if (ran && action?.variable && ["increment", "decrement", "set-variable", "toggle-variable"].includes(action.type)) {
-          parts.forEach((part) => {
-            if (part.type === "text" && part.bind === action.variable) delete rt.textOverrides[part.id];
-          });
-        }
-        return ran;
-      }
-      function createDeclarativeRuntime(element) {
-        const data = element?.data || {};
-        const variables = /* @__PURE__ */ Object.create(null);
-        (data.variables || []).forEach((v) => {
-          if (v && typeof v.name === "string" && !["__proto__", "constructor", "prototype"].includes(v.name)) {
-            variables[v.name] = v.value;
-          }
-        });
-        const visibility = /* @__PURE__ */ Object.create(null);
-        (data.elements || []).forEach((part) => {
-          if (part?.hidden && part.id) visibility[part.id] = false;
-        });
-        return { visibility, textOverrides: /* @__PURE__ */ Object.create(null), variables, values: /* @__PURE__ */ Object.create(null), message: "" };
-      }
-      function renderDeclarativeVisualBlock(element, container, ctx) {
-        const ROLE_CSS = visualBuilderHelpers.THEME_ROLE_CSS;
-        const roleCss = (role, fb, fallbackVar = "transparent") => {
-          if (role && Object.prototype.hasOwnProperty.call(ROLE_CSS, role)) return ROLE_CSS[role];
-          if (!fb) return fallbackVar;
-          const clean = fb === "transparent" ? "transparent" : sanitizeSafeColor2(fb);
-          return clean || fallbackVar;
-        };
-        const interp = (text, vars) => {
-          const s = String(text ?? "");
-          if (!s.includes("{{")) return s;
-          return s.replace(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g, (m, k) => vars && Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] === void 0 || vars[k] === null ? "" : String(vars[k]) : m);
-        };
-        const actionsOf = (p) => Array.isArray(p.actions) && p.actions.length ? p.actions : p.action ? [p.action] : [];
-        const safeData = element?.data || {};
-        const rt = ctx.runtime || {};
-        const parts = Array.isArray(safeData.elements) ? safeData.elements : [];
-        rt.visibility = rt.visibility || /* @__PURE__ */ Object.create(null);
-        rt.textOverrides = rt.textOverrides || /* @__PURE__ */ Object.create(null);
-        rt.variables = rt.variables || /* @__PURE__ */ Object.create(null);
-        rt.values = rt.values || /* @__PURE__ */ Object.create(null);
-        (safeData.variables || []).forEach((v) => {
-          if (v && typeof v.name === "string" && !["__proto__", "constructor", "prototype"].includes(v.name) && !(v.name in rt.variables)) {
-            rt.variables[v.name] = v.value;
-          }
-        });
-        parts.forEach((p) => {
-          if (p?.id && rt.visibility[p.id] === void 0 && p.hidden) rt.visibility[p.id] = false;
-        });
-        const root = document.createElement("div");
-        root.style.cssText = "position:relative;width:100%;height:100%;overflow:hidden;box-sizing:border-box;font-family:inherit;color:var(--ink-black);";
-        const scaleW = Math.max(1, Number(safeData.width) || 800), scaleH = Math.max(1, Number(safeData.height) || 450);
-        if (safeData.title || safeData.subtitle) {
-          const heading = document.createElement("div");
-          heading.style.cssText = "position:absolute;left:2%;right:2%;top:2%;z-index:1001;pointer-events:none;padding:4px 8px;background:color-mix(in srgb,var(--bg-cream) 92%,transparent);color:var(--ink-black);border-radius:6px;";
-          if (safeData.title) {
-            const title = document.createElement("div");
-            title.textContent = interp(safeData.title, rt.variables);
-            title.style.cssText = "font-size:15px;font-weight:800;line-height:1.2";
-            heading.appendChild(title);
-          }
-          if (safeData.subtitle) {
-            const sub = document.createElement("div");
-            sub.textContent = interp(safeData.subtitle, rt.variables);
-            sub.style.cssText = "font-size:11px;color:var(--ink-muted)";
-            heading.appendChild(sub);
-          }
-          root.appendChild(heading);
-        }
-        const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
-        const rawTextFor = (p) => has(rt.textOverrides, p.id) ? rt.textOverrides[p.id] : p.type === "text" && p.bind && !String(p.text || "").includes("{{") ? rt.variables[p.bind] ?? p.text ?? "" : p.text ?? "";
-        const refreshAll = () => {
-          if (typeof ctx.refresh === "function") ctx.refresh();
-        };
-        const runActions2 = (p) => {
-          let anyRan = false;
-          actionsOf(p).forEach((act) => {
-            if (runSafeDeclarativeAction(act, rt, parts)) anyRan = true;
-          });
-          if (anyRan) refreshAll();
-        };
-        parts.forEach((p) => {
-          if (!p || !p.id || rt.visibility[p.id] === false) return;
-          const isCircle = p.type === "shape" && p.shapeKind === "circle";
-          const isPill = p.type === "shape" && p.shapeKind === "pill";
-          const isDiamond = p.type === "shape" && p.shapeKind === "diamond";
-          const node = document.createElement(p.type === "button" ? "button" : "div");
-          if (p.type === "button") node.type = "button";
-          node.dataset.visualPart = p.id;
-          Object.assign(node.style, {
-            position: "absolute",
-            left: Number(p.x || 0) / scaleW * 100 + "%",
-            top: Number(p.y || 0) / scaleH * 100 + "%",
-            width: Number(p.w || 100) / scaleW * 100 + "%",
-            height: Number(p.h || 40) / scaleH * 100 + "%",
-            boxSizing: "border-box",
-            overflow: "hidden",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: p.align === "left" ? "flex-start" : p.align === "right" ? "flex-end" : "center",
-            padding: p.type === "image" || p.type === "divider" || p.type === "progress" || p.type === "toggle" || p.type === "slider" ? "0" : "8px 12px",
-            margin: "0",
-            fontFamily: "inherit",
-            fontSize: `${Math.max(8, Math.min(120, Number(p.fontSize) || 16))}px`,
-            fontWeight: p.bold ? "800" : "500",
-            textAlign: p.align === "left" || p.align === "right" ? p.align : "center",
-            color: roleCss(p.colorRole, p.color, "var(--theme-ink, var(--ink-black))"),
-            background: roleCss(p.bgRole, p.bg, "var(--theme-surface-soft, var(--surface-soft))"),
-            border: `${Math.max(0, Math.min(24, Number(p.borderWidth) || 0))}px solid ${roleCss(p.borderRole, p.border, "transparent")}`,
-            borderRadius: isCircle ? "9999px" : isPill ? "999px" : `${Math.max(0, Number(p.radius) || 0)}px`,
-            clipPath: isDiamond ? "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)" : "",
-            cursor: p.type === "button" ? "pointer" : "default",
-            textDecoration: "none"
-          });
-          if (p.type === "image") {
-            const cleanSrc = safeImgSrc2(p.src || "");
-            if (cleanSrc) {
-              const img = document.createElement("img");
-              img.src = cleanSrc;
-              img.alt = String(p.alt || "");
-              img.style.cssText = "width:100%;height:100%;object-fit:cover";
-              img.onerror = () => {
-                img.replaceWith(Object.assign(document.createElement("div"), { textContent: p.alt || "Image unavailable", style: "font-size:11px;opacity:.65;padding:8px;text-align:center" }));
-              };
-              node.appendChild(img);
-            }
-          } else if (p.type === "divider") {
-          } else if (p.type === "input") {
-            const input = document.createElement("input");
-            input.type = "text";
-            input.placeholder = String(p.placeholder || "");
-            input.value = String(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] ?? "" : "") ?? p.value ?? "");
-            input.style.cssText = "width:100%;height:100%;min-width:0;border:0;outline:none;background:transparent;color:inherit;font:inherit;padding:0 6px";
-            input.addEventListener("input", () => {
-              rt.values[p.id] = input.value;
-              if (p.bind) {
-                rt.variables[p.bind] = input.value;
-                refreshAll();
-              }
-            });
-            node.appendChild(input);
-          } else if (p.type === "slider") {
-            const mn = Number(p.min ?? 0), mx = Number(p.max ?? 100);
-            const val = Number(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] ?? p.value ?? mn : p.value ?? mn));
-            const wrap2 = document.createElement("div");
-            wrap2.style.cssText = "width:100%;display:grid;gap:4px;padding:4px 8px;box-sizing:border-box";
-            const top = document.createElement("div");
-            top.style.cssText = "display:flex;justify-content:space-between;align-items:center;font-size:0.9em;gap:6px";
-            const lbl = document.createElement("span");
-            lbl.textContent = interp(rawTextFor(p), rt.variables) || "Slider";
-            const num = document.createElement("span");
-            num.textContent = String(val);
-            num.style.fontVariantNumeric = "tabular-nums";
-            top.append(lbl, num);
-            const input = document.createElement("input");
-            input.type = "range";
-            input.min = String(mn);
-            input.max = String(mx);
-            input.value = String(val);
-            input.style.cssText = "width:100%;margin:0;accent-color:" + roleCss(p.colorRole, p.color, "var(--theme-accent, var(--accent-orange))");
-            input.addEventListener("input", () => {
-              const n = Number(input.value);
-              rt.values[p.id] = n;
-              num.textContent = String(n);
-              if (p.bind) {
-                rt.variables[p.bind] = n;
-                refreshAll();
-              }
-            });
-            wrap2.append(top, input);
-            node.style.color = "var(--ink-black)";
-            node.appendChild(wrap2);
-          } else if (p.type === "progress") {
-            const mn = Number(p.min ?? 0), mx = Math.max(mn + 1e-4, Number(p.max ?? 100));
-            const val = Number(p.bind && p.bind in rt.variables ? rt.variables[p.bind] : p.value ?? mn);
-            const pct = Math.max(0, Math.min(100, (val - mn) / (mx - mn) * 100));
-            const trackBg = roleCss(p.bgRole, p.bg, "var(--theme-surface-soft, var(--surface-soft))");
-            const trackBorder = `${Math.max(0, Number(p.borderWidth) || 0)}px solid ${roleCss(p.borderRole, p.border, "transparent")}`;
-            const trackRadius = `${Math.max(4, Number(p.radius) || 999)}px`;
-            node.style.background = "transparent";
-            node.style.border = "0";
-            node.style.borderRadius = "0";
-            node.style.overflow = "visible";
-            const wrap2 = document.createElement("div");
-            wrap2.style.cssText = "width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;gap:6px;box-sizing:border-box";
-            const txt = document.createElement("div");
-            txt.style.cssText = "width:100%;display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:inherit;font-weight:inherit;color:var(--ink-black);line-height:1.15";
-            const lSpan = document.createElement("span");
-            lSpan.textContent = interp(rawTextFor(p), rt.variables) || "Progress";
-            lSpan.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
-            const pSpan = document.createElement("span");
-            pSpan.textContent = `${Math.round(pct)}%`;
-            pSpan.style.cssText = "font-variant-numeric:tabular-nums;flex-shrink:0";
-            txt.append(lSpan, pSpan);
-            const track = document.createElement("div");
-            track.style.cssText = `position:relative;width:100%;flex:1;min-height:12px;max-height:20px;background:${trackBg};border:${trackBorder};border-radius:${trackRadius};overflow:hidden;box-sizing:border-box`;
-            const bar = document.createElement("div");
-            bar.style.cssText = `position:absolute;left:0;top:0;bottom:0;width:${pct.toFixed(1)}%;background:${roleCss(p.colorRole, p.color, "var(--theme-accent, var(--accent-orange))")};border-radius:${trackRadius};transition:width .18s ease`;
-            track.appendChild(bar);
-            wrap2.append(txt, track);
-            node.appendChild(wrap2);
-          } else if (p.type === "toggle") {
-            const on = Boolean(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] : p.value));
-            const acc = roleCss(p.colorRole, p.color, "var(--theme-accent, var(--accent-orange))");
-            const btn3 = document.createElement("button");
-            btn3.type = "button";
-            btn3.style.cssText = "width:100%;height:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px;border:0;background:transparent;color:var(--ink-black);font:inherit;cursor:pointer";
-            const lbl = document.createElement("span");
-            lbl.textContent = interp(rawTextFor(p), rt.variables) || "Toggle";
-            const track = document.createElement("span");
-            track.style.cssText = `flex-shrink:0;width:36px;height:20px;border-radius:999px;background:${on ? acc : "color-mix(in srgb,var(--ink-black) 22%,transparent)"};position:relative`;
-            const knob = document.createElement("span");
-            knob.style.cssText = `position:absolute;top:2px;left:${on ? "18px" : "2px"};width:16px;height:16px;border-radius:999px;background:var(--bg-cream);box-shadow:0 1px 2px rgba(0,0,0,.25)`;
-            track.appendChild(knob);
-            btn3.append(lbl, track);
-            btn3.addEventListener("click", () => {
-              const next = !on;
-              rt.values[p.id] = next;
-              if (p.bind) rt.variables[p.bind] = next;
-              actionsOf(p).forEach((act) => {
-                runSafeDeclarativeAction(act, rt, parts);
-              });
-              refreshAll();
-            });
-            node.appendChild(btn3);
-          } else {
-            const span = document.createElement("span");
-            span.style.cssText = "max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.25";
-            span.textContent = interp(rawTextFor(p), rt.variables);
-            node.appendChild(span);
-          }
-          if (p.type === "button") node.addEventListener("click", () => runActions2(p));
-          root.appendChild(node);
-        });
-        if (rt.message) {
-          const msg = document.createElement("div");
-          msg.textContent = interp(rt.message, rt.variables);
-          msg.style.cssText = "position:absolute;left:50%;transform:translateX(-50%);bottom:12px;max-width:86%;padding:6px 14px;background:var(--ink-black);color:var(--bg-cream);border:1.5px solid var(--surface-border);border-radius:999px;font-size:12px;font-weight:700;z-index:1000;box-shadow:0 4px 14px rgba(0,0,0,.28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
-          root.appendChild(msg);
-        }
-        container.replaceChildren(root);
-      }
       (() => {
         const STORE_KEY = "kds_component_extensions_v1";
         const listHost = document.getElementById("kds-visual-components-list");
@@ -29655,6 +31199,58 @@ body.player-only .kds-ts-grid-layer {
       html: "<!DOCTYPE html>\n" + root.outerHTML
     };
   }
+  async function buildStandaloneComponentHtml(opts) {
+    const safeFilename = String(opts.filename || "component.html").toLowerCase().replace(/[/\\:*?"<>|\x00-\x1f]/g, "-").replace(/[^a-z0-9.-]+/g, "-").replace(/^-+|-+$/g, "").replace(/\.html$/i, "") || "component";
+    const filename = safeFilename.slice(0, 64) + ".html";
+    const outDoc = document.implementation.createHTMLDocument((opts.title || "Interactive Component") + " \u2014 Kinetic Component");
+    const outRoot = outDoc.documentElement;
+    const outHead = outDoc.head;
+    const outBody = outDoc.body;
+    outRoot.setAttribute("lang", "en");
+    const charset = outDoc.createElement("meta");
+    charset.setAttribute("charset", "UTF-8");
+    outHead.prepend(charset);
+    const viewport = outDoc.createElement("meta");
+    viewport.setAttribute("name", "viewport");
+    viewport.setAttribute("content", "width=device-width, initial-scale=1.0");
+    charset.after(viewport);
+    PRISTINE.querySelectorAll("head style").forEach((styleEl) => {
+      const clone2 = outDoc.createElement("style");
+      if (styleEl.id) clone2.id = styleEl.id;
+      clone2.textContent = styleEl.textContent || "";
+      outHead.appendChild(clone2);
+    });
+    outBody.className = "kds-component-only";
+    const host = outDoc.createElement("main");
+    host.id = "kds-component-host";
+    const frame = outDoc.createElement("div");
+    frame.id = "kds-component-frame";
+    host.appendChild(frame);
+    outBody.appendChild(host);
+    const safePayload = { ...opts.payload };
+    if (safePayload.declarativeComponent !== void 0 && safePayload.declarativeComponent !== null) {
+      const checked = validateDeclarativeRecord(safePayload.declarativeComponent);
+      safePayload.declarativeComponent = checked.ok ? checked.value : null;
+    }
+    const embedded = outDoc.createElement("script");
+    embedded.id = "kinetic-embedded-component";
+    embedded.type = "application/json";
+    embedded.textContent = JSON.stringify(safePayload).replace(/</g, "\\u003c");
+    outBody.appendChild(embedded);
+    const srcEngine = PRISTINE.querySelector("#studio-engine-script");
+    if (!srcEngine || !srcEngine.textContent) {
+      throw new Error("Standalone export template is missing #studio-engine-script.");
+    }
+    const engine = outDoc.createElement("script");
+    engine.id = "studio-engine-script";
+    engine.textContent = srcEngine.textContent;
+    outBody.appendChild(engine);
+    await applyHashLockedCsp(outRoot);
+    return {
+      filename,
+      html: "<!DOCTYPE html>\n" + outRoot.outerHTML
+    };
+  }
   if (!window.__kdsStudioMounted) {
     window.__kdsStudioMounted = true;
     const lifecycle = createLifecycle();
@@ -29697,6 +31293,8 @@ body.player-only .kds-ts-grid-layer {
       mulberry32,
       highlightCodeLine,
       buildStandaloneHtml,
+      buildStandaloneComponentHtml,
+      componentExportHelpers: componentExport_exports,
       htmlToImage: htmlToImage_default,
       declarativeHelpers: {
         DECLARATIVE_SCHEMA_VERSION,

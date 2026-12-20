@@ -52,7 +52,8 @@ import {
 } from './patterns.ts';
 import * as themeStudioHelpers from './themeStudio.ts';
 import { mountThemeStudioUI } from './themeStudioUI.js';
-import { buildStandaloneHtml } from './exportStandalone.ts';
+import { buildStandaloneHtml, buildStandaloneComponentHtml } from './exportStandalone.ts';
+import * as componentExportHelpers from './componentExport.ts';
 import htmlToImage from './vendor/htmlToImage.js';
 import {
   THEME_ROLE_CSS,
@@ -154,6 +155,8 @@ export function mountStudio(root: HTMLElement): () => void {
     mulberry32,
     highlightCodeLine,
     buildStandaloneHtml,
+    buildStandaloneComponentHtml,
+    componentExportHelpers,
     htmlToImage,
     declarativeHelpers: {
       DECLARATIVE_SCHEMA_VERSION,

@@ -233,3 +233,103 @@ export async function buildStandaloneHtml(opts: ExportStandaloneOptions): Promis
     html: '<!DOCTYPE html>\n' + root.outerHTML,
   };
 }
+
+export interface ExportComponentOptions {
+  filename: string;
+  title: string;
+  payload: Record<string, unknown> & {
+    declarativeComponent?: unknown;
+    theme?: Record<string, unknown>;
+  };
+  /** Optional pre-loaded template HTML (used by automated tests outside browser fetch). */
+  templateHtml?: string;
+}
+
+/**
+ * Builds an independent, component-only standalone HTML file.
+ * Reuses the bundled fonts, synced Studio CSS, and single-source #studio-engine-script,
+ * with a minimal component-only DOM shell (zero editor chrome, zero slides) and a
+ * SHA-256 hash-locked script-src CSP (zero 'unsafe-inline', zero 'unsafe-eval').
+ * Preserves style-src 'unsafe-inline' because renderers apply dynamic inline styles.
+ */
+export async function buildStandaloneComponentHtml(
+  opts: ExportComponentOptions,
+): Promise<{ filename: string; html: string }> {
+  const templateHtml = opts.templateHtml ?? (await loadStandaloneTemplate());
+  const parser = new DOMParser();
+  const srcDoc = parser.parseFromString(templateHtml, 'text/html');
+
+  const safeFilename = String(opts.filename || 'component.html')
+    .toLowerCase()
+    .replace(/[/\\:*?"<>|\x00-\x1f]/g, '-')
+    .replace(/[^a-z0-9.-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/\.html$/i, '') || 'component';
+  const filename = `${safeFilename.slice(0, 64)}.html`;
+
+  const outDoc = parser.parseFromString('<!DOCTYPE html><html lang="en"><head></head><body></body></html>', 'text/html');
+  const outRoot = outDoc.documentElement;
+  const outHead = outDoc.head;
+  const outBody = outDoc.body;
+
+  const charset = outDoc.createElement('meta');
+  charset.setAttribute('charset', 'UTF-8');
+  outHead.appendChild(charset);
+
+  const viewport = outDoc.createElement('meta');
+  viewport.setAttribute('name', 'viewport');
+  viewport.setAttribute('content', 'width=device-width, initial-scale=1.0');
+  outHead.appendChild(viewport);
+
+  const titleEl = outDoc.createElement('title');
+  titleEl.textContent = `${opts.title || 'Interactive Component'} — Kinetic Component`;
+  outHead.appendChild(titleEl);
+
+  // Preserve embedded fonts and synced Studio CSS from the template.
+  srcDoc.querySelectorAll('head style').forEach(styleEl => {
+    const clone = outDoc.createElement('style');
+    if (styleEl.id) clone.id = styleEl.id;
+    clone.textContent = styleEl.textContent || '';
+    outHead.appendChild(clone);
+  });
+
+  // Minimal component-only DOM shell: zero editor chrome, zero slide artboard.
+  outBody.className = 'kds-component-only';
+  const host = outDoc.createElement('main');
+  host.id = 'kds-component-host';
+  const frame = outDoc.createElement('div');
+  frame.id = 'kds-component-frame';
+  host.appendChild(frame);
+  outBody.appendChild(host);
+
+  // Validate declarative component payload before embedding.
+  const safePayload: Record<string, unknown> = { ...opts.payload };
+  if (safePayload.declarativeComponent !== undefined && safePayload.declarativeComponent !== null) {
+    const checked = validateDeclarativeRecord(safePayload.declarativeComponent);
+    safePayload.declarativeComponent = checked.ok ? checked.value : null;
+  }
+
+  const embedded = outDoc.createElement('script');
+  embedded.id = 'kinetic-embedded-component';
+  embedded.type = 'application/json';
+  embedded.textContent = JSON.stringify(safePayload).replace(/</g, '\\u003c');
+  outBody.appendChild(embedded);
+
+  // Reuse the single canonical runtime script so renderers are never duplicated.
+  const srcEngine = srcDoc.querySelector('#studio-engine-script');
+  if (!srcEngine || !srcEngine.textContent) {
+    throw new Error('Standalone export template is missing #studio-engine-script.');
+  }
+  const engine = outDoc.createElement('script');
+  engine.id = 'studio-engine-script';
+  engine.textContent = srcEngine.textContent;
+  outBody.appendChild(engine);
+
+  await applyHashLockedCsp(outDoc);
+
+  return {
+    filename,
+    html: '<!DOCTYPE html>\n' + outRoot.outerHTML,
+  };
+}
+

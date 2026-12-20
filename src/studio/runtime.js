@@ -21,10 +21,29 @@ export function mountStudioRuntime(deps) {
     return id;
   };
   let __disposed = false;
+  const embeddedComponentEl = document.getElementById('kinetic-embedded-component');
+  const isComponentOnly = !!embeddedComponentEl;
+  let standaloneSnapshotSlides = null;
+  let __componentToastTimer = null;
+  function showComponentToast(msg, ms = 2400) {
+    let el = document.getElementById('kds-component-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'kds-component-toast';
+      el.className = 'kds-component-toast';
+      el.setAttribute('role', 'status');
+      document.body.appendChild(el);
+    }
+    el.textContent = String(msg || '');
+    el.classList.add('show');
+    if (__componentToastTimer) __lc.clearTimeout(__componentToastTimer);
+    __componentToastTimer = __lc.setTimeout(() => el?.classList.remove('show'), ms);
+  }
   const isStudioModalOpen = () => !!(
     document.getElementById('kds-visual-builder-modal')?.classList.contains('open') ||
     document.getElementById('kds-theme-studio-modal')?.classList.contains('open') ||
-    document.getElementById('deck-library-modal')?.classList.contains('open')
+    document.getElementById('deck-library-modal')?.classList.contains('open') ||
+    document.getElementById('component-export-modal')?.classList.contains('open')
   );
   let filmstripThumbsDirty = true;
   let layersDirty = true;
@@ -71,9 +90,11 @@ export function mountStudioRuntime(deps) {
          ---------------------------------------------------------------------- */
       const STAGE_W = 1280;
       const STAGE_H = 720;
-      const seedEl = document.getElementById('kinetic-seed-deck');
+      const seedEl = isComponentOnly ? null : document.getElementById('kinetic-seed-deck');
       const SAVE_KEY = 'kinetic-deck-studio:v6b' + (seedEl ? ':' + seedEl.dataset.key : '');
-      try { window.__deckBC = new BroadcastChannel(SAVE_KEY); window.__deckBC.onmessage = () => { try { showToast('DECK EDITED IN ANOTHER TAB. RELOAD BEFORE EDITING', 8000); } catch (_) {} }; } catch (_) {}
+      if (!isComponentOnly) {
+        try { window.__deckBC = new BroadcastChannel(SAVE_KEY); window.__deckBC.onmessage = () => { try { showToast('DECK EDITED IN ANOTHER TAB. RELOAD BEFORE EDITING', 8000); } catch (_) {} }; } catch (_) {}
+      }
       const TIMER_LIMIT_KEY = 'kinetic-deck-timer-limit';
       const WB_SIZE_KEY = 'kinetic-deck-wb-size';
 
@@ -1426,21 +1447,25 @@ function renderQuizPollComponent(el, container, context = {}) {
         const rt = ensureRuntime(el);
         container.innerHTML = '';
         {
+          const list = isComponentOnly && Array.isArray(standaloneSnapshotSlides) ? standaloneSnapshotSlides : deck.slides;
           container.innerHTML = `
             <div class="w-full h-full grid grid-cols-3 gap-3 content-start overflow-auto p-1">
-              ${deck.slides.map((s, idx) => `
-                <div class="brutal-card ${s.id === deck.currentSlideId ? 'bg-obsidian text-cream' : 'bg-cream'} p-3.5 flex items-center justify-between gap-2">
+              ${list.map((s, idx) => `
+                <div class="brutal-card ${!isComponentOnly && s.id === deck.currentSlideId ? 'bg-obsidian text-cream' : 'bg-cream'} p-3.5 flex items-center justify-between gap-2">
                   <div class="min-w-0">
                     <div class="font-mono-code text-[10px] text-orange font-bold">${String(idx + 1).padStart(2, '0')} // SLIDE</div>
                     <div class="font-display font-bold text-base truncate mt-0.5">${escHtml(s.title)}</div>
                   </div>
-                  <button data-jump-id="${escHtml(s.id)}" class="w-idx-go ${s.id === deck.currentSlideId ? 'brutal-btn-orange' : 'brutal-btn bg-obsidian text-cream'} px-2.5 py-1 rounded font-mono-code text-[10px] font-bold shrink-0">${escHtml(d.buttonLabel || 'GO ->')}</button>
+                  <button data-jump-id="${escHtml(s.id)}" class="w-idx-go ${!isComponentOnly && s.id === deck.currentSlideId ? 'brutal-btn-orange' : 'brutal-btn bg-obsidian text-cream'} px-2.5 py-1 rounded font-mono-code text-[10px] font-bold shrink-0">${escHtml(isComponentOnly ? 'LOCKED' : (d.buttonLabel || 'GO ->'))}</button>
                 </div>
               `).join('')}
             </div>
           `;
           container.querySelectorAll('.w-idx-go').forEach(b => {
-            b.addEventListener('click', () => goToSlideById(b.dataset.jumpId));
+            b.addEventListener('click', () => {
+              if (isComponentOnly) showComponentToast('Slide navigation requires the full presentation.');
+              else goToSlideById(b.dataset.jumpId);
+            });
           });
           return;
         }
@@ -2522,7 +2547,8 @@ function renderQuizPollComponent(el, container, context = {}) {
       }
       function handleCodeWalkStepNavigation(el, direction) {
         if (Number(el.step || 0) > iRuntime.step) return false;
-        const box = artboardElements.querySelector(`[data-cw="${el.id}"]`);
+        const scope = artboardElements || document.getElementById('kds-component-frame');
+        const box = scope?.querySelector?.(`[data-cw="${el.id}"]`);
         if (!box || !box.getClientRects().length || getComputedStyle(box).visibility === 'hidden') return false;
         const rt = ensureRuntime(el), next = (rt.i || 0) + direction;
         if (next < 0 || next > codeSteps(el.data).length) return false;
@@ -2840,8 +2866,8 @@ function renderQuizPollComponent(el, container, context = {}) {
       /* ----------------------------------------------------------------------
          3. CORE APPLICATION STATE & DOM REFERENCES
          ---------------------------------------------------------------------- */
-      const embeddedDeckEl = document.getElementById('kinetic-embedded-deck');
-      const isPlayerOnly = !!embeddedDeckEl;
+      const embeddedDeckEl = isComponentOnly ? null : document.getElementById('kinetic-embedded-deck');
+      const isPlayerOnly = !!embeddedDeckEl || isComponentOnly;
       let deck = createStarterDeck();
       let selectedId = null;
       let selectedIds = new Set();
@@ -2849,7 +2875,7 @@ function renderQuizPollComponent(el, container, context = {}) {
       let clipboardPasteCount = 0;
       let testingId = null;       // When an interactive block is in live "Test" mode inside Edit mode
       let editingTextId = null;   // When a text/shape element is in inline contenteditable mode
-      let isEditMode = !isPlayerOnly;
+      let isEditMode = !isPlayerOnly && !isComponentOnly;
       let wasEditBeforeFull = true;
       let isFullView = false;
       let smartSnap = true;
@@ -2969,7 +2995,7 @@ function renderQuizPollComponent(el, container, context = {}) {
             catch (error) { console.warn(`Live binding sync failed for component "${el.type}".`, error); }
           }
         });
-        if (typeof syncVarsPanelLiveValues === 'function') syncVarsPanelLiveValues();
+        if (!isComponentOnly && typeof syncVarsPanelLiveValues === 'function') syncVarsPanelLiveValues();
       }
 
       // Compress uploaded images so decks remain lightweight inside localStorage/JSON
@@ -3027,12 +3053,16 @@ function renderQuizPollComponent(el, container, context = {}) {
           }
         });
         if (jump) {   // slide changes run last so the other actions in the list still apply
+          if (isComponentOnly) {
+            showComponentToast('Slide navigation requires the full presentation.');
+            return;
+          }
           if (jump.type === 'next') goToSlideIndex(getSlideIndex() + 1);
           else if (jump.type === 'prev') goToSlideIndex(getSlideIndex() - 1);
           else if (deck.slides.some(sl => sl.id === jump.target)) goToSlideById(jump.target);
           return;
         }
-        if (stepNext) stepForward();
+        if (stepNext && !isComponentOnly) stepForward();
         if (opts.preserveDom || (!isEditMode && !stepNext)) syncLiveBindings();   // keep iframes, animations and scroll state
         else renderArtboard();
         anims.forEach(([id, kind]) => {
@@ -3056,7 +3086,9 @@ function renderQuizPollComponent(el, container, context = {}) {
       let editsSinceBackup = 0;
       let backupNudged = false;
       const BACKUP_KEY = 'kinetic-deck-last-backup';
-      try { lastBackupAt = Number(localStorage.getItem(BACKUP_KEY)) || 0; } catch (_) {}
+      if (!isComponentOnly) {
+        try { lastBackupAt = Number(localStorage.getItem(BACKUP_KEY)) || 0; } catch (_) {}
+      }
 
       // DOM elements
       const artboardWrapper = document.getElementById('artboard-wrapper');
@@ -3892,10 +3924,12 @@ function renderQuizPollComponent(el, container, context = {}) {
         // Reuse the single serialized snapshot instead of calling serializeDeck() twice.
         saveToLocalStorage(json);
       }
-      __lc.on(window, 'pagehide', flushPendingSave);
-      __lc.on(document, 'visibilitychange', () => {
-        if (document.visibilityState === 'hidden') flushPendingSave();
-      });
+      if (!isComponentOnly) {
+        __lc.on(window, 'pagehide', flushPendingSave);
+        __lc.on(document, 'visibilitychange', () => {
+          if (document.visibilityState === 'hidden') flushPendingSave();
+        });
+      }
 
       function markBackupDone() {
         lastBackupAt = Date.now();
@@ -4028,15 +4062,17 @@ function renderQuizPollComponent(el, container, context = {}) {
         confirmCallback = onOk;
         confirmModal.classList.remove('hidden');
       }
-      document.getElementById('confirm-modal-cancel').addEventListener('click', () => {
-        confirmModal.classList.add('hidden');
-        confirmCallback = null;
-      });
-      document.getElementById('confirm-modal-ok').addEventListener('click', () => {
-        confirmModal.classList.add('hidden');
-        if (confirmCallback) confirmCallback();
-        confirmCallback = null;
-      });
+      if (!isComponentOnly) {
+        document.getElementById('confirm-modal-cancel')?.addEventListener('click', () => {
+          confirmModal?.classList.add('hidden');
+          confirmCallback = null;
+        });
+        document.getElementById('confirm-modal-ok')?.addEventListener('click', () => {
+          confirmModal?.classList.add('hidden');
+          if (confirmCallback) confirmCallback();
+          confirmCallback = null;
+        });
+      }
 
       /* ----------------------------------------------------------------------
          5. ARTBOARD AUTO-SCALING (EXACT 1280x720 FIT)
@@ -4044,6 +4080,7 @@ function renderQuizPollComponent(el, container, context = {}) {
       // Canvas viewport state is owned by the core fit lifecycle.
       let zoom = 1, panX = 0, panY = 0, spaceDown = false, handOn = false, pan = null;
       function fitArtboard() {
+        if (!artboardWrapper || !artboardScaleBox) return;
         const W = artboardWrapper.clientWidth, H = artboardWrapper.clientHeight;
         const topPad = 10;
         const bottomPad = isEditMode ? (W <= 600 ? 96 : 54) : 10;
@@ -4068,7 +4105,7 @@ function renderQuizPollComponent(el, container, context = {}) {
         }
         if (selectedId && isEditMode) updateSelectionOverlay();
       }
-      __lc.on(window, 'resize', fitArtboard);
+      if (!isComponentOnly) __lc.on(window, 'resize', fitArtboard);
 
       /* ----------------------------------------------------------------------
          6. GLOBAL THEME ENGINE & CUSTOM PATTERN GENERATOR
@@ -4399,12 +4436,15 @@ function renderQuizPollComponent(el, container, context = {}) {
         const curSlideBg = (() => {
           try { return getCurrentSlide()?.bg || ''; } catch (_) { return ''; }
         })();
-        applyPresentationThemeLayers(artboard, t, {
-          scopeId: 'ab',
-          includeLayoutGrid: isEditMode && !isFullView && !isPlayerOnly,
-          allowMotion: true,
-          slideBgOverride: curSlideBg,
-        });
+        if (artboard) {
+          applyPresentationThemeLayers(artboard, t, {
+            scopeId: 'ab',
+            includeLayoutGrid: isEditMode && !isFullView && !isPlayerOnly,
+            allowMotion: true,
+            slideBgOverride: curSlideBg,
+          });
+        }
+        if (isComponentOnly) return;
 
         // Sync core and semantic token inputs
         const setInput = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
@@ -4439,7 +4479,7 @@ function renderQuizPollComponent(el, container, context = {}) {
         }
         if (typeof syncCustomPatternControls === 'function') syncCustomPatternControls();
 
-        artboard.dataset.fx = themeFx(t);
+        if (artboard) artboard.dataset.fx = themeFx(t);
         markThemeCards();
       }
 
@@ -5018,7 +5058,7 @@ function renderQuizPollComponent(el, container, context = {}) {
       ui.id = 'sel-parts';
       ui.style.cssText = 'display:none;gap:3px;align-items:center';
       box.style.cssText = 'position:fixed;z-index:9998;pointer-events:none;display:none;outline:2px dashed #F4511E';
-      document.body.append(box);
+      if (!isComponentOnly) document.body.append(box);
       const pill = document.getElementById('sel-pill');
       const partsEl = () => getCurrentSlide()?.elements.find(x => x.id === partsId);
       const partsRoot = () => getRenderedElementNode(partsId)?.querySelector('.el-fit') || null;
@@ -5153,7 +5193,9 @@ function renderQuizPollComponent(el, container, context = {}) {
           partsIntervalId = null;
         }
       }
-      __lc.observe(new MutationObserver(syncParts)).observe(pill, { childList: true });   // re-dock right after the toolbar is rebuilt
+      if (pill && !isComponentOnly) {
+        __lc.observe(new MutationObserver(syncParts)).observe(pill, { childList: true });   // re-dock right after the toolbar is rebuilt
+      }
       function hitPart(root, x, y) {
         let best = null, area = Infinity;
         root.querySelectorAll('*').forEach(n => {
@@ -5163,62 +5205,64 @@ function renderQuizPollComponent(el, container, context = {}) {
         });
         return best;
       }
-      __lc.on(window, 'pointerdown', e => {
-        if (!isEditMode || isFullView || ui.contains(e.target) || e.button) return;
-        if (isStudioModalOpen()) return;
-        if (e.altKey && !partsId) {
-          const hit = [...artboardElements.querySelectorAll('.el-fit')].reverse().find(f => { const r = f.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
-          const el = hit && findEl(hit.closest('[data-el-id]').dataset.elId);
-          if (!el || el.locked) return;
-          setSelection([el.id], el.id); partsId = el.id; renderAll();
-        }
-        const root = partsId && partsRoot();
-        if (!root) return;
-        const r = root.parentElement.getBoundingClientRect();
-        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
-        e.preventDefault(); e.stopImmediatePropagation();
-        const n = hitPart(root, e.clientX, e.clientY);
-        const cur = current();
-        const c = cur && cur.getBoundingClientRect();
-        const held = c && e.clientX >= c.left && e.clientX <= c.right && e.clientY >= c.top && e.clientY <= c.bottom;
-        if (!held) partSel = n ? partKey(root, n) : null;   // dragging inside the selection moves it, even over other items
-        const tap = held && n ? partKey(root, n) : null;    // a click without dragging picks what is under the pointer
-        if (partSel) {
-          const p = partsEl().data.parts?.[partSel] || { dx: 0, dy: 0 };
-          partDrag = { x: e.clientX, y: e.clientY, dx: p.dx, dy: p.dy, c: centerDelta(), snap: deepClone(deck), moved: false, tap };
-        }
-        syncParts();
-      }, true);
-      __lc.on(window, 'pointermove', e => {
-        if (!partDrag) return;
-        e.stopImmediatePropagation();
-        const x = e.clientX - partDrag.x, y = e.clientY - partDrag.y;
-        if (!partDrag.moved && Math.hypot(x, y) < 3) return;
-        partDrag.moved = true;
-        const d = toLocal(partsEl(), x, y), snapX = Math.abs(d.x - partDrag.c.x) < 6, snapY = Math.abs(d.y - partDrag.c.y) < 6;
-        changePart(p => { p.dx = partDrag.dx + (snapX ? partDrag.c.x : d.x); p.dy = partDrag.dy + (snapY ? partDrag.c.y : d.y); }, null);
-        syncParts();
-        box.style.outlineStyle = snapX || snapY ? 'solid' : 'dashed';   // solid = snapped to centre
-      }, true);
-      const endDrag = () => { if (partDrag?.moved) recordHistory('Move block part', partDrag.snap); else if (partDrag?.tap) partSel = partDrag.tap; partDrag = null; box.style.outlineStyle = 'dashed'; };
-      __lc.on(window, 'pointerup', endDrag, true);
-      __lc.on(window, 'pointercancel', endDrag, true);
-      ['click', 'dblclick', 'mousedown'].forEach(t => __lc.on(window, t, e => {
-        const root = partsId && !ui.contains(e.target) && partsRoot();
-        if (!root) return;
-        const r = root.parentElement.getBoundingClientRect();
-        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) { e.preventDefault(); e.stopImmediatePropagation(); }
-      }, true));
-      __lc.on(window, 'keydown', e => {
-        if (isStudioModalOpen()) return;
-        if (!partsId || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return;
-        const step = e.shiftKey ? 10 : 1;
-        const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-        if (move) changePart(p => { p.dx += move[0]; p.dy += move[1]; });
-        else if (e.key === 'Escape') actions.done();
-        else if (e.key !== 'Delete' && e.key !== 'Backspace') return;
-        e.preventDefault(); e.stopImmediatePropagation(); syncParts();
-      }, true);
+      if (!isComponentOnly) {
+        __lc.on(window, 'pointerdown', e => {
+          if (!isEditMode || isFullView || ui.contains(e.target) || e.button) return;
+          if (isStudioModalOpen()) return;
+          if (e.altKey && !partsId) {
+            const hit = [...artboardElements.querySelectorAll('.el-fit')].reverse().find(f => { const r = f.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
+            const el = hit && findEl(hit.closest('[data-el-id]').dataset.elId);
+            if (!el || el.locked) return;
+            setSelection([el.id], el.id); partsId = el.id; renderAll();
+          }
+          const root = partsId && partsRoot();
+          if (!root) return;
+          const r = root.parentElement.getBoundingClientRect();
+          if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+          e.preventDefault(); e.stopImmediatePropagation();
+          const n = hitPart(root, e.clientX, e.clientY);
+          const cur = current();
+          const c = cur && cur.getBoundingClientRect();
+          const held = c && e.clientX >= c.left && e.clientX <= c.right && e.clientY >= c.top && e.clientY <= c.bottom;
+          if (!held) partSel = n ? partKey(root, n) : null;   // dragging inside the selection moves it, even over other items
+          const tap = held && n ? partKey(root, n) : null;    // a click without dragging picks what is under the pointer
+          if (partSel) {
+            const p = partsEl().data.parts?.[partSel] || { dx: 0, dy: 0 };
+            partDrag = { x: e.clientX, y: e.clientY, dx: p.dx, dy: p.dy, c: centerDelta(), snap: deepClone(deck), moved: false, tap };
+          }
+          syncParts();
+        }, true);
+        __lc.on(window, 'pointermove', e => {
+          if (!partDrag) return;
+          e.stopImmediatePropagation();
+          const x = e.clientX - partDrag.x, y = e.clientY - partDrag.y;
+          if (!partDrag.moved && Math.hypot(x, y) < 3) return;
+          partDrag.moved = true;
+          const d = toLocal(partsEl(), x, y), snapX = Math.abs(d.x - partDrag.c.x) < 6, snapY = Math.abs(d.y - partDrag.c.y) < 6;
+          changePart(p => { p.dx = partDrag.dx + (snapX ? partDrag.c.x : d.x); p.dy = partDrag.dy + (snapY ? partDrag.c.y : d.y); }, null);
+          syncParts();
+          box.style.outlineStyle = snapX || snapY ? 'solid' : 'dashed';   // solid = snapped to centre
+        }, true);
+        const endDrag = () => { if (partDrag?.moved) recordHistory('Move block part', partDrag.snap); else if (partDrag?.tap) partSel = partDrag.tap; partDrag = null; box.style.outlineStyle = 'dashed'; };
+        __lc.on(window, 'pointerup', endDrag, true);
+        __lc.on(window, 'pointercancel', endDrag, true);
+        ['click', 'dblclick', 'mousedown'].forEach(t => __lc.on(window, t, e => {
+          const root = partsId && !ui.contains(e.target) && partsRoot();
+          if (!root) return;
+          const r = root.parentElement.getBoundingClientRect();
+          if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) { e.preventDefault(); e.stopImmediatePropagation(); }
+        }, true));
+        __lc.on(window, 'keydown', e => {
+          if (isStudioModalOpen()) return;
+          if (!partsId || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return;
+          const step = e.shiftKey ? 10 : 1;
+          const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+          if (move) changePart(p => { p.dx += move[0]; p.dy += move[1]; });
+          else if (e.key === 'Escape') actions.done();
+          else if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+          e.preventDefault(); e.stopImmediatePropagation(); syncParts();
+        }, true);
+      }
 
       function buildElementInner(el, container) {
         const definition = getComponentDefinition(el?.type);
@@ -5233,7 +5277,15 @@ function renderQuizPollComponent(el, container, context = {}) {
           displayText,
           helpers: COMPONENT_DEV_HELPERS,
           createElement: COMPONENT_DEV_HELPERS.createElement,
-          refresh: () => renderArtboard(),
+          refresh: () => {
+            if (isComponentOnly) {
+              const frame = document.getElementById('kds-component-frame');
+              const contentEl = frame?.querySelector('.el-content');
+              if (contentEl) { buildElementContent(el, contentEl); syncLiveBindings(); }
+              return;
+            }
+            renderArtboard();
+          },
           toast: (message, duration) => showToast(String(message || ''), duration),
           renderLegacy: () => renderLegacyElementInner(el, container)
         };
@@ -5678,7 +5730,12 @@ function renderQuizPollComponent(el, container, context = {}) {
         const fgCandidate = isAccentText && !solid(isShape ? effectiveShapeBg : st.bg)
           ? (ratio(deck.theme.orange, bg) >= 4.5 ? deck.theme.orange : (ratio(mix(deck.theme.orange, deck.theme.black, 0.7), bg) >= 4.5 ? mix(deck.theme.orange, deck.theme.black, 0.7) : readable(deck.theme.orange, bg)))
           : rawFg;
-        const fg = readable(fgCandidate, bg);
+        const bgUp = String(bg || '').trim().toUpperCase();
+        const isBrandOrangeBg = bgUp === '#FF5500' || bgUp === '#F50' || /^RGB\(\s*255\s*,\s*85\s*,\s*0\s*\)$/i.test(bgUp);
+        const isLightFg = /^#(FFFFFF|FFF|FBF7F0)$/i.test(String(fgCandidate || '').trim());
+        const fg = (isBrandOrangeBg && isLightFg && ratio(fgCandidate, bg) >= 3.0)
+          ? fgCandidate
+          : readable(fgCandidate, bg);
         node.style.color = fg;
         if (isShape || !solid(st.bg)) return;
         const set = (k, v) => node.style.setProperty(k, v);
@@ -5689,6 +5746,386 @@ function renderQuizPollComponent(el, container, context = {}) {
         const cardVizPalette = computeVizSeriesPalette(deck.theme.orange, fg, bg, matchesThemeBg ? deck.theme.vizPalette : undefined);
         cardVizPalette.forEach((col, idx) => set(`--viz-series-${idx + 1}`, col));
       }
+
+      /* Shared trusted declarative renderer for Visual Builder, saved custom components, and standalone component exports. */
+      function runSafeDeclarativeAction(action, rt, parts = []) {
+        const ran = declarativeHelpers?.evaluateDeclarativeAction?.(action, rt, parts) || false;
+        if (ran && action?.variable && ['increment', 'decrement', 'set-variable', 'toggle-variable'].includes(action.type)) {
+          parts.forEach(part => {
+            if (part.type === 'text' && part.bind === action.variable) delete rt.textOverrides[part.id];
+          });
+        }
+        return ran;
+      }
+
+      function createDeclarativeRuntime(element) {
+        const data = element?.data || {};
+        const variables = Object.create(null);
+        (data.variables || []).forEach(v => {
+          if (v && typeof v.name === 'string' && !['__proto__', 'constructor', 'prototype'].includes(v.name)) {
+            variables[v.name] = v.value;
+          }
+        });
+        const visibility = Object.create(null);
+        (data.elements || []).forEach(part => { if (part?.hidden && part.id) visibility[part.id] = false; });
+        return { visibility, textOverrides: Object.create(null), variables, values: Object.create(null), message: '' };
+      }
+
+      function renderDeclarativeVisualBlock(element, container, ctx) {
+        const ROLE_CSS = visualBuilderHelpers.THEME_ROLE_CSS;
+        const roleCss = (role, fb, fallbackVar = 'transparent') => {
+          if (role && Object.prototype.hasOwnProperty.call(ROLE_CSS, role)) return ROLE_CSS[role];
+          if (!fb) return fallbackVar;
+          const clean = fb === 'transparent' ? 'transparent' : sanitizeSafeColor(fb);
+          return clean || fallbackVar;
+        };
+        const interp = (text, vars) => {
+          const s = String(text ?? '');
+          if (!s.includes('{{')) return s;
+          return s.replace(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g, (m, k) => (
+            vars && Object.prototype.hasOwnProperty.call(vars, k) ? (vars[k] === undefined || vars[k] === null ? '' : String(vars[k])) : m
+          ));
+        };
+        const actionsOf = (p) => Array.isArray(p.actions) && p.actions.length ? p.actions : (p.action ? [p.action] : []);
+        const safeData = element?.data || {};
+        const rt = ctx.runtime || {};
+        const parts = Array.isArray(safeData.elements) ? safeData.elements : [];
+        rt.visibility = rt.visibility || Object.create(null);
+        rt.textOverrides = rt.textOverrides || Object.create(null);
+        rt.variables = rt.variables || Object.create(null);
+        rt.values = rt.values || Object.create(null);
+        (safeData.variables || []).forEach(v => {
+          if (v && typeof v.name === 'string' && !['__proto__', 'constructor', 'prototype'].includes(v.name) && !(v.name in rt.variables)) {
+            rt.variables[v.name] = v.value;
+          }
+        });
+        parts.forEach(p => { if (p?.id && rt.visibility[p.id] === undefined && p.hidden) rt.visibility[p.id] = false; });
+
+        const root = document.createElement('div');
+        root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;box-sizing:border-box;font-family:inherit;color:var(--ink-black);';
+        const scaleW = Math.max(1, Number(safeData.width) || 800), scaleH = Math.max(1, Number(safeData.height) || 450);
+
+        if (safeData.title || safeData.subtitle) {
+          const heading = document.createElement('div');
+          heading.style.cssText = 'position:absolute;left:2%;right:2%;top:2%;z-index:1001;pointer-events:none;padding:4px 8px;background:color-mix(in srgb,var(--bg-cream) 92%,transparent);color:var(--ink-black);border-radius:6px;';
+          if (safeData.title) { const title = document.createElement('div'); title.textContent = interp(safeData.title, rt.variables); title.style.cssText = 'font-size:15px;font-weight:800;line-height:1.2'; heading.appendChild(title); }
+          if (safeData.subtitle) { const sub = document.createElement('div'); sub.textContent = interp(safeData.subtitle, rt.variables); sub.style.cssText = 'font-size:11px;color:var(--ink-muted)'; heading.appendChild(sub); }
+          root.appendChild(heading);
+        }
+
+        const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+        const rawTextFor = p => has(rt.textOverrides, p.id) ? rt.textOverrides[p.id] : (p.type === 'text' && p.bind && !String(p.text || '').includes('{{') ? (rt.variables[p.bind] ?? p.text ?? '') : (p.text ?? ''));
+        const refreshAll = () => { if (typeof ctx.refresh === 'function') ctx.refresh(); };
+        const runActions = p => {
+          let anyRan = false;
+          actionsOf(p).forEach(act => { if (runSafeDeclarativeAction(act, rt, parts)) anyRan = true; });
+          if (anyRan) refreshAll();
+        };
+
+        parts.forEach(p => {
+          if (!p || !p.id || rt.visibility[p.id] === false) return;
+          const isCircle = p.type === 'shape' && p.shapeKind === 'circle';
+          const isPill = p.type === 'shape' && p.shapeKind === 'pill';
+          const isDiamond = p.type === 'shape' && p.shapeKind === 'diamond';
+          const node = document.createElement(p.type === 'button' ? 'button' : 'div');
+          if (p.type === 'button') node.type = 'button';
+          node.dataset.visualPart = p.id;
+          Object.assign(node.style, {
+            position: 'absolute',
+            left: (Number(p.x || 0) / scaleW * 100) + '%',
+            top: (Number(p.y || 0) / scaleH * 100) + '%',
+            width: (Number(p.w || 100) / scaleW * 100) + '%',
+            height: (Number(p.h || 40) / scaleH * 100) + '%',
+            boxSizing: 'border-box',
+            overflow: 'hidden',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: p.align === 'left' ? 'flex-start' : p.align === 'right' ? 'flex-end' : 'center',
+            padding: (p.type === 'image' || p.type === 'divider' || p.type === 'progress' || p.type === 'toggle' || p.type === 'slider') ? '0' : '8px 12px',
+            margin: '0',
+            fontFamily: 'inherit',
+            fontSize: `${Math.max(8, Math.min(120, Number(p.fontSize) || 16))}px`,
+            fontWeight: p.bold ? '800' : '500',
+            textAlign: (p.align === 'left' || p.align === 'right') ? p.align : 'center',
+            color: roleCss(p.colorRole, p.color, 'var(--theme-ink, var(--ink-black))'),
+            background: roleCss(p.bgRole, p.bg, 'var(--theme-surface-soft, var(--surface-soft))'),
+            border: `${Math.max(0, Math.min(24, Number(p.borderWidth) || 0))}px solid ${roleCss(p.borderRole, p.border, 'transparent')}`,
+            borderRadius: isCircle ? '9999px' : isPill ? '999px' : `${Math.max(0, Number(p.radius) || 0)}px`,
+            clipPath: isDiamond ? 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)' : '',
+            cursor: p.type === 'button' ? 'pointer' : 'default',
+            textDecoration: 'none',
+          });
+          if (p.type === 'image') {
+            const cleanSrc = safeImgSrc(p.src || '');
+            if (cleanSrc) {
+              const img = document.createElement('img');
+              img.src = cleanSrc;
+              img.alt = String(p.alt || '');
+              img.style.cssText = 'width:100%;height:100%;object-fit:cover';
+              img.onerror = () => {
+                img.replaceWith(Object.assign(document.createElement('div'), { textContent: p.alt || 'Image unavailable', style: 'font-size:11px;opacity:.65;padding:8px;text-align:center' }));
+              };
+              node.appendChild(img);
+            }
+          } else if (p.type === 'divider') {
+            // pure rule
+          } else if (p.type === 'input') {
+            const input = document.createElement('input'); input.type = 'text'; input.placeholder = String(p.placeholder || '');
+            input.value = String(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] ?? '' : '') ?? p.value ?? '');
+            input.style.cssText = 'width:100%;height:100%;min-width:0;border:0;outline:none;background:transparent;color:inherit;font:inherit;padding:0 6px';
+            input.addEventListener('input', () => {
+              rt.values[p.id] = input.value;
+              if (p.bind) { rt.variables[p.bind] = input.value; refreshAll(); }
+            });
+            node.appendChild(input);
+          } else if (p.type === 'slider') {
+            const mn = Number(p.min ?? 0), mx = Number(p.max ?? 100);
+            const val = Number(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] ?? p.value ?? mn : p.value ?? mn));
+            const wrap = document.createElement('div'); wrap.style.cssText = 'width:100%;display:grid;gap:4px;padding:4px 8px;box-sizing:border-box';
+            const top = document.createElement('div'); top.style.cssText = 'display:flex;justify-content:space-between;align-items:center;font-size:0.9em;gap:6px';
+            const lbl = document.createElement('span'); lbl.textContent = interp(rawTextFor(p), rt.variables) || 'Slider';
+            const num = document.createElement('span'); num.textContent = String(val); num.style.fontVariantNumeric = 'tabular-nums';
+            top.append(lbl, num);
+            const input = document.createElement('input'); input.type = 'range'; input.min = String(mn); input.max = String(mx); input.value = String(val);
+            input.style.cssText = 'width:100%;margin:0;accent-color:' + roleCss(p.colorRole, p.color, 'var(--theme-accent, var(--accent-orange))');
+            input.addEventListener('input', () => {
+              const n = Number(input.value); rt.values[p.id] = n; num.textContent = String(n);
+              if (p.bind) { rt.variables[p.bind] = n; refreshAll(); }
+            });
+            wrap.append(top, input); node.style.color = 'var(--ink-black)'; node.appendChild(wrap);
+          } else if (p.type === 'progress') {
+            const mn = Number(p.min ?? 0), mx = Math.max(mn + 0.0001, Number(p.max ?? 100));
+            const val = Number((p.bind && p.bind in rt.variables) ? rt.variables[p.bind] : (p.value ?? mn));
+            const pct = Math.max(0, Math.min(100, ((val - mn) / (mx - mn)) * 100));
+            const trackBg = roleCss(p.bgRole, p.bg, 'var(--theme-surface-soft, var(--surface-soft))');
+            const trackBorder = `${Math.max(0, Number(p.borderWidth) || 0)}px solid ${roleCss(p.borderRole, p.border, 'transparent')}`;
+            const trackRadius = `${Math.max(4, Number(p.radius) || 999)}px`;
+            node.style.background = 'transparent';
+            node.style.border = '0';
+            node.style.borderRadius = '0';
+            node.style.overflow = 'visible';
+            const wrap = document.createElement('div');
+            wrap.style.cssText = 'width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;gap:6px;box-sizing:border-box';
+            const txt = document.createElement('div');
+            txt.style.cssText = 'width:100%;display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:inherit;font-weight:inherit;color:var(--ink-black);line-height:1.15';
+            const lSpan = document.createElement('span'); lSpan.textContent = interp(rawTextFor(p), rt.variables) || 'Progress';
+            lSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+            const pSpan = document.createElement('span'); pSpan.textContent = `${Math.round(pct)}%`; pSpan.style.cssText = 'font-variant-numeric:tabular-nums;flex-shrink:0';
+            txt.append(lSpan, pSpan);
+            const track = document.createElement('div');
+            track.style.cssText = `position:relative;width:100%;flex:1;min-height:12px;max-height:20px;background:${trackBg};border:${trackBorder};border-radius:${trackRadius};overflow:hidden;box-sizing:border-box`;
+            const bar = document.createElement('div');
+            bar.style.cssText = `position:absolute;left:0;top:0;bottom:0;width:${pct.toFixed(1)}%;background:${roleCss(p.colorRole, p.color, 'var(--theme-accent, var(--accent-orange))')};border-radius:${trackRadius};transition:width .18s ease`;
+            track.appendChild(bar); wrap.append(txt, track); node.appendChild(wrap);
+          } else if (p.type === 'toggle') {
+            const on = Boolean(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] : p.value));
+            const acc = roleCss(p.colorRole, p.color, 'var(--theme-accent, var(--accent-orange))');
+            const btn = document.createElement('button'); btn.type = 'button';
+            btn.style.cssText = 'width:100%;height:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px;border:0;background:transparent;color:var(--ink-black);font:inherit;cursor:pointer';
+            const lbl = document.createElement('span'); lbl.textContent = interp(rawTextFor(p), rt.variables) || 'Toggle';
+            const track = document.createElement('span'); track.style.cssText = `flex-shrink:0;width:36px;height:20px;border-radius:999px;background:${on ? acc : 'color-mix(in srgb,var(--ink-black) 22%,transparent)'};position:relative`;
+            const knob = document.createElement('span'); knob.style.cssText = `position:absolute;top:2px;left:${on ? '18px' : '2px'};width:16px;height:16px;border-radius:999px;background:var(--bg-cream);box-shadow:0 1px 2px rgba(0,0,0,.25)`;
+            track.appendChild(knob); btn.append(lbl, track);
+            btn.addEventListener('click', () => {
+              const next = !on; rt.values[p.id] = next;
+              if (p.bind) rt.variables[p.bind] = next;
+              actionsOf(p).forEach(act => { runSafeDeclarativeAction(act, rt, parts); });
+              refreshAll();
+            });
+            node.appendChild(btn);
+          } else {
+            const span = document.createElement('span');
+            span.style.cssText = 'max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.25';
+            span.textContent = interp(rawTextFor(p), rt.variables);
+            node.appendChild(span);
+          }
+          if (p.type === 'button') node.addEventListener('click', () => runActions(p));
+          root.appendChild(node);
+        });
+        if (rt.message) {
+          const msg = document.createElement('div'); msg.textContent = interp(rt.message, rt.variables);
+          msg.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:12px;max-width:86%;padding:6px 14px;background:var(--ink-black);color:var(--bg-cream);border:1.5px solid var(--surface-border);border-radius:999px;font-size:12px;font-weight:700;z-index:1000;box-shadow:0 4px 14px rgba(0,0,0,.28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+          root.appendChild(msg);
+        }
+        container.replaceChildren(root);
+      }
+
+      function initStandaloneComponent() {
+        const frame = document.getElementById('kds-component-frame');
+        const host = document.getElementById('kds-component-host');
+        if (!frame || !host || !embeddedComponentEl) return () => {};
+
+        let payload = null;
+        try {
+          payload = JSON.parse(embeddedComponentEl.textContent || '{}');
+        } catch (err) {
+          console.error('Could not parse standalone component payload:', err);
+        }
+        if (!payload || !payload.element || typeof payload.element !== 'object') {
+          frame.innerHTML = '<div style="padding:20px;border:1.5px solid #121212;border-radius:10px;background:#FBF7F0;font-family:monospace;font-size:13px;">Could not load exported component data.</div>';
+          return () => {};
+        }
+
+        const meta = payload.meta || {};
+        const el = deepClone(payload.element);
+        el.id = String(el.id || uid('el'));
+        const minimalTheme = themeHelpers.resolveThemeConfig(payload.theme || {});
+        minimalTheme.pattern = 'solid';
+        delete minimalTheme.layoutGrid;
+        delete minimalTheme.decorations;
+        delete minimalTheme.canvas;
+        delete minimalTheme.motion;
+
+        standaloneSnapshotSlides = Array.isArray(payload.fallback?.snapshotSlides)
+          ? payload.fallback.snapshotSlides
+          : null;
+
+        // Re-validate and register any custom declarative component definition safely.
+        if (payload.declarativeComponent) {
+          const checked = declarativeHelpers?.validateDeclarativeRecord?.(payload.declarativeComponent);
+          if (checked?.ok) {
+            const rec = checked.value;
+            const m = rec.visualModel;
+            registerComponent({
+              type: rec.type,
+              name: rec.name,
+              description: 'Custom declarative component',
+              category: 'interactive',
+              version: rec.version || 1,
+              width: m.width || 800,
+              height: m.height || 450,
+              defaultData: () => deepClone(m),
+              createRuntime: createDeclarativeRuntime,
+              render: renderDeclarativeVisualBlock,
+              visualTemplate: true,
+              catalog: false,
+            }, { replace: true });
+          }
+        }
+
+        // Apply minimal theme CSS custom properties onto :root (theme surface backdrop).
+        const root = document.documentElement;
+        const rootVars = themeHelpers.themeToCssVars(minimalTheme);
+        Object.entries(rootVars).forEach(([k, val]) => root.style.setProperty(k, val));
+        if (minimalTheme.themeStudio && themeStudioHelpers?.buildTypographyGeometryCssVars) {
+          const tsVars = themeStudioHelpers.buildTypographyGeometryCssVars(minimalTheme);
+          Object.entries(tsVars).forEach(([k, val]) => root.style.setProperty(k, val));
+        }
+        root.dataset.themeDark = rootVars['--theme-is-dark'] || '0';
+        root.dataset.themeId = minimalTheme.id || '';
+        document.body.style.backgroundColor = 'var(--theme-surface, var(--bg-cream))';
+        document.title = `${meta.name || 'Interactive Component'} — Kinetic Component`;
+
+        // Build strictly isolated synthetic 1-slide, 1-element deck in memory.
+        const initialVars = payload.initialVars && typeof payload.initialVars === 'object' ? payload.initialVars : {};
+        deck = {
+          id: 'synthetic-component-deck',
+          title: String(meta.name || 'Component'),
+          theme: minimalTheme,
+          vars: Object.entries(initialVars).map(([name, value]) => ({ name, value })),
+          mediaLibrary: [],
+          slides: [{
+            id: 'synthetic-slide',
+            title: String(meta.name || 'Component'),
+            bg: minimalTheme.cream,
+            pattern: 'solid',
+            script: '',
+            elements: [el],
+          }],
+          currentSlideId: 'synthetic-slide',
+        };
+
+        isEditMode = false;
+        testingId = null;
+        resetInteractionRuntime();
+        Object.entries(initialVars).forEach(([k, v]) => {
+          if (!['__proto__', 'constructor', 'prototype'].includes(k)) {
+            iRuntime.vars[k] = v;
+          }
+        });
+
+        const node = document.createElement('div');
+        node.className = 'el-node';
+        node.dataset.elId = el.id;
+        node.dataset.elType = String(el.type || '');
+        const content = document.createElement('div');
+        content.className = 'el-content w-full h-full';
+        node.appendChild(content);
+
+        const def = getComponentDefinition(el.type);
+        frame.replaceChildren(node);
+        renderedElementNodes.clear();
+        renderedElementNodes.set(el.id, node);
+
+        const isKnownStatic = ['text', 'pill', 'rect', 'circle', 'shape', 'triangle', 'arrow', 'divider', 'image'].includes(el.type);
+        if (!def && !isKnownStatic) {
+          node.style.width = `${Math.max(120, Number(el.w) || 480)}px`;
+          node.style.height = `${Math.max(80, Number(el.h) || 240)}px`;
+          content.innerHTML = `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;border:1.5px solid var(--ink-black);border-radius:12px;background:var(--surface-soft);font-family:var(--font-mono);font-size:12px;">Component type "${escHtml(String(el.type || 'unknown'))}" is unavailable in this standalone export.</div>`;
+        } else {
+          try {
+            if (def) el.data = normalizeComponentData(el.type, el.data || {}, { deck, slide: deck.slides[0], element: el });
+          } catch (err) {
+            console.warn('Component normalization fallback:', err);
+          }
+          applyElementBoxStyle(node, el, deck.slides[0]);
+          // Reset slide-stage absolute positioning so flex frame centers the element cleanly.
+          node.style.position = 'relative';
+          node.style.left = '0';
+          node.style.top = '0';
+          node.style.margin = '0';
+          buildElementContent(el, content);
+          syncLiveBindings();
+          if (Array.isArray(el.actions) && el.actions.some(a => a && a.on === 'enter')) {
+            fireEnter();
+          }
+        }
+
+        // Responsive viewport fit using rotated bounding box (preserves aspect ratio & centering).
+        const fitComponentToViewport = () => {
+          const w = Math.max(24, Number(el.w) || 600);
+          const h = Math.max(24, Number(el.h) || 360);
+          const rad = ((Number(el.rot) || 0) * Math.PI) / 180;
+          const bbW = Math.abs(w * Math.cos(rad)) + Math.abs(h * Math.sin(rad));
+          const bbH = Math.abs(w * Math.sin(rad)) + Math.abs(h * Math.cos(rad));
+          const cs = getComputedStyle(host);
+          const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+          const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+          const availW = Math.max(120, window.innerWidth - padX);
+          const availH = Math.max(120, window.innerHeight - padY);
+          const scale = Math.min(1, availW / bbW, availH / bbH);
+          frame.style.width = `${Math.round(bbW)}px`;
+          frame.style.height = `${Math.round(bbH)}px`;
+          frame.style.transform = scale < 0.999 ? `scale(${scale.toFixed(4)})` : '';
+        };
+        fitComponentToViewport();
+        __lc.on(window, 'resize', fitComponentToViewport);
+
+        // Component-scoped keyboard stepping for code-walk.
+        if (el.type === 'code-walk') {
+          __lc.on(window, 'keydown', (e) => {
+            if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || '') || e.target?.isContentEditable) return;
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+              if (handleCodeWalkStepNavigation(el, 1)) e.preventDefault();
+            } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+              if (handleCodeWalkStepNavigation(el, -1)) e.preventDefault();
+            }
+          });
+        }
+
+        return () => {
+          clearWidgetTimers();
+          clearEnterTimers();
+          __intervals.forEach(id => __lc.clearInterval(id));
+          __disposed = true;
+          __lc.dispose?.();
+        };
+      }
+
+      if (isComponentOnly) {
+        return initStandaloneComponent();
+      }
+
 
       function updateSelectionOverlay() {
         const list = getSelectedElements();
@@ -5770,6 +6207,7 @@ function renderQuizPollComponent(el, container, context = {}) {
           ${isWidget ? `<button data-act="test" class="${testingId === el.id ? 'pill-active' : ''}" title="Try this block here without leaving the editor">&#9654; ${testingId === el.id ? 'DONE' : 'TRY'}</button>` : ''}
           ${(isWidget || isConnector || isShape) ? `<button data-act="customize" title="${isConnector ? 'Connect two elements & style line' : isShape ? 'Change shape, hollow/fill, dashed border' : 'Edit this block\'s text and options'}">&#9881; ${isConnector ? 'CONNECT' : isShape ? 'SHAPE' : 'CONTENT'}</button>` : ''}
           ${canSaveBlock ? `<button data-act="save-block" title="Turn this element into a reusable block in My Blocks">BLOCK</button>` : ''}
+          <button data-act="export" title="Export this component as an independent standalone HTML file">EXPORT</button>
           <button data-act="dup" title="Duplicate (Ctrl+D)">CLONE</button>
           <button data-act="lock" title="Lock / Unlock position">${el.locked ? 'UNLOCK' : 'LOCK'}</button>
           <button data-act="del" class="pill-danger" title="Delete (Del)">DEL</button>
@@ -6766,6 +7204,8 @@ function renderQuizPollComponent(el, container, context = {}) {
           if (window.KineticVisualBuilder?.openFromModel) {
             window.KineticVisualBuilder.openFromModel(model);
           }
+        } else if (act === 'export') {
+          openComponentExportModal(el);
         } else if (act === 'dup') {
           duplicateSelectedElement();
         } else if (act === 'lock') {
@@ -6777,6 +7217,160 @@ function renderQuizPollComponent(el, container, context = {}) {
         } else if (act === 'del') {
           deleteSelectedElement();
         }
+      }
+
+      let activeComponentExportAnalysis = null;
+      function closeComponentExportModal() {
+        const modal = document.getElementById('component-export-modal');
+        if (modal) modal.classList.remove('open');
+        activeComponentExportAnalysis = null;
+      }
+
+      function ensureComponentExportModal() {
+        let modal = document.getElementById('component-export-modal');
+        if (modal) return modal;
+        modal = document.createElement('div');
+        modal.id = 'component-export-modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'component-export-title');
+        modal.innerHTML = `
+          <div class="kds-modal-card">
+            <div class="kds-modal-head">
+              <span id="component-export-title">EXPORT COMPONENT</span>
+              <button type="button" data-cexp-close aria-label="Close export dialog">Close</button>
+            </div>
+            <div class="kds-modal-body">
+              <div id="component-export-body"></div>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(modal);
+        modal.addEventListener('click', (e) => { if (e.target === modal) closeComponentExportModal(); });
+        modal.querySelector('[data-cexp-close]')?.addEventListener('click', closeComponentExportModal);
+        modal.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeComponentExportModal(); } });
+        return modal;
+      }
+
+      async function downloadActiveComponentExport() {
+        const analysis = activeComponentExportAnalysis;
+        if (!analysis || typeof deps.buildStandaloneComponentHtml !== 'function') return;
+        const btn = document.getElementById('btn-component-export-download');
+        if (btn) { btn.disabled = true; btn.textContent = 'Exporting...'; }
+        try {
+          const out = await deps.buildStandaloneComponentHtml({
+            filename: analysis.filename,
+            title: analysis.componentName,
+            payload: analysis.payload,
+          });
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(new Blob([out.html], { type: 'text/html;charset=utf-8' }));
+          link.download = out.filename;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+          closeComponentExportModal();
+          showToast(`EXPORTED ${out.filename.toUpperCase()}`);
+        } catch (err) {
+          console.error(err);
+          showToast('EXPORT FAILED: ' + (err?.message || 'Unable to export component'), 5000);
+          if (btn) { btn.disabled = false; btn.textContent = 'Download HTML'; }
+        }
+      }
+
+      function openComponentExportModal(el) {
+        if (!el || typeof deps.componentExportHelpers?.analyzeComponentExport !== 'function') return;
+        if (editingTextId) finishInlineTextEdit();
+        const slide = getCurrentSlide();
+        const def = getComponentDefinition(el.type);
+        const declRecords = window.KineticComponentManager?.getDeclarativeRecords?.() || [];
+        const declRecord = declRecords.find(r => r && r.type === el.type) || null;
+        const legacyRecords = window.KineticComponentManager?.getLegacyRecords?.() || [];
+        const isLegacyQuarantined = legacyRecords.some(r => r && r.type === el.type);
+
+        // Identify variables written by other elements on the deck so we warn honestly.
+        const externalVarWriters = [];
+        (deck.slides || []).forEach(sl => {
+          (sl.elements || []).forEach(other => {
+            if (!other || other.id === el.id) return;
+            const d = other.data || {};
+            if (d.varName) externalVarWriters.push(String(d.varName));
+            if (d.scoreVar) externalVarWriters.push(String(d.scoreVar));
+            if (d.selectedVar) externalVarWriters.push(String(d.selectedVar));
+            if (d.traceVar) externalVarWriters.push(String(d.traceVar));
+            if (d.traceYVar) externalVarWriters.push(String(d.traceYVar));
+            if (d.costVar) externalVarWriters.push(String(d.costVar));
+            if (Array.isArray(other.actions)) {
+              other.actions.forEach(a => {
+                if (a && (a.type === 'setvar' || a.type === 'addvar') && a.name) externalVarWriters.push(String(a.name));
+              });
+            }
+          });
+        });
+
+        const bakedArrowPts = el.type === 'arrow' && el.data?.fromId && el.data?.toId
+          ? resolveConnectorPts(el, slide)
+          : null;
+
+        const analysis = deps.componentExportHelpers.analyzeComponentExport({
+          element: el,
+          deck,
+          currentVars: iRuntime.vars,
+          componentMeta: def ? { type: def.type, name: def.name, category: def.category, version: def.version } : undefined,
+          bakedArrowPts,
+          declarativeRecord: declRecord,
+          isLegacyQuarantined,
+          externalVarWriters,
+        });
+        activeComponentExportAnalysis = analysis;
+
+        const modal = ensureComponentExportModal();
+        const body = modal.querySelector('#component-export-body');
+        const warningsHtml = analysis.warnings.length
+          ? `<div class="kds-export-warnings">${analysis.warnings.map(w => `
+              <div class="kds-export-warning ${w.severity === 'info' ? 'info' : ''}">
+                <strong>${w.severity === 'info' ? 'INFO' : 'NOTE'}:</strong>
+                <span>${escHtml(w.message)}</span>
+              </div>
+            `).join('')}</div>`
+          : '';
+        body.innerHTML = `
+          <div style="margin-bottom:14px">
+            <div style="font-size:18px;font-weight:800;line-height:1.2">${escHtml(analysis.componentName)}</div>
+            <div style="font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);margin-top:3px">${escHtml(analysis.componentType)} · ${analysis.dimensions.width} × ${analysis.dimensions.height}px</div>
+          </div>
+          <div class="kds-export-meta-grid">
+            <div class="kds-export-stat">
+              <div class="kds-export-stat-label">Export Format</div>
+              <div class="kds-export-stat-val">Standalone ${escHtml(analysis.format)}</div>
+              <div class="kds-export-stat-detail">Works directly in browsers</div>
+            </div>
+            <div class="kds-export-stat">
+              <div class="kds-export-stat-label">Interactions</div>
+              <div class="kds-export-stat-val">${escHtml(analysis.interactionStatus.label)}</div>
+              <div class="kds-export-stat-detail">${escHtml(analysis.interactionStatus.detail)}</div>
+            </div>
+            <div class="kds-export-stat">
+              <div class="kds-export-stat-label">Required Assets</div>
+              <div class="kds-export-stat-val">${escHtml(analysis.assetStatus.label)}</div>
+              <div class="kds-export-stat-detail">${escHtml(analysis.assetStatus.detail)}</div>
+            </div>
+            <div class="kds-export-stat">
+              <div class="kds-export-stat-label">External Dependencies</div>
+              <div class="kds-export-stat-val">${escHtml(analysis.externalDependencies.label)}</div>
+              <div class="kds-export-stat-detail">${analysis.externalDependencies.hasExternal ? 'Internet needed when opened' : 'Fully offline-capable'}</div>
+            </div>
+          </div>
+          ${warningsHtml}
+          <div class="kds-export-actions">
+            <span class="kds-export-filename" title="${escHtml(analysis.filename)}">${escHtml(analysis.filename)}</span>
+            <button type="button" id="btn-component-export-download" class="brutal-btn-orange px-4 py-2 rounded-lg font-mono-code text-xs font-bold">Download HTML</button>
+          </div>
+        `;
+        body.querySelector('#btn-component-export-download')?.addEventListener('click', downloadActiveComponentExport);
+        modal.classList.add('open');
+        body.querySelector('#btn-component-export-download')?.focus();
       }
 
 
@@ -12935,6 +13529,11 @@ function inspectQuizPollComponent(el, api) {
           if (e.key !== 'Escape') return;
           if (overviewModal.classList.contains('open')) closeSlideOverview();
           if (diagnosticsModal.classList.contains('open')) closeDiagnostics();
+          const compExportModal = document.getElementById('component-export-modal');
+          if (compExportModal?.classList.contains('open')) {
+            e.stopPropagation();
+            closeComponentExportModal();
+          }
           if (deckLibraryModal?.classList.contains('open') && confirmModal.classList.contains('hidden')) {
             e.stopPropagation();
             if (renamingDeckId) { renamingDeckId = null; renderDeckLibrary(); }
@@ -13068,208 +13667,7 @@ function inspectQuizPollComponent(el, api) {
           helpers: COMPONENT_DEV_HELPERS
         });
 
-        /* Shared trusted declarative renderer for Visual Builder & saved custom components. */
-        function runSafeDeclarativeAction(action, rt, parts = []) {
-          const ran = declarativeHelpers?.evaluateDeclarativeAction?.(action, rt, parts) || false;
-          if (ran && action?.variable && ['increment', 'decrement', 'set-variable', 'toggle-variable'].includes(action.type)) {
-            parts.forEach(part => {
-              if (part.type === 'text' && part.bind === action.variable) delete rt.textOverrides[part.id];
-            });
-          }
-          return ran;
-        }
-
-        function createDeclarativeRuntime(element) {
-          const data = element?.data || {};
-          const variables = Object.create(null);
-          (data.variables || []).forEach(v => {
-            if (v && typeof v.name === 'string' && !['__proto__', 'constructor', 'prototype'].includes(v.name)) {
-              variables[v.name] = v.value;
-            }
-          });
-          const visibility = Object.create(null);
-          (data.elements || []).forEach(part => { if (part?.hidden && part.id) visibility[part.id] = false; });
-          return { visibility, textOverrides: Object.create(null), variables, values: Object.create(null), message: '' };
-        }
-
-        function renderDeclarativeVisualBlock(element, container, ctx) {
-          const ROLE_CSS = visualBuilderHelpers.THEME_ROLE_CSS;
-          const roleCss = (role, fb, fallbackVar = 'transparent') => {
-            if (role && Object.prototype.hasOwnProperty.call(ROLE_CSS, role)) return ROLE_CSS[role];
-            if (!fb) return fallbackVar;
-            const clean = fb === 'transparent' ? 'transparent' : sanitizeSafeColor(fb);
-            return clean || fallbackVar;
-          };
-          const interp = (text, vars) => {
-            const s = String(text ?? '');
-            if (!s.includes('{{')) return s;
-            return s.replace(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g, (m, k) => (
-              vars && Object.prototype.hasOwnProperty.call(vars, k) ? (vars[k] === undefined || vars[k] === null ? '' : String(vars[k])) : m
-            ));
-          };
-          const actionsOf = (p) => Array.isArray(p.actions) && p.actions.length ? p.actions : (p.action ? [p.action] : []);
-          const safeData = element?.data || {};
-          const rt = ctx.runtime || {};
-          const parts = Array.isArray(safeData.elements) ? safeData.elements : [];
-          rt.visibility = rt.visibility || Object.create(null);
-          rt.textOverrides = rt.textOverrides || Object.create(null);
-          rt.variables = rt.variables || Object.create(null);
-          rt.values = rt.values || Object.create(null);
-          (safeData.variables || []).forEach(v => {
-            if (v && typeof v.name === 'string' && !['__proto__', 'constructor', 'prototype'].includes(v.name) && !(v.name in rt.variables)) {
-              rt.variables[v.name] = v.value;
-            }
-          });
-          parts.forEach(p => { if (p?.id && rt.visibility[p.id] === undefined && p.hidden) rt.visibility[p.id] = false; });
-
-          const root = document.createElement('div');
-          root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;box-sizing:border-box;font-family:inherit;color:var(--ink-black);';
-          const scaleW = Math.max(1, Number(safeData.width) || 800), scaleH = Math.max(1, Number(safeData.height) || 450);
-
-          if (safeData.title || safeData.subtitle) {
-            const heading = document.createElement('div');
-            heading.style.cssText = 'position:absolute;left:2%;right:2%;top:2%;z-index:1001;pointer-events:none;padding:4px 8px;background:color-mix(in srgb,var(--bg-cream) 92%,transparent);color:var(--ink-black);border-radius:6px;';
-            if (safeData.title) { const title = document.createElement('div'); title.textContent = interp(safeData.title, rt.variables); title.style.cssText = 'font-size:15px;font-weight:800;line-height:1.2'; heading.appendChild(title); }
-            if (safeData.subtitle) { const sub = document.createElement('div'); sub.textContent = interp(safeData.subtitle, rt.variables); sub.style.cssText = 'font-size:11px;color:var(--ink-muted)'; heading.appendChild(sub); }
-            root.appendChild(heading);
-          }
-
-          const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
-          const rawTextFor = p => has(rt.textOverrides, p.id) ? rt.textOverrides[p.id] : (p.type === 'text' && p.bind && !String(p.text || '').includes('{{') ? (rt.variables[p.bind] ?? p.text ?? '') : (p.text ?? ''));
-          const refreshAll = () => { if (typeof ctx.refresh === 'function') ctx.refresh(); };
-          const runActions = p => {
-            let anyRan = false;
-            actionsOf(p).forEach(act => { if (runSafeDeclarativeAction(act, rt, parts)) anyRan = true; });
-            if (anyRan) refreshAll();
-          };
-
-          parts.forEach(p => {
-            if (!p || !p.id || rt.visibility[p.id] === false) return;
-            const isCircle = p.type === 'shape' && p.shapeKind === 'circle';
-            const isPill = p.type === 'shape' && p.shapeKind === 'pill';
-            const isDiamond = p.type === 'shape' && p.shapeKind === 'diamond';
-            const node = document.createElement(p.type === 'button' ? 'button' : 'div');
-            if (p.type === 'button') node.type = 'button';
-            node.dataset.visualPart = p.id;
-            Object.assign(node.style, {
-              position: 'absolute',
-              left: (Number(p.x || 0) / scaleW * 100) + '%',
-              top: (Number(p.y || 0) / scaleH * 100) + '%',
-              width: (Number(p.w || 100) / scaleW * 100) + '%',
-              height: (Number(p.h || 40) / scaleH * 100) + '%',
-              boxSizing: 'border-box',
-              overflow: 'hidden',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: p.align === 'left' ? 'flex-start' : p.align === 'right' ? 'flex-end' : 'center',
-              padding: (p.type === 'image' || p.type === 'divider' || p.type === 'progress' || p.type === 'toggle' || p.type === 'slider') ? '0' : '8px 12px',
-              margin: '0',
-              fontFamily: 'inherit',
-              fontSize: `${Math.max(8, Math.min(120, Number(p.fontSize) || 16))}px`,
-              fontWeight: p.bold ? '800' : '500',
-              textAlign: (p.align === 'left' || p.align === 'right') ? p.align : 'center',
-              color: roleCss(p.colorRole, p.color, 'var(--theme-ink, var(--ink-black))'),
-              background: roleCss(p.bgRole, p.bg, 'var(--theme-surface-soft, var(--surface-soft))'),
-              border: `${Math.max(0, Math.min(24, Number(p.borderWidth) || 0))}px solid ${roleCss(p.borderRole, p.border, 'transparent')}`,
-              borderRadius: isCircle ? '9999px' : isPill ? '999px' : `${Math.max(0, Number(p.radius) || 0)}px`,
-              clipPath: isDiamond ? 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)' : '',
-              cursor: p.type === 'button' ? 'pointer' : 'default',
-              textDecoration: 'none',
-            });
-            if (p.type === 'image') {
-              const cleanSrc = safeImgSrc(p.src || '');
-              if (cleanSrc) {
-                const img = document.createElement('img');
-                img.src = cleanSrc;
-                img.alt = String(p.alt || '');
-                img.style.cssText = 'width:100%;height:100%;object-fit:cover';
-                img.onerror = () => {
-                  img.replaceWith(Object.assign(document.createElement('div'), { textContent: p.alt || 'Image unavailable', style: 'font-size:11px;opacity:.65;padding:8px;text-align:center' }));
-                };
-                node.appendChild(img);
-              }
-            } else if (p.type === 'divider') {
-              // pure rule
-            } else if (p.type === 'input') {
-              const input = document.createElement('input'); input.type = 'text'; input.placeholder = String(p.placeholder || '');
-              input.value = String(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] ?? '' : '') ?? p.value ?? '');
-              input.style.cssText = 'width:100%;height:100%;min-width:0;border:0;outline:none;background:transparent;color:inherit;font:inherit;padding:0 6px';
-              input.addEventListener('input', () => {
-                rt.values[p.id] = input.value;
-                if (p.bind) { rt.variables[p.bind] = input.value; refreshAll(); }
-              });
-              node.appendChild(input);
-            } else if (p.type === 'slider') {
-              const mn = Number(p.min ?? 0), mx = Number(p.max ?? 100);
-              const val = Number(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] ?? p.value ?? mn : p.value ?? mn));
-              const wrap = document.createElement('div'); wrap.style.cssText = 'width:100%;display:grid;gap:4px;padding:4px 8px;box-sizing:border-box';
-              const top = document.createElement('div'); top.style.cssText = 'display:flex;justify-content:space-between;align-items:center;font-size:0.9em;gap:6px';
-              const lbl = document.createElement('span'); lbl.textContent = interp(rawTextFor(p), rt.variables) || 'Slider';
-              const num = document.createElement('span'); num.textContent = String(val); num.style.fontVariantNumeric = 'tabular-nums';
-              top.append(lbl, num);
-              const input = document.createElement('input'); input.type = 'range'; input.min = String(mn); input.max = String(mx); input.value = String(val);
-              input.style.cssText = 'width:100%;margin:0;accent-color:' + roleCss(p.colorRole, p.color, 'var(--theme-accent, var(--accent-orange))');
-              input.addEventListener('input', () => {
-                const n = Number(input.value); rt.values[p.id] = n; num.textContent = String(n);
-                if (p.bind) { rt.variables[p.bind] = n; refreshAll(); }
-              });
-              wrap.append(top, input); node.style.color = 'var(--ink-black)'; node.appendChild(wrap);
-            } else if (p.type === 'progress') {
-              const mn = Number(p.min ?? 0), mx = Math.max(mn + 0.0001, Number(p.max ?? 100));
-              const val = Number((p.bind && p.bind in rt.variables) ? rt.variables[p.bind] : (p.value ?? mn));
-              const pct = Math.max(0, Math.min(100, ((val - mn) / (mx - mn)) * 100));
-              const trackBg = roleCss(p.bgRole, p.bg, 'var(--theme-surface-soft, var(--surface-soft))');
-              const trackBorder = `${Math.max(0, Number(p.borderWidth) || 0)}px solid ${roleCss(p.borderRole, p.border, 'transparent')}`;
-              const trackRadius = `${Math.max(4, Number(p.radius) || 999)}px`;
-              node.style.background = 'transparent';
-              node.style.border = '0';
-              node.style.borderRadius = '0';
-              node.style.overflow = 'visible';
-              const wrap = document.createElement('div');
-              wrap.style.cssText = 'width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;gap:6px;box-sizing:border-box';
-              const txt = document.createElement('div');
-              txt.style.cssText = 'width:100%;display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:inherit;font-weight:inherit;color:var(--ink-black);line-height:1.15';
-              const lSpan = document.createElement('span'); lSpan.textContent = interp(rawTextFor(p), rt.variables) || 'Progress';
-              lSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-              const pSpan = document.createElement('span'); pSpan.textContent = `${Math.round(pct)}%`; pSpan.style.cssText = 'font-variant-numeric:tabular-nums;flex-shrink:0';
-              txt.append(lSpan, pSpan);
-              const track = document.createElement('div');
-              track.style.cssText = `position:relative;width:100%;flex:1;min-height:12px;max-height:20px;background:${trackBg};border:${trackBorder};border-radius:${trackRadius};overflow:hidden;box-sizing:border-box`;
-              const bar = document.createElement('div');
-              bar.style.cssText = `position:absolute;left:0;top:0;bottom:0;width:${pct.toFixed(1)}%;background:${roleCss(p.colorRole, p.color, 'var(--theme-accent, var(--accent-orange))')};border-radius:${trackRadius};transition:width .18s ease`;
-              track.appendChild(bar); wrap.append(txt, track); node.appendChild(wrap);
-            } else if (p.type === 'toggle') {
-              const on = Boolean(rt.values[p.id] ?? (p.bind ? rt.variables[p.bind] : p.value));
-              const acc = roleCss(p.colorRole, p.color, 'var(--theme-accent, var(--accent-orange))');
-              const btn = document.createElement('button'); btn.type = 'button';
-              btn.style.cssText = 'width:100%;height:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px;border:0;background:transparent;color:var(--ink-black);font:inherit;cursor:pointer';
-              const lbl = document.createElement('span'); lbl.textContent = interp(rawTextFor(p), rt.variables) || 'Toggle';
-              const track = document.createElement('span'); track.style.cssText = `flex-shrink:0;width:36px;height:20px;border-radius:999px;background:${on ? acc : 'color-mix(in srgb,var(--ink-black) 22%,transparent)'};position:relative`;
-              const knob = document.createElement('span'); knob.style.cssText = `position:absolute;top:2px;left:${on ? '18px' : '2px'};width:16px;height:16px;border-radius:999px;background:var(--bg-cream);box-shadow:0 1px 2px rgba(0,0,0,.25)`;
-              track.appendChild(knob); btn.append(lbl, track);
-              btn.addEventListener('click', () => {
-                const next = !on; rt.values[p.id] = next;
-                if (p.bind) rt.variables[p.bind] = next;
-                actionsOf(p).forEach(act => { runSafeDeclarativeAction(act, rt, parts); });
-                refreshAll();
-              });
-              node.appendChild(btn);
-            } else {
-              const span = document.createElement('span');
-              span.style.cssText = 'max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.25';
-              span.textContent = interp(rawTextFor(p), rt.variables);
-              node.appendChild(span);
-            }
-            if (p.type === 'button') node.addEventListener('click', () => runActions(p));
-            root.appendChild(node);
-          });
-          if (rt.message) {
-            const msg = document.createElement('div'); msg.textContent = interp(rt.message, rt.variables);
-            msg.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:12px;max-width:86%;padding:6px 14px;background:var(--ink-black);color:var(--bg-cream);border:1.5px solid var(--surface-border);border-radius:999px;font-size:12px;font-weight:700;z-index:1000;box-shadow:0 4px 14px rgba(0,0,0,.28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
-            root.appendChild(msg);
-          }
-          container.replaceChildren(root);
-        }
+        /* Shared declarative runtime functions hoisted to mountStudioRuntime scope. */
 
         /* Visual Component Library: strictly declarative JSON models. Legacy JS bundles are quarantined and never executed. */
         (() => {
