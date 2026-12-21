@@ -55,6 +55,18 @@ Detailed report: `docs/release-5.1.md`
 - [x] Verification: `npm run lint` (0 errors), `npm run build` (`presentation-v59_9d3051d9.html` 1746.0 KB, `sha256:YDDUY+ZM+Di+...`, 28/28 parity & 12/12 security checks), `npm run verify:csp` (passed).
 - [x] Measured minified production `dist/` via `scripts/measure.mjs`: total **3,643,792 B** (−14,641 B vs R5), `index-DA00wL6p.js` **1,110,927 B** raw / **328,520 B** gzip / **263,020 B** Brotli, lazy `themeStudioUI-CDQPv7Jo.js` **134,146 B** raw / **34,769 B** gzip / **29,641 B** Brotli, FCP median **428 ms**, LCP median **896 ms**. Documented `compile_applet` unminified dev-build discrepancy and R4 `index-*.js` budget delta (`scripts/measure.mjs` exits 1 strictly on the R4 initial JS budget).
 
+## Release 5.1.1 Bug Fixes
+
+Detailed report: `docs/release-5.1.1.md`
+
+- [x] **BUG 1 (duplicate legacy theme IDs & data loss)**: Deterministic repair in `normalizeSavedThemeEntries`, safe repair-on-load in `loadCustomThemes()` (preserving all records on read-only/quota errors), and single-record `deleteSavedThemeEntry` wired across `runtime.js` rail and all 3 `themeStudioUI.js` delete paths.
+- [x] **BUG 2 (broken offline editable HTML)**: Restored `RESERVED_BUILTIN_THEME_IDS`, `generateUniqueThemeId`, `normalizeSavedThemeEntries`, `deleteSavedThemeEntry`, and `upsertSavedThemeById` in `scripts/sync-export-template.mjs`, added parity unit lock, and regenerated `presentation-v59_9d3051d9.html` (`1753.9 KB`, `sha256:EDmlR8iEFch1...`, 28/28 parity & 12/12 security checks).
+- [x] **BUG 3 (preview modifies live deck & wrapper intercepts clicks)**: Added `previewElementIsolation` `WeakMap` in `runtime.js`, isolated `runActions`, `buildElementContent`, and interactive renderers (`index-grid`, `quiz-poll`, `slider-calc`, `drag-match`, `timeline-stepper`), wired isolated `onNavigate` in `themeStudioUI.js`, toggled `.is-interact-mode` / stripped wrapper `role="button"` in Interact mode, and overrode `body.edit-mode` `pointer-events: none` inside `.ts-myslide-canvas` in `src/index.css`.
+- [x] Added **9 new Release 5.1.1 regression tests** (separate from the 191-test R5.1 baseline):
+  - Unit (`src/studio/themeStudioV511.test.ts`): **5/5 passed** (total `npm test`: **149/149 passed**, 2.51s)
+  - E2E (`tests/e2e/theme-studio-v511.spec.ts`): **4/4 passed** — Bug 1 duplicate legacy IDs & storage failure, Bug 2 offline `file://` editable HTML create/save/duplicate/delete, Bug 3 mouse + keyboard `Enter` + touch `390×844` isolated navigation & pointer routing (total Playwright: **51/51 passed**, 1.7m)
+- [x] Verification: `npm run lint` (0 errors), `npm run build` (succeeded), `npm run verify:csp` (passed).
+
 ## Unverified (Follow-up)
 
 - Safari, Firefox, physical touch devices, screen readers, and human usability sessions.

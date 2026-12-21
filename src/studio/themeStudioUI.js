@@ -574,6 +574,18 @@ export function mountThemeStudioUI(ctx) {
     document.getElementById('ts-pv-customize')?.classList.toggle('is-active', !state.interactMode);
     document.getElementById('ts-pv-interact')?.classList.toggle('is-active', state.interactMode);
     previewStage?.classList.toggle('is-customize-mode', !state.interactMode);
+    previewStage?.classList.toggle('is-interact-mode', state.interactMode);
+    previewStage?.querySelectorAll('.ts-myslide-el').forEach((node) => {
+      if (state.interactMode) {
+        node.removeAttribute('role');
+        node.removeAttribute('aria-label');
+        node.removeAttribute('tabindex');
+      } else {
+        node.tabIndex = 0;
+        node.setAttribute('role', 'button');
+        node.setAttribute('aria-label', `${node.dataset.bindLabel || 'Element'}: customize`);
+      }
+    });
 
     modal?.querySelectorAll('[data-compare-view]').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.compareView === state.compareView);
@@ -663,11 +675,8 @@ export function mountThemeStudioUI(ctx) {
       delBtn.title = `Delete ${th.name}`;
       delBtn.addEventListener('click', () => {
         const currentList = loadCustomThemes();
-        const targetId = rawTh.id;
-        const next = targetId
-          ? currentList.filter((item) => item?.id !== targetId)
-          : currentList.filter((_, i) => i !== idx);
-        if (saveCustomThemes(next) === false) return setStatus('Storage unavailable. Could not delete theme.', true);
+        const del = TH.deleteSavedThemeEntry(currentList, { id: rawTh.id, name: rawTh.name, index: idx });
+        if (saveCustomThemes(del.list) === false) return setStatus('Storage unavailable. Could not delete theme.', true);
         renderSavedThemesList();
         renderCustomThemesRail?.();
         if (state.section === 'my-themes') renderInspector();
@@ -687,11 +696,20 @@ export function mountThemeStudioUI(ctx) {
       return renderSlideSnapshot(state.mySlidesSnap[state.mySlideIdx], themeToUse, target, {
         scopeId: isOriginal ? 'ts-orig-my' : 'ts-edit-my',
         slideIndex: state.mySlideIdx,
+        slides: state.mySlidesSnap,
         includeLayoutGrid: !isOriginal,
         allowMotion,
         motionPaused: !state.playing,
         useThemeStudioStyles: !isOriginal,
-        interactiveBindings: !isOriginal,
+        interactiveBindings: !isOriginal && !state.interactMode,
+        onNavigate: (targetSlideId) => {
+          const nextIdx = state.mySlidesSnap.findIndex((sl) => sl && sl.id === targetSlideId);
+          if (nextIdx >= 0) {
+            state.mySlideIdx = nextIdx;
+            renderPreview();
+            syncPreviewChrome();
+          }
+        },
       });
     }
     target.dataset.previewSlide = state.previewSlide;
@@ -1434,10 +1452,8 @@ export function mountThemeStudioUI(ctx) {
       const idx = Number(b.dataset.mythemeDel);
       const target = list[idx];
       const nm = target?.name || 'theme';
-      const next = target?.id
-        ? list.filter((item) => item?.id !== target.id)
-        : list.filter((_, i) => i !== idx);
-      if (saveCustomThemes(next) === false) return setStatus('Storage unavailable. Could not delete theme.', true);
+      const del = TH.deleteSavedThemeEntry(list, { id: target?.id, name: target?.name, index: idx });
+      if (saveCustomThemes(del.list) === false) return setStatus('Storage unavailable. Could not delete theme.', true);
       renderSavedThemesList();
       renderCustomThemesRail?.();
       renderInspector();
@@ -1788,10 +1804,10 @@ export function mountThemeStudioUI(ctx) {
   });
   listen(btnDeleteSaved, 'click', () => {
     overflowMenu.hidden = true;
-    const id = getDraft()?.id;
-    if (!id) return;
-    const next = loadCustomThemes().filter((x) => x.id !== id);
-    if (saveCustomThemes(next) === false) return setStatus('Storage unavailable. Could not delete.', true);
+    const d = getDraft();
+    if (!d?.id) return;
+    const del = TH.deleteSavedThemeEntry(loadCustomThemes(), { id: d.id, name: d.name });
+    if (saveCustomThemes(del.list) === false) return setStatus('Storage unavailable. Could not delete.', true);
     renderSavedThemesList();
     renderCustomThemesRail?.();
     syncDirtyUi();

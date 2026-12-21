@@ -291,6 +291,8 @@ export function mountStudioRuntime(deps) {
         });
       }
 
+      const previewElementIsolation = new WeakMap();
+      const getPreviewIsolation = (el) => (el && typeof el === 'object' ? (previewElementIsolation.get(el) || null) : null);
       const {
         renderDiffSliderComponent, renderDragMatchComponent, renderFlipCardComponent,
         renderHotspotRevealComponent, renderIndexGridComponent, renderMediaBlockComponent,
@@ -299,6 +301,7 @@ export function mountStudioRuntime(deps) {
       } = createInteractiveRenderers({
         addWidgetTimer, buildElementContent, clamp, classifyEmbedUrl, clearWidgetTimers,
         deepClone, embedSandbox, ensureRuntime, escHtml, evalSafeFormula, goToSlideById,
+        getPreviewIsolation,
         isComponentOnly, recordHistory, renderRightBlockInspector, runActions,
         safeImgSrcOrStarter, sanitizeSafeCssFilter, sanitizeSafeObjectPos, showComponentToast,
         shuffleIndices, syncLiveBindings,
@@ -618,21 +621,48 @@ export function mountStudioRuntime(deps) {
       function runActions(el, trigger = 'click', delay = 0, opts = {}) {
         const matching = (el.actions || []).filter(a => (a.on || 'click') === trigger && (trigger !== 'enter' || (Number(a.delay) || 0) === delay));
         if (!matching.length) return;
+        const previewIso = getPreviewIsolation(el);
+        const scopedVars = previewIso ? previewIso.vars : iRuntime.vars;
+        const scopedShown = previewIso ? previewIso.shown : iRuntime.shown;
+        const condScoped = (c) => {
+          if (!c || !c.name) return true;
+          const l = scopedVars[c.name] ?? 0, r = c.value ?? '';
+          const num = l !== '' && r !== '' && !isNaN(l) && !isNaN(r);
+          const A = num ? Number(l) : String(l), B = num ? Number(r) : String(r);
+          switch (c.op) { case '==': return A == B; case '!=': return A != B; case '>': return A > B; case '<': return A < B; case '>=': return A >= B; case '<=': return A <= B; default: return true; }
+        };
+        const findTarget = (targetId) => {
+          if (!targetId || targetId === 'self') return el;
+          if (previewIso && Array.isArray(previewIso.slide?.elements)) {
+            return previewIso.slide.elements.find(x => x.id === targetId) || null;
+          }
+          return findEl(targetId);
+        };
         let jump = null, stepNext = false; const anims = [];
         matching.forEach(a => {
-          if (a.if && !cond(a.if)) return;
-          const tgt = (!a.target || a.target === 'self') ? el : findEl(a.target);
+          if (a.if && !condScoped(a.if)) return;
+          const tgt = findTarget(a.target);
           switch (a.type) {
             case 'goto': case 'next': case 'prev': if (!jump) jump = a; break;
             case 'step-next': stepNext = true; break;
-            case 'show': if (tgt) iRuntime.shown[tgt.id] = true; break;
-            case 'hide': if (tgt) iRuntime.shown[tgt.id] = false; break;
-            case 'toggle': if (tgt) iRuntime.shown[tgt.id] = !isShownNow(tgt); break;
-            case 'setvar': if (a.name) iRuntime.vars[a.name] = a.value ?? ''; break;
-            case 'addvar': if (a.name) iRuntime.vars[a.name] = (Number(iRuntime.vars[a.name]) || 0) + (Number(a.value) || 0); break;
+            case 'show': if (tgt) scopedShown[tgt.id] = true; break;
+            case 'hide': if (tgt) scopedShown[tgt.id] = false; break;
+            case 'toggle': if (tgt) scopedShown[tgt.id] = previewIso ? !(scopedShown[tgt.id] ?? !tgt.startHidden) : !isShownNow(tgt); break;
+            case 'setvar': if (a.name) scopedVars[a.name] = a.value ?? ''; break;
+            case 'addvar': if (a.name) scopedVars[a.name] = (Number(scopedVars[a.name]) || 0) + (Number(a.value) || 0); break;
             case 'anim': if (tgt) anims.push([tgt.id, a.anim || 'pulse']); break;
           }
         });
+        if (previewIso) {
+          if (jump && typeof previewIso.onNavigate === 'function') {
+            const pSlides = Array.isArray(previewIso.slides) ? previewIso.slides : [];
+            const curIdx = Math.max(0, pSlides.findIndex(sl => sl && sl.id === previewIso.activeSlideId));
+            if (jump.type === 'next' && pSlides[curIdx + 1]) previewIso.onNavigate(pSlides[curIdx + 1].id);
+            else if (jump.type === 'prev' && pSlides[curIdx - 1]) previewIso.onNavigate(pSlides[curIdx - 1].id);
+            else if (jump.type === 'goto' && pSlides.some(sl => sl && sl.id === jump.target)) previewIso.onNavigate(jump.target);
+          }
+          return;
+        }
         if (jump) {   // slide changes run last so the other actions in the list still apply
           if (isComponentOnly) {
             showComponentToast('Slide navigation requires the full presentation.');
@@ -1926,29 +1956,49 @@ export function mountStudioRuntime(deps) {
         applyBlockTextStyles(host);
       }
       function buildElementContent(el, container) {
-        if (el.data?.pageNumber) {
-          const id = String(el.id || '').replace(/^(thumb|tspv)-/, '');
-          const slideIndex = renderSlideIndexOverride >= 0
-            ? renderSlideIndexOverride
-            : deck.slides.findIndex(sl => sl.elements.some(item => item.id === id));
-          el.data.text = String(slideIndex + 1);
+        const previewIso = getPreviewIsolation(el);
+        const savedSlide = renderSlideOverride;
+        const savedTheme = renderThemeOverride;
+        const savedSlideIdx = renderSlideIndexOverride;
+        const savedIso = renderPreviewIsolation;
+        if (previewIso && renderPreviewIsolation !== previewIso) {
+          renderSlideOverride = previewIso.slide;
+          renderThemeOverride = previewIso.theme;
+          renderSlideIndexOverride = previewIso.slideIndex;
+          renderPreviewIsolation = previewIso;
         }
-        const host = container.classList.contains('el-fit') ? container.parentElement : container;
-        if (!INTERACTIVE_TYPES.has(el.type)) {
-          buildElementInner(el, host);
+        try {
+          if (el.data?.pageNumber) {
+            const id = String(el.id || '').replace(/^(thumb|tspv)-/, '');
+            const slideIndex = renderSlideIndexOverride >= 0
+              ? renderSlideIndexOverride
+              : deck.slides.findIndex(sl => sl.elements.some(item => item.id === id));
+            el.data.text = String(slideIndex + 1);
+          }
+          const host = container.classList.contains('el-fit') ? container.parentElement : container;
+          if (!INTERACTIVE_TYPES.has(el.type)) {
+            buildElementInner(el, host);
+            applyBlockRendererStyle(el, host);
+            return;
+          }
+          if (!el.data) el.data = {};
+          if (!el.data.fitBase) el.data.fitBase = { w: el.w, h: el.h };
+          const fit = document.createElement('div');
+          fit.className = 'el-fit';
+          applyFit(fit, el);
+          host.innerHTML = '';
+          host.appendChild(fit);
+          buildElementInner(el, fit);
+          Object.entries(el.data.parts || {}).forEach(([key, p]) => applyPart(fit, key, p));
           applyBlockRendererStyle(el, host);
-          return;
+        } finally {
+          if (previewIso && savedIso !== previewIso) {
+            renderSlideOverride = savedSlide;
+            renderThemeOverride = savedTheme;
+            renderSlideIndexOverride = savedSlideIdx;
+            renderPreviewIsolation = savedIso;
+          }
         }
-        if (!el.data) el.data = {};
-        if (!el.data.fitBase) el.data.fitBase = { w: el.w, h: el.h };
-        const fit = document.createElement('div');
-        fit.className = 'el-fit';
-        applyFit(fit, el);
-        host.innerHTML = '';
-        host.appendChild(fit);
-        buildElementInner(el, fit);
-        Object.entries(el.data.parts || {}).forEach(([key, p]) => applyPart(fit, key, p));
-        applyBlockRendererStyle(el, host);
       }
 
       // ---- PARTS: move / resize individual items inside a block ----
@@ -6909,7 +6959,14 @@ export function mountStudioRuntime(deps) {
       function loadCustomThemes() {
         try {
           const parsed = JSON.parse(localStorage.getItem(CUSTOM_THEMES_KEY) || '[]');
-          return Array.isArray(parsed) ? parsed.filter(t => t && typeof t.name === 'string') : [];
+          const valid = Array.isArray(parsed) ? parsed.filter(t => t && typeof t.name === 'string') : [];
+          if (!valid.length || typeof themeHelpers.normalizeSavedThemeEntries !== 'function') return valid;
+          const normalized = themeHelpers.normalizeSavedThemeEntries(valid);
+          const repaired = normalized.some((item, idx) => String(item?.id || '') !== String(valid[idx]?.id || ''));
+          if (repaired) {
+            try { localStorage.setItem(CUSTOM_THEMES_KEY, JSON.stringify(normalized)); } catch (_) {}
+          }
+          return normalized;
         } catch (_) { return []; }
       }
       function saveCustomThemes(list) {
@@ -6963,11 +7020,8 @@ export function mountStudioRuntime(deps) {
           delBtn.textContent = '×';
           delBtn.addEventListener('click', () => {
             const next = loadCustomThemes();
-            const targetId = rawTh && rawTh.id ? String(rawTh.id) : '';
-            const filtered = targetId
-              ? next.filter(item => String((item && item.id) || '') !== targetId)
-              : next.filter((_, i) => i !== idx);
-            if (!saveCustomThemes(filtered)) return;
+            const del = themeHelpers.deleteSavedThemeEntry(next, { id: rawTh?.id, name: rawTh?.name, index: idx });
+            if (!saveCustomThemes(del.list)) return;
             renderCustomThemes();
             showToast('REMOVED CUSTOM THEME');
           });
@@ -7031,10 +7085,18 @@ export function mountStudioRuntime(deps) {
               const savedThemeOverride = renderThemeOverride;
               const savedSlideIdxOverride = renderSlideIndexOverride;
               const savedIsolation = renderPreviewIsolation;
+              const slideIdxResolved = Number.isInteger(opts.slideIndex) ? opts.slideIndex : -1;
               const isolation = {
                 timers: [],
                 runtimeIds: [],
                 vars: savedVars ? deepClone(savedVars) : {},
+                shown: {},
+                theme: safeTheme,
+                slide: safeSlide,
+                slideIndex: slideIdxResolved,
+                slides: Array.isArray(opts.slides) ? opts.slides : deck.slides,
+                activeSlideId: safeSlide.id,
+                onNavigate: typeof opts.onNavigate === 'function' ? opts.onNavigate : null,
               };
 
               targetEl.innerHTML = '';
@@ -7117,6 +7179,7 @@ export function mountStudioRuntime(deps) {
                   const origId = String(src.id || '');
                   const el = deepClone(src);
                   el.id = `${scopeId}-${origId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+                  previewElementIsolation.set(el, isolation);
                   const n = document.createElement('div');
                   n.className = 'el-node ts-myslide-el';
                   n.dataset.origElId = origId;
@@ -7137,6 +7200,13 @@ export function mountStudioRuntime(deps) {
                   c.querySelectorAll('video,audio').forEach((m) => {
                     try { m.autoplay = false; m.removeAttribute('autoplay'); m.pause?.(); } catch (_) {}
                   });
+                  if (Array.isArray(el.actions) && el.actions.some(a => (a.on || 'click') === 'click')) {
+                    n.addEventListener('click', (ev) => {
+                      if (!n.closest('.is-interact-mode')) return;
+                      if (ev.target.closest('button,input,select,textarea,a')) return;
+                      runActions(el, 'click', 0, { preserveDom: true });
+                    });
+                  }
 
                   // Stamp real direct-customization bindings on actual slide elements
                   const bindMeta = classifyPreviewBinding(src, bindRolesByElId.get(origId));

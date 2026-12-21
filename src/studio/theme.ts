@@ -965,16 +965,73 @@ export function generateUniqueThemeId(
  */
 export function normalizeSavedThemeEntries<T extends PartialThemeInput>(list: T[]): T[] {
   const seen = new Set<string>(RESERVED_BUILTIN_THEME_IDS);
-  return (Array.isArray(list) ? list : []).map(item => {
+  return (Array.isArray(list) ? list : []).map((item, idx) => {
     const cleanId = sanitizeThemeIdCandidate(item?.id);
     if (cleanId && !seen.has(cleanId)) {
       seen.add(cleanId);
       return cleanId === item.id ? item : { ...item, id: cleanId };
     }
-    const nextId = generateUniqueThemeId(seen, cleanId ? `${cleanId}-copy` : undefined);
+    const slugName = sanitizeThemeIdCandidate(item?.name).slice(0, 24);
+    const preferred = cleanId ? `${cleanId}-copy` : (slugName ? `legacy-${slugName}` : `legacy-${idx + 1}`);
+    const nextId = generateUniqueThemeId(seen, preferred);
     seen.add(nextId);
     return { ...item, id: nextId };
   });
+}
+
+/**
+ * Deletes at most ONE saved custom theme record from `list`.
+ * Matches strictly by unique ID when unique; if legacy duplicate IDs are present,
+ * disambiguates by index and name so deleting Theme B can never delete Theme A.
+ */
+export function deleteSavedThemeEntry<T extends PartialThemeInput>(
+  list: T[],
+  target: { id?: unknown; name?: unknown; index?: number },
+): { list: T[]; removed: T | null } {
+  const arr = Array.isArray(list) ? list : [];
+  if (!arr.length) return { list: [], removed: null };
+  const targetId = sanitizeThemeIdCandidate(target?.id);
+  const targetName = typeof target?.name === 'string' ? target.name.trim().toLowerCase() : null;
+  const targetIdx =
+    typeof target?.index === 'number' && Number.isInteger(target.index) && target.index >= 0 && target.index < arr.length
+      ? target.index
+      : -1;
+
+  let removeIdx = -1;
+  if (targetId) {
+    const idMatches: number[] = [];
+    for (let i = 0; i < arr.length; i += 1) {
+      if (sanitizeThemeIdCandidate(arr[i]?.id) === targetId) idMatches.push(i);
+    }
+    if (idMatches.length === 1) {
+      removeIdx = idMatches[0];
+    } else if (idMatches.length > 1) {
+      if (targetIdx >= 0 && idMatches.includes(targetIdx)) {
+        const atIdxName = String(arr[targetIdx]?.name || '').trim().toLowerCase();
+        if (targetName === null || atIdxName === targetName) removeIdx = targetIdx;
+      }
+      if (removeIdx < 0 && targetName !== null) {
+        const nameMatch = idMatches.find((i) => String(arr[i]?.name || '').trim().toLowerCase() === targetName);
+        if (nameMatch !== undefined) removeIdx = nameMatch;
+      }
+      if (removeIdx < 0) removeIdx = idMatches.includes(targetIdx) ? targetIdx : idMatches[0];
+    }
+  }
+  if (removeIdx < 0 && targetIdx >= 0) {
+    const atIdxName = String(arr[targetIdx]?.name || '').trim().toLowerCase();
+    if (targetName === null || atIdxName === targetName) {
+      removeIdx = targetIdx;
+    } else {
+      removeIdx = arr.findIndex((item) => String(item?.name || '').trim().toLowerCase() === targetName);
+    }
+  } else if (removeIdx < 0 && !targetId && targetName !== null) {
+    removeIdx = arr.findIndex((item) => String(item?.name || '').trim().toLowerCase() === targetName);
+  }
+
+  if (removeIdx < 0) return { list: arr.slice(), removed: null };
+  const next = arr.slice();
+  const [removed] = next.splice(removeIdx, 1);
+  return { list: next, removed: removed ?? null };
 }
 
 /**

@@ -3,11 +3,12 @@ export function createInteractiveRenderers({
   embedSandbox, ensureRuntime, escHtml, evalSafeFormula, goToSlideById, isComponentOnly,
   recordHistory, renderRightBlockInspector, runActions, safeImgSrcOrStarter,
   sanitizeSafeCssFilter, sanitizeSafeObjectPos, showComponentToast, shuffleIndices,
-  syncLiveBindings, state
+  syncLiveBindings, state, getPreviewIsolation = () => null
 }) {
   function renderQuizPollComponent(el, container, context = {}) {
     const d = el.data || {};
     const rt = ensureRuntime(el);
+    const previewIso = getPreviewIsolation(el);
     container.innerHTML = '';
     {
       const opts = d.options || [];
@@ -81,17 +82,20 @@ export function createInteractiveRenderers({
             rt.votes[idx] = (rt.votes[idx] || 0) + 1;
             rt.picked = idx;
             buildElementContent(el, container);
-            if (!state.isEditMode) runActions(el, 'poll-vote', 0, { preserveDom: true });
+            if (previewIso) runActions(el, 'poll-vote', 0, { preserveDom: true });
+            else if (!state.isEditMode) runActions(el, 'poll-vote', 0, { preserveDom: true });
           } else {
             rt.picked = idx;
             const ok = !!opts[idx]?.correct;
             if (ok && d.scoreVar && !rt.scored) {
               rt.scored = true;
-              state.iRuntime.vars[d.scoreVar] = (Number(state.iRuntime.vars[d.scoreVar]) || 0) + Number(d.points || 1);
-              syncLiveBindings();
+              const vars = previewIso ? previewIso.vars : state.iRuntime.vars;
+              vars[d.scoreVar] = (Number(vars[d.scoreVar]) || 0) + Number(d.points || 1);
+              if (!previewIso) syncLiveBindings();
             }
             buildElementContent(el, container);
-            if (!state.isEditMode) runActions(el, ok ? 'quiz-correct' : 'quiz-wrong', 0, { preserveDom: true });
+            if (previewIso) runActions(el, ok ? 'quiz-correct' : 'quiz-wrong', 0, { preserveDom: true });
+            else if (!state.isEditMode) runActions(el, ok ? 'quiz-correct' : 'quiz-wrong', 0, { preserveDom: true });
           }
         });
       });
@@ -109,18 +113,20 @@ export function createInteractiveRenderers({
   function renderSliderCalcComponent(el, container, context = {}) {
     const d = el.data || {};
     const rt = ensureRuntime(el);
+    const previewIso = getPreviewIsolation(el);
+    const activeVars = previewIso ? previewIso.vars : state.iRuntime.vars;
     container.innerHTML = '';
     {
       const min = Number(d.min ?? 0);
       const max = Number(d.max ?? 100);
       const step = Math.max(0.01, Number(d.step ?? 1));
       const curVal = clamp(
-        Number(d.varName && state.iRuntime.vars[d.varName] !== undefined ? state.iRuntime.vars[d.varName] : rt.val),
+        Number(d.varName && activeVars[d.varName] !== undefined ? activeVars[d.varName] : rt.val),
         min, max
       );
       rt.val = curVal;
       const rangeId = `rng_${el.id}`;
-      const calcVal = d.formulaEnabled ? evalSafeFormula(d.formula, curVal, state.iRuntime.vars) : null;
+      const calcVal = d.formulaEnabled ? evalSafeFormula(d.formula, curVal, activeVars) : null;
       const formattedCalc = calcVal === null ? '—' : `${d.resultPrefix || ''}${Number(calcVal.toFixed(2))}${d.resultUnit || ''}`;
 
       container.innerHTML = `
@@ -162,14 +168,15 @@ export function createInteractiveRenderers({
       const applySliderVal = (next) => {
         const num = clamp(Number(next), min, max);
         rt.val = num;
-        if (d.varName) state.iRuntime.vars[d.varName] = num;
+        if (d.varName) activeVars[d.varName] = num;
         rangeEl.value = String(num);
         rangeEl.setAttribute('aria-valuetext', `${d.prefix || ''}${num}${d.unit || ''}`);
         rangeEl.style.setProperty('--attr-min', String(min));
         rangeEl.style.setProperty('--attr-max', String(max));
         rangeEl.style.setProperty('--control-value', String(num));
-        syncLiveBindings();
-        if (!state.isEditMode) runActions(el, 'slider-change', 0, { preserveDom: true });
+        if (!previewIso) syncLiveBindings();
+        if (previewIso) runActions(el, 'slider-change', 0, { preserveDom: true });
+        else if (!state.isEditMode) runActions(el, 'slider-change', 0, { preserveDom: true });
       };
       rangeEl.addEventListener('input', () => applySliderVal(rangeEl.value));
       container.querySelectorAll('.w-sc-preset').forEach(b => {
@@ -472,11 +479,14 @@ export function createInteractiveRenderers({
         const newMatches = matched - (rt.awardedMatches || 0);   // only pay for matches not yet scored
         if (d.scoreVar && newMatches > 0) {
           rt.awardedMatches = matched;
-          state.iRuntime.vars[d.scoreVar] = (Number(state.iRuntime.vars[d.scoreVar]) || 0) + newMatches * Number(d.pointsPerMatch || 1);
-          syncLiveBindings();
+          const previewIso = getPreviewIsolation(el);
+          const vars = previewIso ? previewIso.vars : state.iRuntime.vars;
+          vars[d.scoreVar] = (Number(vars[d.scoreVar]) || 0) + newMatches * Number(d.pointsPerMatch || 1);
+          if (!previewIso) syncLiveBindings();
         }
         buildElementContent(el, container);
-        if (!state.isEditMode) {
+        const previewIso = getPreviewIsolation(el);
+        if (previewIso || !state.isEditMode) {
           runActions(el, 'match-checked', 0, { preserveDom: true });
           if (pairs.length > 0 && matched === pairs.length) runActions(el, 'match-complete', 0, { preserveDom: true });
         }
@@ -550,24 +560,41 @@ export function createInteractiveRenderers({
         </div>
       `;
 
+      const previewIso = getPreviewIsolation(el);
+      const clearScopedTimers = () => {
+        if (previewIso) {
+          previewIso.timers.forEach(clearTimeout);
+          previewIso.timers.length = 0;
+        } else {
+          clearWidgetTimers();
+        }
+      };
+      const addScopedTimer = (fn, ms) => {
+        if (previewIso) {
+          const id = setTimeout(fn, ms);
+          previewIso.timers.push(id);
+          return id;
+        }
+        return addWidgetTimer(fn, ms);
+      };
       const goStep = (idx) => {
         if (!steps.length) return;
         rt.activeIdx = (idx + steps.length) % steps.length;
         buildElementContent(el, container);
-        if (!state.isEditMode && rt.activeIdx === steps.length - 1) runActions(el, 'step-end', 0, { preserveDom: true });
+        if ((previewIso || !state.isEditMode) && rt.activeIdx === steps.length - 1) runActions(el, 'step-end', 0, { preserveDom: true });
       };
       container.querySelectorAll('.w-ts-node').forEach(b => {
-        b.addEventListener('click', () => { clearWidgetTimers(); goStep(Number(b.dataset.sidx)); });
+        b.addEventListener('click', () => { clearScopedTimers(); goStep(Number(b.dataset.sidx)); });
       });
-      container.querySelector('.w-ts-prev').addEventListener('click', () => { clearWidgetTimers(); goStep(active - 1); });
-      container.querySelector('.w-ts-next').addEventListener('click', () => { clearWidgetTimers(); goStep(active + 1); });
+      container.querySelector('.w-ts-prev').addEventListener('click', () => { clearScopedTimers(); goStep(active - 1); });
+      container.querySelector('.w-ts-next').addEventListener('click', () => { clearScopedTimers(); goStep(active + 1); });
       container.querySelector('.w-ts-play').addEventListener('click', () => {
-        clearWidgetTimers();
+        clearScopedTimers();
         steps.forEach((_, idx) => {
-          addWidgetTimer(() => {
+          addScopedTimer(() => {
             rt.activeIdx = idx;
             buildElementContent(el, container);
-            if (!state.isEditMode && idx === steps.length - 1) runActions(el, 'step-end', 0, { preserveDom: true });
+            if ((previewIso || !state.isEditMode) && idx === steps.length - 1) runActions(el, 'step-end', 0, { preserveDom: true });
           }, idx * 950);
         });
       });
@@ -711,24 +738,33 @@ export function createInteractiveRenderers({
   function renderIndexGridComponent(el, container, context = {}) {
     const d = el.data || {};
     const rt = ensureRuntime(el);
+    const previewIso = getPreviewIsolation(el);
     container.innerHTML = '';
     {
-      const list = isComponentOnly && Array.isArray(state.standaloneSnapshotSlides) ? state.standaloneSnapshotSlides : state.deck.slides;
+      const list = previewIso && Array.isArray(previewIso.slides)
+        ? previewIso.slides
+        : (isComponentOnly && Array.isArray(state.standaloneSnapshotSlides) ? state.standaloneSnapshotSlides : state.deck.slides);
+      const activeSlideId = previewIso ? previewIso.activeSlideId : state.deck.currentSlideId;
       container.innerHTML = `
         <div class="w-full h-full grid grid-cols-3 gap-3 content-start overflow-auto p-1">
           ${list.map((s, idx) => `
-            <div class="brutal-card ${!isComponentOnly && s.id === state.deck.currentSlideId ? 'bg-obsidian text-cream' : 'bg-cream'} p-3.5 flex items-center justify-between gap-2">
+            <div class="brutal-card ${!isComponentOnly && s.id === activeSlideId ? 'bg-obsidian text-cream' : 'bg-cream'} p-3.5 flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <div class="font-mono-code text-[10px] text-orange font-bold">${String(idx + 1).padStart(2, '0')} // SLIDE</div>
                 <div class="font-display font-bold text-base truncate mt-0.5">${escHtml(s.title)}</div>
               </div>
-              <button data-jump-id="${escHtml(s.id)}" class="w-idx-go ${!isComponentOnly && s.id === state.deck.currentSlideId ? 'brutal-btn-orange' : 'brutal-btn bg-obsidian text-cream'} px-2.5 py-1 rounded font-mono-code text-[10px] font-bold shrink-0">${escHtml(isComponentOnly ? 'LOCKED' : (d.buttonLabel || 'GO ->'))}</button>
+              <button type="button" data-jump-id="${escHtml(s.id)}" class="w-idx-go ${!isComponentOnly && s.id === activeSlideId ? 'brutal-btn-orange' : 'brutal-btn bg-obsidian text-cream'} px-2.5 py-1 rounded font-mono-code text-[10px] font-bold shrink-0 cursor-pointer">${escHtml(isComponentOnly ? 'LOCKED' : (d.buttonLabel || 'GO ->'))}</button>
             </div>
           `).join('')}
         </div>
       `;
       container.querySelectorAll('.w-idx-go').forEach(b => {
-        b.addEventListener('click', () => {
+        b.addEventListener('click', (e) => {
+          if (previewIso) {
+            e.stopPropagation();
+            if (typeof previewIso.onNavigate === 'function') previewIso.onNavigate(b.dataset.jumpId);
+            return;
+          }
           if (isComponentOnly) showComponentToast('Slide navigation requires the full presentation.');
           else goToSlideById(b.dataset.jumpId);
         });

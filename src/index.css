@@ -3347,6 +3347,25 @@ html.kds-portable-root:has(body.kds-bg-transparent) {
   position: absolute;
   box-sizing: border-box;
   margin: 0;
+  touch-action: manipulation;
+}
+body.edit-mode .ts-myslide-canvas > .el-node {
+  cursor: default;
+}
+body.edit-mode .ts-myslide-canvas > .el-node:hover:not(.is-selected) {
+  outline: none;
+}
+body.edit-mode .ts-myslide-canvas > .el-node.has-actions::after,
+body.edit-mode .ts-myslide-canvas > .el-node.has-step::before {
+  display: none;
+}
+body.edit-mode .ts-preview-stage.is-interact-mode .ts-myslide-canvas .el-node .el-content,
+.ts-preview-stage.is-interact-mode .ts-myslide-canvas .el-node .el-content {
+  pointer-events: auto;
+}
+.ts-preview-stage.is-interact-mode .ts-myslide-canvas .ts-myslide-el {
+  cursor: default;
+  outline: none;
 }
 .ts-preview-stage.is-customize-mode [data-bind-kind] { cursor: pointer; transition: outline-color 120ms ease; }
 .ts-preview-stage.is-customize-mode [data-bind-kind]:hover,
