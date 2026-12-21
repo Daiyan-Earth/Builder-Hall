@@ -1,0 +1,70 @@
+# Builder Hall — Release 5.1 Stabilization Report
+
+Release 5.1 resolves 14 defects identified during independent review of Release 5, adds dedicated unit and Playwright regression tests separate from the 175-test Release 5 baseline, removes the redundant public specification copy, and documents the exact production bundle/performance investigation.
+
+## 1. Defect Matrix (All 14 Items)
+
+| # | Item | Status | Files & Functions Changed | Root Cause | Solution | Verifying Test |
+|---|------|--------|---------------------------|------------|----------|----------------|
+| 1 | Saved theme identity collision & accidental overwrite | Fixed | `src/studio/theme.ts` (`upsertSavedThemeById`, `RESERVED_BUILTIN_THEME_IDS`), `src/studio/engine.ts` (`themeHelpers` allowlist), `src/studio/runtime.js` (`saveActiveCustomTheme`, `renderCustomThemes`), `src/studio/themeStudioUI.js` (`saveCurrentTheme`, sidebar/My Themes delete) | Saving matched existing themes by lowercase `name`, so renaming Theme B to Theme A silently overwrote Theme A; deleting used array index (`splice`). Also `engine.ts` initially lacked the new `themeHelpers` exports (caught by `TEST 1` and fixed). | Update and delete strictly by unique ID (fallback index only for legacy entries without an ID). Protect built-in preset IDs. Show non-destructive copy/preserve notice when duplicate names exist. | Unit: `upsertSavedThemeById preserves Theme A when Theme B is renamed to A`, `upsertSavedThemeById never overwrites a built-in preset ID`. E2E: `TEST 1 — Theme Data Loss`. |
+| 2 | Duplicate theme ID prevention | Fixed | `src/studio/theme.ts` (`generateUniqueThemeId`, `normalizeSavedThemeEntries`), `src/studio/themeStudio.ts` (`createBlankTheme`, `duplicateThemeDraft`), `src/studio/themeStudioUI.js` (`ts-btn-new`, `ts-btn-blank`, `ts-btn-dup`, JSON import), `src/studio/engine.ts` | Creating, duplicating, or importing themes did not check existing saved IDs or reserved built-in IDs. | Centralize unique ID generation checking both existing IDs and `RESERVED_BUILTIN_THEME_IDS`; repair legacy duplicate/missing IDs on upsert without dropping themes. | Unit: `generateUniqueThemeId never collides`, `normalizeSavedThemeEntries`, `createBlankTheme and duplicateThemeDraft respect existing IDs`. E2E: `TEST 1`. |
+| 3 | Incorrect My Slides element positioning | Fixed | `src/index.css` (`.ts-myslide-canvas`, `.ts-myslide-el`), `src/studio/runtime.js` (`renderSlideSnapshot`) | `.ts-myslide-canvas > div` lacked `position: absolute`, causing elements to stack in static flow, and arrow connectors were not resolved on cloned slides. | Add explicit absolute positioning rules for `.ts-myslide-canvas > .ts-myslide-el, .el-node`, resolve connectors (`computeConnectorPts` / `getArrowStagePts` / `syncArrowBoxFromPts`), and apply uniform `scale(Math.min(w/1280, h/720))`. | E2E: `TEST 2 — Actual Slide Geometry` (unscaled `offsetLeft/Top/Width/Height` ≤ 2px, rotation ≤ 0.5°, uniform scale ≤ 0.01). |
+| 4 | Incorrect draft theme color rendering | Fixed | `src/studio/runtime.js` (`renderThemeOverride`, `getActiveRenderTheme`, `computeVizSeriesPalette`, `resolveVizColor`, `readable`, `token`, `applyBlockRendererStyle`, `applyElementBoxStyle`, `renderSlideSnapshot`) | Snapshot rendering helpers read live `deck.theme` instead of draft `safeTheme`, and element `style.{bg,color,border}` values were never remapped from live theme to draft theme. | Introduce scoped `renderThemeOverride` restored in `finally`; remap cloned slide `bg` and element `style.{bg,color,border}` via `mapElementColorWithRole` (preserving `'fixed'` colors). | E2E: `TEST 3 — Actual Preview Colors & Typography` (verifies computed blue `#0EA5E9` styles on My Slides while `#artboard` stays unchanged). |
+| 5 | Incorrect draft typography rendering | Fixed | `src/studio/runtime.js` (`applyElementBoxStyle`, `renderSlideSnapshot`), `src/studio/themeStudioUI.js` (`renderStageInto`) | `useTs` checked only live `deck.theme.themeStudio`, skipping `--ts-heading-font` / draft typography when the live deck used Swiss Brutalist. | Set `safeTheme.themeStudio = Boolean(rawPreviewTheme.themeStudio || opts.useThemeStudioStyles)` and pass `useThemeStudioStyles: !isOriginal` on My Slides. Append canvas before element build so text styles run connected. | E2E: `TEST 3 — Actual Preview Colors & Typography` (verifies computed heading `fontFamily` changes on My Slides). |
+| 6 | Missing direct customization bindings on actual slides | Fixed | `src/studio/runtime.js` (`renderSlideSnapshot`), `src/studio/theme-studio/preview/previewBindings.ts` (`getRoleBindingSelectors`), `src/studio/themeStudioUI.js` (`activatePreviewBinding`) | `renderSlideSnapshot` stamped zero `data-bind-*` attributes; `getRoleBindingSelectors` matched only camelCase roles while element styles used kebab-case (`surface-soft`, `border-strong`). | Classify and stamp `data-bind-kind`, `data-bind-label`, `data-bind-role`, `data-bind-el-id`, `tabIndex`, `role="button"`, and `aria-label` on cloned slide nodes. Match both camelCase and kebab-case plus `data-decor-role`. Map `'shape'` → `'shapes'`. | Unit: `getRoleBindingSelectors`. E2E: `TEST 4 — Actual Slide Customization`. |
+| 7 | Incorrect inspector navigation for actual slide headings | Fixed | `src/studio/runtime.js` (`classifyPreviewBinding` in `renderSlideSnapshot`), `src/studio/themeStudioUI.js` (`previewStage` click handler) | Clicking a My Slides heading missed `[data-bind-kind]` and fell through to the Background handler. | Stamp heading nodes with `data-bind-kind="heading"` (`fontSize >= 28` or bold `>= 22`, non-mono) and capture foreground clicks cleanly before background/layer hit-testing. | E2E: `TEST 4 — Actual Slide Customization` (heading opens Fonts `#ts-ty-hfont`, not Background). |
+| 8 | Preview runtime state isolation | Fixed | `src/studio/runtime.js` (`renderPreviewIsolation`, `renderSlideIndexOverride`, `getActiveRuntimeVars`, `ensureRuntime`, `buildElementContent`, `renderSlideSnapshot`) | Preview widgets shared live `iRuntime.vars` and live slide index, risking mutation of editor runtime state. | Snapshot and restore `iRuntime.vars`, `renderSlideOverride`, `renderThemeOverride`, `renderSlideIndexOverride`, and `renderPreviewIsolation` inside `try ... finally`. Handle `^(thumb\|tspv)-` ID prefixes. | E2E: `TEST 3`, `Preview state isolation & cleanup`, and baseline `Scenario D`. |
+| 9 | Preview resource and timer cleanup | Fixed | `src/studio/runtime.js` (`addWidgetTimer`, `ensureRuntime`, `renderSlideSnapshot` dispose), `src/studio/themeStudioUI.js` (`closeNow`) | Preview widget timers pushed into live `widgetTimers`, component runtimes were never disposed on close, and `previewRaf` could remain scheduled. | Route preview timers and runtime IDs into `isolation.{timers,runtimeIds}`; dispose disconnects `ResizeObserver`, clears timers, calls `disposeComponentRuntime(id, 'preview-dispose')`, pauses media, and clears DOM. `closeNow()` cancels `previewRaf` and clears overlays. | E2E: `Preview state isolation & cleanup` (zero leftover `.ts-myslide-canvas`, zero uncaught errors). |
+| 10 | Accurate decorative layer selection | Fixed | `src/studio/theme-studio/preview/previewBindings.ts` (`hitTestDecorationsAtPoint`), `src/studio/themeStudio.ts` (`renderDecorationsSvg`), `src/studio/themeStudioUI.js` (`clientPointToStagePct`, click handler), `src/index.css` (`.ts-reverse-hl[data-decor-id]`) | Clicks did not hit-test visible decorations with rotation/shape math; `renderDecorationsSvg` omitted `data-decor-role`, breaking reverse highlights on SVG layers. | Emit `data-decor-role` for theme-linked SVG layers (omit for `'fixed'`). Inverse-rotate pointer coordinates in shared 1280×720 space, order hits top-most first, ignore hidden layers, and open `#ts-layer-chooser` on overlap. | Unit: `hitTestDecorationsAtPoint`, `renderDecorationsSvg`. E2E: `Decorative layer selection`. |
+| 11 | Keyboard activation using Enter and Space | Fixed | `src/studio/themeStudioUI.js` (`previewStage` `keydown` handler), `src/studio/runtime.js` (`tabIndex = 0`, `role="button"`) | `previewStage` lacked a `keydown` handler for keyboard activation of focused `[data-bind-kind]` preview elements. | Handle `Enter` and `Space`/`Spacebar` on focused `[data-bind-kind]` elements when `!state.interactMode` (ignoring form inputs). | E2E: `TEST 5 — Keyboard Accessibility` (both `Enter` and `Space`). |
+| 12 | Expanded mobile interaction verification | Fixed | `tests/e2e/theme-studio-v51.spec.ts` (`Mobile interaction (390×844)`) | Release 5 checked overflow at mobile widths but did not verify tap-to-customize opening the Fonts inspector inside the mobile bottom sheet and toggling the handle closed. | Added dedicated `390×844` mobile E2E test verifying zero horizontal overflow, tapping a My Slides heading expands `#ts-inspector-pane.is-sheet-open` to `#ts-ty-hfont`, and clicking `#ts-sheet-handle` collapses it. | E2E: `Mobile interaction (390×844)`. |
+| 13 | Removal of redundant public implementation Markdown file | Fixed | Deleted `public/assets/aistudio/implementation__1__c0e7ab4c.md` | An obsolete copy of the implementation spec sat under `public/`, adding ~15 KB to `dist/` output and risking accidental public serving. | Verified zero references via `grep` and deleted the file. `dist/` total dropped from `3,658,433 B` to `3,643,792 B`. | Verified via `dist/` inventory in `scripts/measure.mjs`. |
+| 14 | Performance measurement discrepancy investigation | Investigated & Documented | Build pipeline & `scripts/measure.mjs` (no budget thresholds weakened) | See Section 3 below: `compile_applet` writes an unminified dev build (`index-kYYHHrs9.js` ~1.59 MB) over `dist/assets/`, causing inflated measurements if inspected before `npm run build`. | Always run `npm run build` before measuring `dist/` or running E2E. Documented exact minified chunk sizes, lazy-load isolation, and growth delta vs Release 4. | `npm run build` + `scripts/measure.mjs` + chunk content check. |
+
+## 2. Automated Test Counts (Baseline vs. New Release 5.1)
+
+| Suite | Existing R5 Baseline | New R5.1 Regression Tests | Total | Result |
+|-------|----------------------|---------------------------|-------|--------|
+| Unit (`tsx --test`) | 136 | **8** (`src/studio/themeStudioV51.test.ts`) | **144** | **144/144 passed** (2.41s) |
+| Playwright E2E | 39 | **8** (`tests/e2e/theme-studio-v51.spec.ts`) | **47** | **47/47 passed** (1.6m, `--workers=2`) |
+| **Combined** | **175** | **16** | **191** | **191/191 passed** |
+
+Note on real defect caught by the new tests: on the first browser run of `TEST 1`, saving threw `TypeError: themeHelpers.generateUniqueThemeId is not a function` because `src/studio/engine.ts` constructs an explicit `themeHelpers` allowlist and did not yet include the 4 new identity helpers. Adding them fixed Save, New Theme, Blank Theme, Duplicate, and Import immediately.
+
+Other checks:
+- `npm run lint` (`tsc --noEmit`): **0 errors**
+- `npm run build`: succeeded (`presentation-v59_9d3051d9.html` **1746.0 KB**, `sha256:YDDUY+ZM+Di+...`, 28/28 parity & 12/12 security checks passed)
+- `npm run verify:csp`: **passed**
+
+## 3. Performance & Bundle-Size Investigation (Item #14)
+
+### Discrepancy Root Cause
+`compile_applet` writes an unminified dev-mode build into `dist/assets/` (e.g., `index-kYYHHrs9.js` at ~1.59 MB). Measuring `dist/` after `compile_applet` instead of after `npm run build` inflates bundle sizes. All numbers below are measured strictly against the minified production output from `npm run build` using `node scripts/measure.mjs`:
+
+| Asset | Raw (bytes) | Gzip (bytes) | Brotli (bytes) | Comparison |
+|-------|-------------|--------------|----------------|------------|
+| `index-DA00wL6p.js` | 1,110,927 | 328,520 | 263,020 | R4: `896,639 B` / `265,377 B` (+214,288 B raw / +63,143 B gzip) |
+| `themeStudioUI-CDQPv7Jo.js` | 134,146 | 34,769 | 29,641 | Lazy-loaded only on opening Theme Studio |
+| `index-jPlyKuUG.css` | 168,775 | 32,008 | 25,831 | Main stylesheet |
+| `mountBuilder-CxooLIjh.js` | 78,959 | 21,025 | 18,093 | Lazy-loaded |
+| `exportTools-DjnmpNwU.js` | 62,475 | 20,221 | 17,876 | Lazy-loaded |
+| `htmlToImage-BLB4GLjO.js` | 19,966 | 6,530 | 5,801 | Lazy-loaded |
+| `createExportDialog-D-zfMMi0.js` | 13,312 | 4,436 | 3,849 | Lazy-loaded |
+| `presentation-v59_9d3051d9.html` | 1,787,993 | 637,380 | 540,224 | Offline standalone export template |
+| **Total `dist/`** | **3,643,792** | — | — | Down **−14,641 B** vs R5 (`3,658,433 B`) |
+
+### Startup Load Metrics (3 runs via `scripts/measure.mjs`)
+- Initial scripts loaded on boot: `['/assets/index-DA00wL6p.js']` (`themeStudioUI-CDQPv7Jo.js` loads only after opening Theme Studio)
+- `ready`: `854.2 – 925.2 ms` (median `896.6 ms`)
+- `fcp`: `416 – 480 ms` (median `428 ms`)
+- `lcp`: `852 – 916 ms` (median `896 ms`)
+
+### Why `index-*.js` Exceeds Release 4 Budget
+- `scripts/measure.mjs` exits code `1` because `index-DA00wL6p.js` (`1,110,927 B` raw / `328,520 B` gzip) exceeds the Release 4 budget (`896,639 B` / `265,377 B`).
+- Chunk inspection confirms Theme Studio UI/color-engine modules (`renderColorsPanel`, `renderDecorationsPanel`, `ts-nav-list`, `CURATED_PALETTES`, `paletteEngine`, `colorMath`, `generatePalette`, `renderPaletteGallery`, `hitTestDecorationsAtPoint`) are **absent** from `index-*.js`.
+- The strings `mountThemeStudioUI` and `kds-theme-studio-modal` appear solely because of the dynamic-import hook and modal shell reference in `runtime.js`.
+- Growth vs Release 4 comes from runtime-required Theme Studio helpers (`themeStudio.ts` SVG/layer renderer, `theme.ts` semantic/identity helpers, and `renderSlideSnapshot` preview engine) bundled into `index-*.js` so saved Theme Studio presentations render immediately on boot without opening the modal.
+
+## 4. Remaining Unverified
+- Safari, Firefox, physical touch devices, screen readers, and human usability sessions.
+- Returning `index-*.js` to the Release 4 raw/gzip byte budget (would require splitting editor-only presets such as `DECOR_COMPOSITIONS` out of `themeStudio.ts`).

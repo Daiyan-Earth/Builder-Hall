@@ -44,8 +44,10 @@ import {
   buildThemeFromPreset,
 } from './theme-studio/colors/palettePresets.ts';
 import {
+  classifyLayerLabel,
   detectAmbientEffects,
   getRoleBindingSelectors,
+  hitTestDecorationsAtPoint,
   scanSlideFixedColors,
 } from './theme-studio/preview/previewBindings.ts';
 import {
@@ -660,8 +662,11 @@ export function mountThemeStudioUI(ctx) {
       delBtn.textContent = '×';
       delBtn.title = `Delete ${th.name}`;
       delBtn.addEventListener('click', () => {
-        const next = loadCustomThemes();
-        next.splice(idx, 1);
+        const currentList = loadCustomThemes();
+        const targetId = rawTh.id;
+        const next = targetId
+          ? currentList.filter((item) => item?.id !== targetId)
+          : currentList.filter((_, i) => i !== idx);
         if (saveCustomThemes(next) === false) return setStatus('Storage unavailable. Could not delete theme.', true);
         renderSavedThemesList();
         renderCustomThemesRail?.();
@@ -681,9 +686,12 @@ export function mountThemeStudioUI(ctx) {
     if (state.previewSource === 'my' && typeof renderSlideSnapshot === 'function' && state.mySlidesSnap[state.mySlideIdx]) {
       return renderSlideSnapshot(state.mySlidesSnap[state.mySlideIdx], themeToUse, target, {
         scopeId: isOriginal ? 'ts-orig-my' : 'ts-edit-my',
+        slideIndex: state.mySlideIdx,
         includeLayoutGrid: !isOriginal,
         allowMotion,
         motionPaused: !state.playing,
+        useThemeStudioStyles: !isOriginal,
+        interactiveBindings: !isOriginal,
       });
     }
     target.dataset.previewSlide = state.previewSlide;
@@ -783,7 +791,7 @@ export function mountThemeStudioUI(ctx) {
     } else if (kind === 'decoration') {
       if (opts.layerId) state.selectedDecorId = opts.layerId;
       state.section = 'decorations';
-    } else if (kind === 'button' || kind === 'card' || kind === 'divider') {
+    } else if (kind === 'button' || kind === 'card' || kind === 'divider' || kind === 'shape') {
       state.section = 'shapes';
     } else if (kind === 'chart') {
       state.section = 'colors';
@@ -1424,9 +1432,12 @@ export function mountThemeStudioUI(ctx) {
     inspectorBody.querySelectorAll('[data-mytheme-del]').forEach((b) => b.addEventListener('click', () => {
       const list = loadCustomThemes();
       const idx = Number(b.dataset.mythemeDel);
-      const nm = list[idx]?.name || 'theme';
-      list.splice(idx, 1);
-      if (saveCustomThemes(list) === false) return setStatus('Storage unavailable. Could not delete theme.', true);
+      const target = list[idx];
+      const nm = target?.name || 'theme';
+      const next = target?.id
+        ? list.filter((item) => item?.id !== target.id)
+        : list.filter((_, i) => i !== idx);
+      if (saveCustomThemes(next) === false) return setStatus('Storage unavailable. Could not delete theme.', true);
       renderSavedThemesList();
       renderCustomThemesRail?.();
       renderInspector();
@@ -1449,6 +1460,16 @@ export function mountThemeStudioUI(ctx) {
     }
   });
   listen(previewStage, 'mouseleave', () => { if (hoverBadge) hoverBadge.hidden = true; });
+  function clientPointToStagePct(clientX, clientY) {
+    const canvas = previewStage?.querySelector?.('.ts-myslide-canvas');
+    const rect = canvas ? canvas.getBoundingClientRect() : previewStage.getBoundingClientRect();
+    if (!rect.width || !rect.height) return { xPct: 50, yPct: 50 };
+    return {
+      xPct: ((clientX - rect.left) / rect.width) * 100,
+      yPct: ((clientY - rect.top) / rect.height) * 100,
+    };
+  }
+
   listen(previewStage, 'click', (e) => {
     if (state.interactMode) return;
     if (layerChooser) layerChooser.hidden = true;
@@ -1456,21 +1477,63 @@ export function mountThemeStudioUI(ctx) {
     if (hit && previewStage.contains(hit)) {
       e.preventDefault();
       e.stopPropagation();
-      activatePreviewBinding(hit.dataset.bindKind);
+      activatePreviewBinding(hit.dataset.bindKind, { layerId: hit.dataset.bindLayerId });
       return;
     }
-    const ambient = detectAmbientEffects(getDraft());
-    if (ambient.length === 1) {
-      activatePreviewBinding('glow', ambient[0]);
-    } else if (ambient.length > 1 && layerChooser) {
+
+    const draft = getDraft();
+    const { xPct, yPct } = clientPointToStagePct(e.clientX, e.clientY);
+    const decorHits = hitTestDecorationsAtPoint(draft?.decorations, xPct, yPct);
+    const ambientNonDecor = detectAmbientEffects(draft).filter((ef) => ef.source !== 'decoration');
+
+    if (decorHits.length === 1 && ambientNonDecor.length === 0) {
+      const layer = decorHits[0];
+      const kind = classifyLayerLabel(layer.shape, layer.label);
+      activatePreviewBinding(kind, { layerId: layer.id, source: 'decoration' });
+      return;
+    }
+    if (decorHits.length > 0 && layerChooser) {
+      const choices = decorHits.map((layer) => ({
+        kind: classifyLayerLabel(layer.shape, layer.label),
+        id: `decor:${layer.id}`,
+        layerId: layer.id,
+        label: layer.label || layer.shape,
+        source: 'decoration',
+      }));
+      ambientNonDecor.forEach((ef) => {
+        choices.push({ kind: 'glow', id: ef.id, label: ef.label, source: ef.source, stopIndex: ef.stopIndex });
+      });
       layerChooser.innerHTML = `<div class="ts-sec-label" style="padding:4px 8px;margin:0">Select layer</div>` +
-        ambient.map((ef) => `<button type="button" role="menuitem" data-pick-ambient="${esc(ef.id)}">${esc(ef.label)}</button>`).join('') +
+        choices.map((ch) => `<button type="button" role="menuitem" data-pick-layer="${esc(ch.id)}">${esc(ch.label)}</button>`).join('') +
+        `<button type="button" role="menuitem" data-pick-bg="1">Slide Background</button>`;
+      layerChooser.hidden = false;
+      layerChooser.querySelectorAll('[data-pick-layer]').forEach((b) => {
+        b.addEventListener('click', () => {
+          layerChooser.hidden = true;
+          const ch = choices.find((x) => x.id === b.dataset.pickLayer);
+          if (ch) activatePreviewBinding(ch.kind, ch);
+        });
+      });
+      layerChooser.querySelector('[data-pick-bg]')?.addEventListener('click', () => {
+        layerChooser.hidden = true;
+        activatePreviewBinding('background');
+      });
+      layerChooser.querySelector('button')?.focus?.();
+      return;
+    }
+    if (ambientNonDecor.length === 1) {
+      activatePreviewBinding('glow', ambientNonDecor[0]);
+      return;
+    }
+    if (ambientNonDecor.length > 1 && layerChooser) {
+      layerChooser.innerHTML = `<div class="ts-sec-label" style="padding:4px 8px;margin:0">Select layer</div>` +
+        ambientNonDecor.map((ef) => `<button type="button" role="menuitem" data-pick-ambient="${esc(ef.id)}">${esc(ef.label)}</button>`).join('') +
         `<button type="button" role="menuitem" data-pick-bg="1">Slide Background</button>`;
       layerChooser.hidden = false;
       layerChooser.querySelectorAll('[data-pick-ambient]').forEach((b) => {
         b.addEventListener('click', () => {
           layerChooser.hidden = true;
-          const ef = ambient.find((x) => x.id === b.dataset.pickAmbient);
+          const ef = ambientNonDecor.find((x) => x.id === b.dataset.pickAmbient);
           if (ef) activatePreviewBinding('glow', ef);
         });
       });
@@ -1478,13 +1541,28 @@ export function mountThemeStudioUI(ctx) {
         layerChooser.hidden = true;
         activatePreviewBinding('background');
       });
-    } else {
-      activatePreviewBinding('background');
+      layerChooser.querySelector('button')?.focus?.();
+      return;
     }
+    activatePreviewBinding('background');
+  }, { capture: true });
+
+  listen(previewStage, 'keydown', (e) => {
+    if (state.interactMode) return;
+    if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+    if (e.target.matches?.('input,textarea,select')) return;
+    const hit = e.target.closest?.('[data-bind-kind]');
+    if (!hit || !previewStage.contains(hit)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    activatePreviewBinding(hit.dataset.bindKind, { layerId: hit.dataset.bindLayerId });
   });
 
   function closeNow() {
+    if (previewRaf) { cancelAnimationFrame(previewRaf); previewRaf = 0; }
     cleanupMySlides();
+    clearReverseHighlights();
+    if (hoverBadge) hoverBadge.hidden = true;
     state.open = false;
     state.focusedGlow = false;
     if (overflowMenu) overflowMenu.hidden = true;
@@ -1503,15 +1581,17 @@ export function mountThemeStudioUI(ctx) {
     if (!d) return false;
     commitPendingRename();
     const rawName = String(nameInput?.value || d.name || '').trim() || 'Custom Theme';
+    const list = loadCustomThemes();
+    const existingIds = list.map((x) => String(x?.id || ''));
     d.name = rawName;
-    if (!d.id) d.id = `custom-${Date.now().toString(36)}`;
+    if (!d.id || TH.RESERVED_BUILTIN_THEME_IDS?.has(String(d.id).toLowerCase())) {
+      d.id = TH.generateUniqueThemeId(existingIds);
+    }
     const entry = TH.serializeCustomThemeEntry(rawName, d);
     entry.themeStudio = true;
-    const list = loadCustomThemes();
-    const idx = list.findIndex((x) => (x.id && entry.id && x.id === entry.id) || String(x.name || '').toLowerCase() === rawName.toLowerCase());
-    if (idx >= 0) list[idx] = entry;
-    else list.push(entry);
-    if (saveCustomThemes(list) === false) {
+    const result = TH.upsertSavedThemeById(list, entry);
+    d.id = result.saved.id;
+    if (saveCustomThemes(result.list) === false) {
       setStatus('Could not save theme (storage unavailable or full). Your draft is still open — click Save to retry.', true);
       return false;
     }
@@ -1520,7 +1600,10 @@ export function mountThemeStudioUI(ctx) {
     renderSavedThemesList();
     renderCustomThemesRail?.();
     if (state.section === 'my-themes') renderInspector();
-    setStatus(`Saved "${rawName}" to My Themes.`);
+    const note = result.duplicateNameCount > 0
+      ? `Saved "${rawName}" with its own unique ID (existing theme with the same name was preserved).`
+      : `Saved "${rawName}" to My Themes.`;
+    setStatus(note);
     showToast?.(`SAVED THEME: ${rawName.toUpperCase()}`);
     return true;
   }
@@ -1665,7 +1748,8 @@ export function mountThemeStudioUI(ctx) {
   listen(document.getElementById('ts-btn-new'), 'click', () => {
     overflowMenu.hidden = true;
     pushHistorySnapshot(history, getDraft());
-    state.session.draft = normalizeDraft({ ...clone(getActiveTheme()), id: `custom-${Date.now().toString(36)}`, name: 'New Theme' });
+    const existingIds = loadCustomThemes().map((x) => String(x?.id || ''));
+    state.session.draft = normalizeDraft({ ...clone(getActiveTheme()), id: TH.generateUniqueThemeId(existingIds), name: 'New Theme' });
     state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
     if (nameInput) nameInput.value = state.session.draft.name;
     syncUndoButtons(); renderPreview(); renderInspector(); syncPreviewChrome();
@@ -1674,7 +1758,8 @@ export function mountThemeStudioUI(ctx) {
   listen(document.getElementById('ts-btn-blank'), 'click', () => {
     overflowMenu.hidden = true;
     pushHistorySnapshot(history, getDraft());
-    state.session.draft = normalizeDraft(TSH.createBlankTheme('Blank Theme'));
+    const existingIds = loadCustomThemes().map((x) => String(x?.id || ''));
+    state.session.draft = normalizeDraft(TSH.createBlankTheme('Blank Theme', existingIds));
     state.selectedDecorId = null;
     if (nameInput) nameInput.value = state.session.draft.name;
     syncUndoButtons(); renderPreview(); renderInspector(); syncPreviewChrome();
@@ -1684,7 +1769,8 @@ export function mountThemeStudioUI(ctx) {
     overflowMenu.hidden = true;
     if (!getDraft()) return;
     pushHistorySnapshot(history, getDraft());
-    state.session.draft = normalizeDraft(TSH.duplicateThemeDraft(getDraft()));
+    const existingIds = loadCustomThemes().map((x) => String(x?.id || ''));
+    state.session.draft = normalizeDraft(TSH.duplicateThemeDraft(getDraft(), existingIds));
     if (nameInput) nameInput.value = state.session.draft.name;
     syncUndoButtons(); renderPreview(); renderInspector();
     setStatus(`Duplicated as "${state.session.draft.name}".`);
@@ -1768,7 +1854,10 @@ export function mountThemeStudioUI(ctx) {
       const res = TSH.validateThemeImportJson(await file.text());
       if (!res.ok) { setStatus(`Import rejected: ${res.error}`, true); showToast?.(res.error.toUpperCase()); return; }
       pushHistorySnapshot(history, getDraft());
-      state.session.draft = normalizeDraft(res.theme);
+      const existingIds = loadCustomThemes().map((x) => String(x?.id || ''));
+      const imported = normalizeDraft(res.theme);
+      imported.id = TH.generateUniqueThemeId(existingIds, imported.id);
+      state.session.draft = imported;
       state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
       if (nameInput) nameInput.value = state.session.draft.name || '';
       syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();

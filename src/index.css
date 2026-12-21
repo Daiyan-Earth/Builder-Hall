@@ -3333,10 +3333,26 @@ html.kds-portable-root:has(body.kds-bg-transparent) {
 .ts-preview-stage-orig { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 100%; overflow: hidden; border-radius: 10px; border: 1px solid #CFD6CC; }
 .ts-compare-pane[hidden] { display: none; }
 .ts-pane-tag { position: absolute; top: 8px; left: 8px; z-index: 6; font-size: 10px; font-weight: 700; background: rgba(15,23,42,.75); color: #FFF; padding: 2px 7px; border-radius: 4px; pointer-events: none; }
+.ts-myslide-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1280px;
+  height: 720px;
+  transform-origin: top left;
+  z-index: 1;
+}
+.ts-myslide-canvas > .ts-myslide-el,
+.ts-myslide-canvas > .el-node {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+}
 .ts-preview-stage.is-customize-mode [data-bind-kind] { cursor: pointer; transition: outline-color 120ms ease; }
 .ts-preview-stage.is-customize-mode [data-bind-kind]:hover,
 .ts-preview-stage.is-customize-mode [data-bind-kind]:focus-visible { outline: 2px dashed #1F7A3E; outline-offset: 2px; }
 .ts-reverse-hl { outline: 2px solid #2563EB !important; outline-offset: 2px !important; }
+.ts-reverse-hl[data-decor-id] { filter: drop-shadow(0 0 6px rgba(37, 99, 235, 0.9)); }
 .ts-hover-badge {
   position: absolute; z-index: 8; pointer-events: none; background: #142218; color: #FFFFFF;
   font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 4px; white-space: nowrap;

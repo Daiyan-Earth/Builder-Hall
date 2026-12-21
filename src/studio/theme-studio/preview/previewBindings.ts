@@ -99,38 +99,121 @@ export function detectAmbientEffects(theme: ThemeConfig): AmbientEffectDescripto
  * for reverse highlighting (matches by real binding attributes, NEVER hex equality).
  */
 export function getRoleBindingSelectors(role: SemanticTokenKey): string[] {
+  const decor = (r: string) => `[data-decor-role="${r}"]`;
+  const bind = (r: string) => `[data-bind-role="${r}"]`;
   switch (role) {
     case 'surface':
     case 'background':
-      return ['[data-bind-role="surface"]', '[data-bind-role="background"]', '.kds-ts-bg-layer'];
+      return [bind('surface'), bind('background'), '.kds-ts-bg-layer'];
     case 'surfaceSoft':
     case 'surfaceElevated':
-      return ['[data-bind-role="surfaceSoft"]', '[data-bind-role="surfaceElevated"]', '.ts-pv-card'];
+      return [
+        bind('surfaceSoft'),
+        bind('surface-soft'),
+        bind('surfaceElevated'),
+        bind('surface-elevated'),
+        '.ts-pv-card',
+      ];
     case 'ink':
-      return ['[data-bind-role="ink"]'];
+      return [bind('ink'), decor('ink')];
     case 'muted':
-      return ['[data-bind-role="muted"]'];
+      return [bind('muted'), decor('muted')];
     case 'accent':
     case 'accentHover':
-      return ['[data-bind-role="accent"]', '.ts-pv-btn'];
+      return [
+        bind('accent'),
+        bind('accentHover'),
+        bind('accent-hover'),
+        decor('accent'),
+        '.ts-pv-btn',
+      ];
     case 'onAccent':
-      return ['[data-bind-role="onAccent"]', '.ts-pv-btn'];
+      return [bind('onAccent'), bind('on-accent'), '.ts-pv-btn'];
     case 'border':
     case 'borderStrong':
-      return ['[data-bind-role="border"]', '[data-bind-role="borderStrong"]', '.ts-pv-card', '.ts-pv-divider'];
+      return [
+        bind('border'),
+        bind('borderStrong'),
+        bind('border-strong'),
+        decor('border-strong'),
+        '.ts-pv-card',
+        '.ts-pv-divider',
+      ];
     case 'selection':
-      return ['[data-bind-role="selection"]', '[data-decor-role="selection"]'];
+      return [bind('selection'), decor('selection')];
     case 'success':
-      return ['[data-bind-role="success"]'];
+      return [bind('success'), decor('success')];
     case 'warning':
-      return ['[data-bind-role="warning"]'];
+      return [bind('warning'), decor('warning')];
     case 'danger':
-      return ['[data-bind-role="danger"]'];
+      return [bind('danger'), decor('danger')];
     case 'focusRing':
-      return ['[data-bind-role="focusRing"]', '.ts-pv-btn', '.ts-pv-input'];
+      return [bind('focusRing'), bind('focus-ring'), '.ts-pv-btn', '.ts-pv-input'];
     default:
       return [];
   }
+}
+
+export interface HitTestableDecoration {
+  id: string;
+  label: string;
+  shape: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation?: number;
+  visible?: boolean;
+  color?: string;
+  colorRole?: string;
+  opacity?: number;
+  blur?: number;
+}
+
+/**
+ * Returns visible decoration layers intersecting the given percentage coordinate
+ * `(xPct, yPct)` on the 1280×720 stage, ordered top-most first.
+ * Accounts for layer rotation by inverse-transforming the click point.
+ */
+export function hitTestDecorationsAtPoint(
+  decorations: HitTestableDecoration[] | undefined,
+  xPct: number,
+  yPct: number,
+): HitTestableDecoration[] {
+  if (!Array.isArray(decorations) || !decorations.length) return [];
+  const hits: HitTestableDecoration[] = [];
+  const stageW = 1280;
+  const stageH = 720;
+  const px = (xPct / 100) * stageW;
+  const py = (yPct / 100) * stageH;
+
+  // Iterate back-to-front reversed so top-most rendered layer appears first.
+  for (let i = decorations.length - 1; i >= 0; i -= 1) {
+    const layer = decorations[i];
+    if (!layer || layer.visible === false) continue;
+    const cx = (Number(layer.x ?? 50) / 100) * stageW;
+    const cy = (Number(layer.y ?? 50) / 100) * stageH;
+    const rx = Math.max(8, ((Number(layer.w ?? 20) / 100) * stageW) / 2);
+    const ry = Math.max(8, ((Number(layer.h ?? 20) / 100) * stageH) / 2);
+    const rad = (-(Number(layer.rotation || 0)) * Math.PI) / 180;
+    const dx = px - cx;
+    const dy = py - cy;
+    const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+    const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+    const shape = layer.shape || 'circle';
+    if (shape === 'circle' || shape === 'ring' || shape === 'glow-orb' || shape === 'radial-glow' || shape === 'light-spot') {
+      const normDist = (lx * lx) / (rx * rx) + (ly * ly) / (ry * ry);
+      if (normDist <= 1.05) hits.push(layer);
+    } else if (shape === 'border-frame') {
+      const insideOuter = Math.abs(lx) <= rx && Math.abs(ly) <= ry;
+      const edgeBand = Math.max(24, Math.min(rx, ry) * 0.14);
+      const nearEdge = Math.abs(lx) >= rx - edgeBand || Math.abs(ly) >= ry - edgeBand;
+      if (insideOuter && nearEdge) hits.push(layer);
+    } else if (Math.abs(lx) <= rx && Math.abs(ly) <= ry) {
+      hits.push(layer);
+    }
+  }
+  return hits;
 }
 
 export interface FixedColorElementNote {
@@ -175,3 +258,4 @@ export function describePosition(x: number, y: number): string {
   const h = x < 35 ? 'left' : x > 65 ? 'right' : 'center';
   return `${v} ${h}`;
 }
+

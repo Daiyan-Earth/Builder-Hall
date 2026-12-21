@@ -920,3 +920,97 @@ export function serializeCustomThemeEntry(name: string, theme: PartialThemeInput
     ...(cfg.themeStudio ? { themeStudio: true } : {}),
   };
 }
+
+export const RESERVED_BUILTIN_THEME_IDS: ReadonlySet<string> = new Set(
+  BUILTIN_THEME_PRESETS.map(p => String(p.id || '').toLowerCase()).filter(Boolean),
+);
+
+function sanitizeThemeIdCandidate(raw: unknown): string {
+  return String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+}
+
+/**
+ * Generates a guaranteed unique custom theme ID that never collides with
+ * existing saved themes or reserved built-in preset IDs.
+ */
+export function generateUniqueThemeId(
+  existingIds: Iterable<string>,
+  preferredId?: unknown,
+): string {
+  const taken = new Set<string>(RESERVED_BUILTIN_THEME_IDS);
+  for (const id of existingIds) {
+    const clean = sanitizeThemeIdCandidate(id);
+    if (clean) taken.add(clean);
+  }
+  const preferred = sanitizeThemeIdCandidate(preferredId);
+  if (preferred && !taken.has(preferred)) return preferred;
+
+  const base =
+    preferred ||
+    `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  if (!taken.has(base)) return base;
+  let suffix = 2;
+  while (taken.has(`${base.slice(0, 40)}-${suffix}`)) suffix += 1;
+  return `${base.slice(0, 40)}-${suffix}`;
+}
+
+/**
+ * Repairs legacy or imported saved-theme lists so every saved entry has a unique,
+ * non-reserved ID without discarding or overwriting any theme.
+ */
+export function normalizeSavedThemeEntries<T extends PartialThemeInput>(list: T[]): T[] {
+  const seen = new Set<string>(RESERVED_BUILTIN_THEME_IDS);
+  return (Array.isArray(list) ? list : []).map(item => {
+    const cleanId = sanitizeThemeIdCandidate(item?.id);
+    if (cleanId && !seen.has(cleanId)) {
+      seen.add(cleanId);
+      return cleanId === item.id ? item : { ...item, id: cleanId };
+    }
+    const nextId = generateUniqueThemeId(seen, cleanId ? `${cleanId}-copy` : undefined);
+    seen.add(nextId);
+    return { ...item, id: nextId };
+  });
+}
+
+/**
+ * Inserts or updates a saved custom theme strictly by unique ID (NEVER by name).
+ * Renaming Theme B to Theme A always preserves original Theme A intact.
+ */
+export function upsertSavedThemeById<T extends PartialThemeInput>(
+  existingList: T[],
+  entry: T,
+): { list: T[]; saved: T; updatedExisting: boolean; duplicateNameCount: number } {
+  const normalized = normalizeSavedThemeEntries(existingList);
+  const cleanId = sanitizeThemeIdCandidate(entry?.id);
+  const matchIdx =
+    cleanId && !RESERVED_BUILTIN_THEME_IDS.has(cleanId)
+      ? normalized.findIndex(item => sanitizeThemeIdCandidate(item?.id) === cleanId)
+      : -1;
+
+  const targetName = String(entry?.name || '').trim().toLowerCase();
+  const duplicateNameCount = normalized.filter(
+    (item, idx) => idx !== matchIdx && String(item?.name || '').trim().toLowerCase() === targetName,
+  ).length;
+
+  let saved: T;
+  let list: T[];
+  let updatedExisting = false;
+  if (matchIdx >= 0) {
+    saved = { ...entry, id: cleanId };
+    list = normalized.slice();
+    list[matchIdx] = saved;
+    updatedExisting = true;
+  } else {
+    const otherIds = normalized.map(item => String(item?.id || ''));
+    const nextId = generateUniqueThemeId(otherIds, cleanId || undefined);
+    saved = { ...entry, id: nextId };
+    list = [...normalized, saved];
+  }
+  return { list, saved, updatedExisting, duplicateNameCount };
+}
+

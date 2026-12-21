@@ -15,6 +15,7 @@
 import {
   contrastRatio,
   deriveSemanticTokens,
+  generateUniqueThemeId,
   isValidHex,
   LIME_GROVE_THEME,
   mixHex,
@@ -1167,7 +1168,10 @@ export function renderDecorationsSvg(
       const innerBody = animPreset !== 'none'
         ? `<g class="kds-decor-anim-${strEsc(animPreset)}" data-layer-anim="${strEsc(animPreset)}" style="--kds-da-dur:${animDur}s;--kds-da-delay:${animDelay}s;transform-box:fill-box;transform-origin:center;">${el}</g>`
         : el;
-      shapes.push(`<g data-decor-id="${strEsc(layer.id)}" opacity="${op}"${tf}${filterAttr}>${innerBody}</g>`);
+      const roleAttr = layer.colorRole && layer.colorRole !== 'fixed'
+        ? ` data-decor-role="${strEsc(layer.colorRole)}"`
+        : '';
+      shapes.push(`<g data-decor-id="${strEsc(layer.id)}"${roleAttr} opacity="${op}"${tf}${filterAttr}>${innerBody}</g>`);
     }
   });
 
@@ -1502,9 +1506,9 @@ export function buildTypographyGeometryCssVars(
    8. BLANK / DUPLICATE / STRICT JSON IMPORT & EXPORT
    ========================================================================== */
 
-export function createBlankTheme(name = 'Blank Theme'): ThemeConfig {
+export function createBlankTheme(name = 'Blank Theme', existingIds: Iterable<string> = []): ThemeConfig {
   const base = resolveThemeConfig({
-    id: `custom-${Date.now().toString(36)}`,
+    id: generateUniqueThemeId(existingIds),
     name,
     cream: '#FFFFFF',
     black: '#18181B',
@@ -1525,12 +1529,16 @@ export function createBlankTheme(name = 'Blank Theme'): ThemeConfig {
   return base;
 }
 
-export function duplicateThemeDraft(theme: PartialThemeInput | ThemeConfig): ThemeConfig {
+export function duplicateThemeDraft(
+  theme: PartialThemeInput | ThemeConfig,
+  existingIds: Iterable<string> = [],
+): ThemeConfig {
   const base = resolveThemeConfig(theme);
   const copyName = `${base.name || 'Custom Theme'} Copy`.slice(0, 80);
+  const taken = base.id ? [base.id, ...existingIds] : [...existingIds];
   return {
     ...JSON.parse(JSON.stringify(base)),
-    id: `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+    id: generateUniqueThemeId(taken),
     name: copyName,
     themeStudio: true,
   };

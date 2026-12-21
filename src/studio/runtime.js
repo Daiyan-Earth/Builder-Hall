@@ -483,7 +483,12 @@ export function mountStudioRuntime(deps) {
       let isFullView = false;
       let smartSnap = true;
       let stageScale = 1;
-      let renderSlideOverride = null; // set while building print pages so connectors resolve on their own slide
+      let renderSlideOverride = null; // set while building print pages or My Slides previews so connectors resolve on their own slide
+      let renderThemeOverride = null; // set while rendering isolated My Slides previews so draft theme colors/fonts apply cleanly
+      let renderSlideIndexOverride = -1;
+      let renderPreviewIsolation = null; // { timers: number[], runtimeIds: string[], vars: Record<string, any> }
+      const getActiveRenderTheme = () => renderThemeOverride || deck.theme;
+      const getActiveRuntimeVars = () => (renderPreviewIsolation ? renderPreviewIsolation.vars : iRuntime.vars);
 
       // Ephemeral runtime state for interactive widgets (never pollutes undo history)
       const widgetRuntime = {};
@@ -534,7 +539,12 @@ export function mountStudioRuntime(deps) {
       }
 
       function clearWidgetTimers() { widgetTimers.forEach(clearTimeout); widgetTimers = []; }
-      function addWidgetTimer(fn, ms) { const id = setTimeout(fn, ms); widgetTimers.push(id); return id; }
+      function addWidgetTimer(fn, ms) {
+        const id = setTimeout(fn, ms);
+        if (renderPreviewIsolation) renderPreviewIsolation.timers.push(id);
+        else widgetTimers.push(id);
+        return id;
+      }
 
       function seedRuntimeVars() {
         Object.entries(deck.vars || {}).forEach(([k, v]) => {
@@ -1297,11 +1307,12 @@ export function mountStudioRuntime(deps) {
         return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
       };
       function computeVizSeriesPalette(accent, fg, bg, customPalette) {
+        const active = getActiveRenderTheme();
         return themeHelpers.computeSemanticVizPalette(themeHelpers.resolveThemeConfig({
           cream: bg,
           black: fg,
           orange: accent,
-          border: (deck.theme && deck.theme.border) || '#EAE3D5',
+          border: (active && active.border) || '#EAE3D5',
           ...(Array.isArray(customPalette) && customPalette.length >= 6 ? { vizPalette: customPalette } : {}),
         }));
       }
@@ -1315,7 +1326,7 @@ export function mountStudioRuntime(deps) {
       function resolveVizColor(rawColor, colorMode, index = 0, asHex = false) {
         const mode = normalizeVizColorMode(rawColor, colorMode);
         const slot = ((Math.abs(Math.floor(index)) % 6) + 1);
-        const t = deck.theme || {};
+        const t = getActiveRenderTheme() || {};
         if (!asHex) {
           if (mode === 'auto') return `var(--viz-series-${slot})`;
           if (mode === 'accent') return 'var(--accent-orange)';
@@ -1336,14 +1347,18 @@ export function mountStudioRuntime(deps) {
         return toHex6(rawColor, pal[slot - 1]);
       }
       const solid = c => !!c && rgba(c)[3] > 200;
-      const readable = (fg, bg) => ratio(fg, bg) >= 4.5 ? fg : [deck.theme.black, deck.theme.cream].find(c => ratio(c, bg) >= 4.5) || (ratio('#000', bg) > ratio('#fff', bg) ? '#000000' : '#FFFFFF');
+      const readable = (fg, bg) => {
+        const t = getActiveRenderTheme();
+        return ratio(fg, bg) >= 4.5 ? fg : [t.black, t.cream].find(c => ratio(c, bg) >= 4.5) || (ratio('#000', bg) > ratio('#fff', bg) ? '#000000' : '#FFFFFF');
+      };
       const token = (v, role) => {
+        const t = getActiveRenderTheme();
         if (role === 'fixed') return v;
         if (role === 'transparent') return 'transparent';
-        if (role && role !== '') return themeHelpers.resolveSemanticColorHex(role, deck.theme, v);
+        if (role && role !== '') return themeHelpers.resolveSemanticColorHex(role, t, v);
         const k = String(v || '').toUpperCase();
-        if (k === '#5A554D') return muted(deck.theme.black, deck.theme.cream);
-        return BASE[k] ? deck.theme[BASE[k]] : v;
+        if (k === '#5A554D') return muted(t.black, t.cream);
+        return BASE[k] ? t[BASE[k]] : v;
       };
 
       function applyThemeToDOM() {
@@ -1772,10 +1787,11 @@ export function mountStudioRuntime(deps) {
       function ensureRuntime(el) {
         if (!el || !el.id) return {};
         if (widgetRuntime[el.id]) return widgetRuntime[el.id];
+        if (renderPreviewIsolation) renderPreviewIsolation.runtimeIds.push(el.id);
         const definition = getComponentDefinition(el.type);
         const cleanups = [];
         const context = {
-          deck, vars: iRuntime.vars, editMode: isEditMode, element: el,
+          deck, vars: getActiveRuntimeVars(), editMode: isEditMode, element: el,
           helpers: COMPONENT_DEV_HELPERS,
           onCleanup(fn) { if (typeof fn === 'function') cleanups.push(fn); return fn; },
           listen(target, eventName, handler, options) {
@@ -1903,7 +1919,7 @@ export function mountStudioRuntime(deps) {
         const baseSize = Number(st.fontSize) || 14;
         host.dataset.fs = String(clamp(baseSize / 14, 0.6, 5));
         const customColor = safeHexColor(st.color);
-        const themeBlack = safeHexColor(deck.theme?.black)?.toUpperCase();
+        const themeBlack = safeHexColor(getActiveRenderTheme()?.black)?.toUpperCase();
         const isDefaultInk = !customColor || customColor.toUpperCase() === '#121212' || (themeBlack && customColor.toUpperCase() === themeBlack);
         if (!isDefaultInk) host.dataset.blockTextColor = customColor;
         else delete host.dataset.blockTextColor;
@@ -1911,8 +1927,10 @@ export function mountStudioRuntime(deps) {
       }
       function buildElementContent(el, container) {
         if (el.data?.pageNumber) {
-          const id = String(el.id || '').replace(/^thumb-/, '');
-          const slideIndex = deck.slides.findIndex(sl => sl.elements.some(item => item.id === id));
+          const id = String(el.id || '').replace(/^(thumb|tspv)-/, '');
+          const slideIndex = renderSlideIndexOverride >= 0
+            ? renderSlideIndexOverride
+            : deck.slides.findIndex(sl => sl.elements.some(item => item.id === id));
           el.data.text = String(slideIndex + 1);
         }
         const host = container.classList.contains('el-fit') ? container.parentElement : container;
@@ -2529,7 +2547,8 @@ export function mountStudioRuntime(deps) {
         node.style.transform = `rotate(${el.rot || 0}deg)`;
         node.style.opacity = String(st.opacity ?? 1);
 
-        const useTs = !!deck.theme?.themeStudio;
+        const activeTheme = getActiveRenderTheme();
+        const useTs = !!activeTheme?.themeStudio;
         const baseFs = Number(st.fontSize) || 16;
         const isMonoRole = st.fontFamily === 'JetBrains Mono' || el.type === 'pill' || el.type === 'code-walk';
         const isHeadingRole = !isMonoRole && el.type === 'text' && (baseFs >= 28 || (Number(st.fontWeight || 500) >= 700 && baseFs >= 22));
@@ -2617,7 +2636,7 @@ export function mountStudioRuntime(deps) {
 
         // keep grey captions and accent badges readable
         {
-        const t = deck.theme, up = v => String(v || '').toUpperCase();
+        const t = getActiveRenderTheme(), up = v => String(v || '').toUpperCase();
         const themeBg = !s.bg || [up(t.cream), up(t.border)].includes(up(s.bg));
         if (up(s.color) === '#5A554D' && themeBg) node.style.color = 'color-mix(in srgb, var(--ink-black) 80%, var(--bg-cream))';
         const low = ratio(t.black, t.orange) < 4.5;
@@ -2654,11 +2673,12 @@ export function mountStudioRuntime(deps) {
             }
           }
         }
-        const bg = [isShape ? effectiveShapeBg : st.bg, token(under?.style.bg, under?.style.bgRole), token(slide?.bg, slide?.bgRole), deck.theme.cream].find(solid);
-        const rawFg = st.color || deck.theme.black;
-        const isAccentText = String(st.color || '').toUpperCase() === String(deck.theme.orange || '').toUpperCase();
+        const activeT = getActiveRenderTheme();
+        const bg = [isShape ? effectiveShapeBg : st.bg, token(under?.style.bg, under?.style.bgRole), token(slide?.bg, slide?.bgRole), activeT.cream].find(solid);
+        const rawFg = st.color || activeT.black;
+        const isAccentText = String(st.color || '').toUpperCase() === String(activeT.orange || '').toUpperCase();
         const fgCandidate = isAccentText && !solid(isShape ? effectiveShapeBg : st.bg)
-          ? (ratio(deck.theme.orange, bg) >= 4.5 ? deck.theme.orange : (ratio(mix(deck.theme.orange, deck.theme.black, 0.7), bg) >= 4.5 ? mix(deck.theme.orange, deck.theme.black, 0.7) : readable(deck.theme.orange, bg)))
+          ? (ratio(activeT.orange, bg) >= 4.5 ? activeT.orange : (ratio(mix(activeT.orange, activeT.black, 0.7), bg) >= 4.5 ? mix(activeT.orange, activeT.black, 0.7) : readable(activeT.orange, bg)))
           : rawFg;
         const bgUp = String(bg || '').trim().toUpperCase();
         const isBrandOrangeBg = bgUp === '#FF5500' || bgUp === '#F50' || /^RGB\(\s*255\s*,\s*85\s*,\s*0\s*\)$/i.test(bgUp);
@@ -2671,9 +2691,9 @@ export function mountStudioRuntime(deps) {
         const set = (k, v) => node.style.setProperty(k, v);
         set('--bg-cream', bg); set('--ink-black', fg); set('--ink-muted', muted(fg, bg));
         set('--surface-border', mix(fg, bg, .2)); set('--surface-soft', mix(fg, bg, .08));
-        if (ratio(deck.theme.orange, bg) < 3) set('--accent-orange', fg);
-        const matchesThemeBg = String(bg || '').toUpperCase() === String(deck.theme.cream || '').toUpperCase();
-        const cardVizPalette = computeVizSeriesPalette(deck.theme.orange, fg, bg, matchesThemeBg ? deck.theme.vizPalette : undefined);
+        if (ratio(activeT.orange, bg) < 3) set('--accent-orange', fg);
+        const matchesThemeBg = String(bg || '').toUpperCase() === String(activeT.cream || '').toUpperCase();
+        const cardVizPalette = computeVizSeriesPalette(activeT.orange, fg, bg, matchesThemeBg ? activeT.vizPalette : undefined);
         cardVizPalette.forEach((col, idx) => set(`--viz-series-${idx + 1}`, col));
       }
 
@@ -6943,8 +6963,11 @@ export function mountStudioRuntime(deps) {
           delBtn.textContent = '×';
           delBtn.addEventListener('click', () => {
             const next = loadCustomThemes();
-            next.splice(idx, 1);
-            if (!saveCustomThemes(next)) return;
+            const targetId = rawTh && rawTh.id ? String(rawTh.id) : '';
+            const filtered = targetId
+              ? next.filter(item => String((item && item.id) || '') !== targetId)
+              : next.filter((_, i) => i !== idx);
+            if (!saveCustomThemes(filtered)) return;
             renderCustomThemes();
             showToast('REMOVED CUSTOM THEME');
           });
@@ -6969,12 +6992,54 @@ export function mountStudioRuntime(deps) {
             renderSlideSnapshot: (slideSnap, themeToPreview, targetEl, opts = {}) => {
               if (!targetEl || !slideSnap) return () => {};
               const safeSlide = deepClone(slideSnap);
-              const safeTheme = deepClone(themeToPreview || deck.theme);
+              const prevThemeCfg = themeHelpers.resolveThemeConfig(deck.theme);
+              const rawPreviewTheme = deepClone(themeToPreview || deck.theme);
+              const safeThemeCfg = themeHelpers.resolveThemeConfig(rawPreviewTheme);
+              const safeTheme = {
+                ...rawPreviewTheme,
+                ...safeThemeCfg,
+                themeStudio: Boolean(rawPreviewTheme.themeStudio || opts.useThemeStudioStyles),
+              };
+              const scopeId = String(opts.scopeId || 'ts-myslide').replace(/[^a-zA-Z0-9_-]/g, '');
+
+              // Remap theme-linked colors strictly on the cloned preview slide (never mutates live deck or fixed colors).
+              const bindRolesByElId = new Map();
+              if (safeSlide.bg) {
+                safeSlide.bg = themeHelpers.mapElementColorWithRole(safeSlide.bg, safeSlide.bgRole, prevThemeCfg, safeThemeCfg);
+              }
+              const previewEls = Array.isArray(safeSlide.elements) ? safeSlide.elements : [];
+              previewEls.forEach((el) => {
+                if (!el || typeof el !== 'object') return;
+                const st = el.style || {};
+                const inferredColorRole = st.colorRole || themeHelpers.inferSemanticRoleFromTheme(st.color, prevThemeCfg);
+                const inferredBgRole = st.bgRole || themeHelpers.inferSemanticRoleFromTheme(st.bg, prevThemeCfg);
+                const inferredBorderRole = st.borderRole || themeHelpers.inferSemanticRoleFromTheme(st.border, prevThemeCfg);
+                bindRolesByElId.set(String(el.id || ''), {
+                  colorRole: inferredColorRole,
+                  bgRole: inferredBgRole,
+                  borderRole: inferredBorderRole,
+                });
+                if (el.style) {
+                  if (st.bg) el.style.bg = themeHelpers.mapElementColorWithRole(st.bg, st.bgRole, prevThemeCfg, safeThemeCfg);
+                  if (st.color) el.style.color = themeHelpers.mapElementColorWithRole(st.color, st.colorRole, prevThemeCfg, safeThemeCfg);
+                  if (st.border) el.style.border = themeHelpers.mapElementColorWithRole(st.border, st.borderRole, prevThemeCfg, safeThemeCfg);
+                }
+              });
+
               const savedVars = typeof iRuntime !== 'undefined' && iRuntime && iRuntime.vars ? deepClone(iRuntime.vars) : null;
               const savedSlideOverride = renderSlideOverride;
+              const savedThemeOverride = renderThemeOverride;
+              const savedSlideIdxOverride = renderSlideIndexOverride;
+              const savedIsolation = renderPreviewIsolation;
+              const isolation = {
+                timers: [],
+                runtimeIds: [],
+                vars: savedVars ? deepClone(savedVars) : {},
+              };
+
               targetEl.innerHTML = '';
               applyPresentationThemeLayers(targetEl, safeTheme, {
-                scopeId: String(opts.scopeId || 'ts-myslide').replace(/[^a-zA-Z0-9_-]/g, ''),
+                scopeId,
                 includeLayoutGrid: Boolean(opts.includeLayoutGrid),
                 allowMotion: Boolean(opts.allowMotion),
                 motionPaused: Boolean(opts.motionPaused),
@@ -6982,46 +7047,134 @@ export function mountStudioRuntime(deps) {
               });
               const canvas = document.createElement('div');
               canvas.className = 'ts-myslide-canvas';
-              canvas.style.cssText = 'position:relative;width:1280px;height:720px;transform-origin:top left;z-index:1;';
+              canvas.style.cssText = 'position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:top left;z-index:1;';
+              targetEl.appendChild(canvas);
+
+              const classifyPreviewBinding = (el, roles) => {
+                const st = el.style || {};
+                const baseFs = Number(st.fontSize) || 16;
+                const weight = Number(st.fontWeight || 500);
+                const isMono = st.fontFamily === 'JetBrains Mono' || el.type === 'code-walk';
+                if (el.type === 'text') {
+                  const isHeading = !isMono && (baseFs >= 28 || (weight >= 700 && baseFs >= 22));
+                  return {
+                    kind: isHeading ? 'heading' : 'body',
+                    label: isHeading ? 'Heading' : 'Text',
+                    role: roles?.colorRole && roles.colorRole !== 'fixed' ? roles.colorRole : (isHeading ? 'ink' : 'muted'),
+                  };
+                }
+                if (el.type === 'pill') {
+                  return {
+                    kind: 'button',
+                    label: 'Badge / Button',
+                    role: roles?.bgRole && roles.bgRole !== 'fixed' ? roles.bgRole : (roles?.colorRole && roles.colorRole !== 'fixed' ? roles.colorRole : 'accent'),
+                  };
+                }
+                if (el.type === 'divider') {
+                  return {
+                    kind: 'divider',
+                    label: 'Divider',
+                    role: roles?.borderRole && roles.borderRole !== 'fixed' ? roles.borderRole : 'border',
+                  };
+                }
+                if (['chart-block', 'data-graph', 'graph-plot', 'network-graph'].includes(el.type)) {
+                  return {
+                    kind: 'chart',
+                    label: 'Chart',
+                    role: roles?.bgRole && roles.bgRole !== 'fixed' ? roles.bgRole : 'surface-soft',
+                  };
+                }
+                return {
+                  kind: 'card',
+                  label: el.type === 'image' ? 'Image' : el.type === 'shape' ? 'Shape' : el.type === 'arrow' ? 'Arrow' : 'Card',
+                  role: roles?.bgRole && roles.bgRole !== 'fixed'
+                    ? roles.bgRole
+                    : (roles?.colorRole && roles.colorRole !== 'fixed' ? roles.colorRole : 'surface-soft'),
+                };
+              };
+
               renderSlideOverride = safeSlide;
-              const timers = [];
+              renderThemeOverride = safeTheme;
+              renderSlideIndexOverride = Number.isInteger(opts.slideIndex) ? opts.slideIndex : -1;
+              renderPreviewIsolation = isolation;
+
               try {
-                const els = Array.isArray(safeSlide.elements) ? [...safeSlide.elements].sort((a, b) => (a.z || 0) - (b.z || 0)) : [];
-                els.forEach((src) => {
+                // Match renderArtboard's connector geometry resolution on the cloned slide.
+                const elementsById = new Map(previewEls.map(item => [item.id, item]));
+                previewEls.forEach(el => {
+                  if (el.type !== 'arrow') return;
+                  if (el.data?.fromId && el.data?.toId && computeConnectorPts(el, safeSlide, elementsById)) return;
+                  getArrowStagePts(el);
+                  syncArrowBoxFromPts(el);
+                });
+
+                const sorted = [...previewEls].sort((a, b) => (a.z || 0) - (b.z || 0));
+                const backgroundCandidates = previewEls
+                  .filter(item => item.style?.bg)
+                  .sort((a, b) => (b.z || 1) - (a.z || 1));
+
+                sorted.forEach((src) => {
+                  const origId = String(src.id || '');
                   const el = deepClone(src);
-                  el.id = 'tspv-' + String(el.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+                  el.id = `${scopeId}-${origId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
                   const n = document.createElement('div');
+                  n.className = 'el-node ts-myslide-el';
+                  n.dataset.origElId = origId;
+                  n.dataset.elType = el.type || '';
+                  n.style.position = 'absolute';
+                  n.style.boxSizing = 'border-box';
+                  applyElementBoxStyle(n, el, safeSlide, backgroundCandidates);
+                  n.style.zIndex = String((el.z || 0) + 1);
+
                   const c = document.createElement('div');
-                  applyElementBoxStyle(n, el, safeSlide);
+                  c.className = 'el-content w-full h-full';
                   c.style.cssText = 'width:100%;height:100%;position:relative;z-index:1';
+                  n.appendChild(c);
+                  canvas.appendChild(n);
+
                   try { buildElementContent(el, c); } catch (_) { c.style.background = '#8882'; }
                   // Prevent autoplay external media in preview
                   c.querySelectorAll('video,audio').forEach((m) => {
                     try { m.autoplay = false; m.removeAttribute('autoplay'); m.pause?.(); } catch (_) {}
                   });
-                  n.style.zIndex = String((el.z || 0) + 1);
-                  n.appendChild(c);
-                  canvas.appendChild(n);
+
+                  // Stamp real direct-customization bindings on actual slide elements
+                  const bindMeta = classifyPreviewBinding(src, bindRolesByElId.get(origId));
+                  n.dataset.bindKind = bindMeta.kind;
+                  n.dataset.bindLabel = bindMeta.label;
+                  n.dataset.bindRole = bindMeta.role;
+                  n.dataset.bindElId = origId;
+                  if (opts.interactiveBindings !== false) {
+                    n.tabIndex = 0;
+                    n.setAttribute('role', 'button');
+                    n.setAttribute('aria-label', `${bindMeta.label}: customize`);
+                  }
                 });
               } finally {
                 renderSlideOverride = savedSlideOverride;
+                renderThemeOverride = savedThemeOverride;
+                renderSlideIndexOverride = savedSlideIdxOverride;
+                renderPreviewIsolation = savedIsolation;
                 if (savedVars && typeof iRuntime !== 'undefined' && iRuntime) {
                   iRuntime.vars = savedVars;
                 }
               }
+
               const fit = () => {
                 const w = targetEl.clientWidth || 640;
                 const h = targetEl.clientHeight || 360;
                 const s = Math.min(w / 1280, h / 720);
                 canvas.style.transform = `translate(${Math.round((w - 1280 * s) / 2)}px, ${Math.round((h - 720 * s) / 2)}px) scale(${s})`;
               };
-              targetEl.appendChild(canvas);
               fit();
               const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
               ro?.observe(targetEl);
               return () => {
                 ro?.disconnect();
-                timers.forEach((id) => clearTimeout(id));
+                isolation.timers.forEach((id) => clearTimeout(id));
+                isolation.timers.length = 0;
+                isolation.runtimeIds.forEach((id) => disposeComponentRuntime(id, 'preview-dispose'));
+                isolation.runtimeIds.length = 0;
                 canvas.querySelectorAll('video,audio').forEach((m) => { try { m.pause?.(); } catch (_) {} });
                 targetEl.innerHTML = '';
               };
@@ -7046,13 +7199,11 @@ export function mountStudioRuntime(deps) {
         const name = rawName || `Custom ${list.length + 1}`;
         const entry = themeHelpers.serializeCustomThemeEntry(name, deck.theme);
         if (deck.theme.fx) entry.fx = deck.theme.fx;
-        const existingIdx = list.findIndex(t => t.name.toLowerCase() === name.toLowerCase());
-        if (existingIdx >= 0) list[existingIdx] = entry;
-        else list.push(entry);
-        if (!saveCustomThemes(list)) return;
+        const result = themeHelpers.upsertSavedThemeById(list, { ...entry, id: themeHelpers.generateUniqueThemeId(list.map(t => t.id || '')) });
+        if (!saveCustomThemes(result.list)) return;
         if (customThemeNameInput) customThemeNameInput.value = '';
         renderCustomThemes();
-        showToast(`SAVED THEME: ${name.toUpperCase()}`);
+        showToast(result.duplicateNameCount > 0 ? `SAVED COPY: ${name.toUpperCase()}` : `SAVED THEME: ${name.toUpperCase()}`);
       };
       document.getElementById('btn-save-custom-theme')?.addEventListener('click', saveActiveCustomTheme);
       customThemeNameInput?.addEventListener('keydown', (e) => {
