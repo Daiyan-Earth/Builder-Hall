@@ -214,3 +214,62 @@ test.describe('Release 5.1.2 — Theme Storage Integrity', () => {
     await tab2.close();
   });
 });
+
+test('undo and redo preserve the saved theme identity across New and subsequent saves', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.rail-tab[data-rail="theme"]').click();
+  await page.locator('#btn-open-theme-studio').click();
+  const name = page.locator('#ts-theme-name');
+  const save = page.locator('#ts-btn-save');
+  const undo = page.locator('#ts-btn-undo');
+  const redo = page.locator('#ts-btn-redo');
+  const records = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '[]')
+    .map(({id, name}: {id: string, name: string}) => ({id, name})), KEY);
+  await name.fill('Original');
+  await save.click();
+  const [{id}] = await records();
+  await page.locator('#ts-btn-overflow').click();
+  await page.locator('#ts-btn-new').click();
+  await undo.click();
+  await expect(name).toHaveValue('Original');
+  await redo.click();
+  await expect(name).toHaveValue('New Theme');
+  await undo.click();
+  await name.fill('Renamed');
+  await save.click();
+  expect(await records()).toEqual([{id, name: 'Renamed'}]);
+  await undo.click();
+  await expect(name).toHaveValue('Original');
+  await save.click();
+  expect(await records()).toEqual([{id, name: 'Original'}]);
+});
+
+test('undo and redo cannot overwrite another tab’s edit after switching saved themes', async ({context}) => {
+  const page = await context.newPage();
+  const other = await context.newPage();
+  await other.goto('/');
+  const initial = [
+    {id: 'id-a', name: 'A', tokens: {accent: '#111111'}},
+    {id: 'id-b', name: 'B', tokens: {accent: '#222222'}},
+  ];
+  const write = () => other.evaluate(([key, raw]) => localStorage.setItem(key, raw), [KEY, JSON.stringify(initial)]);
+  await write();
+  await page.goto('/');
+  await page.locator('.rail-tab[data-rail="theme"]').click();
+  await page.locator('#btn-open-theme-studio').click();
+  await page.locator('.ts-saved-open[data-saved-id="id-a"]').click();
+  initial[0].tokens.accent = '#9933ff';
+  await write();
+  await page.locator('.ts-saved-open[data-saved-id="id-b"]').click();
+  await page.locator('#ts-btn-undo').click();
+  const name = page.locator('#ts-theme-name');
+  await expect(name).toHaveValue('A');
+  await name.fill('A renamed');
+  await page.locator('#ts-btn-undo').click();
+  await page.locator('#ts-btn-redo').click();
+  await expect(name).toHaveValue('A renamed');
+  await page.locator('#ts-btn-save').click();
+  expect(await other.evaluate(key => localStorage.getItem(key), KEY)).toBe(JSON.stringify(initial));
+  await expect(page.locator('#ts-stage-status')).toContainText('changed in another tab');
+  await expect(name).toHaveValue('A renamed');
+});

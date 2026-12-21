@@ -5,10 +5,12 @@ export interface HistoryStack<T> {
   redoStack: T[];
   pendingSnap: T | null;
   maxEntries: number;
+  copy: (value: T) => T;
 }
 
-export function createHistoryStack<T>(maxEntries = 50): HistoryStack<T> {
+export function createHistoryStack<T>(maxEntries = 50, copy: (value: T) => T = cloneThemeSnapshot): HistoryStack<T> {
   return {
+    copy,
     undoStack: [],
     redoStack: [],
     pendingSnap: null,
@@ -18,7 +20,7 @@ export function createHistoryStack<T>(maxEntries = 50): HistoryStack<T> {
 
 export function pushHistorySnapshot<T>(stack: HistoryStack<T>, snap: T | null | undefined): void {
   if (snap == null) return;
-  stack.undoStack.push(cloneThemeSnapshot(snap));
+  stack.undoStack.push(stack.copy(snap));
   if (stack.undoStack.length > stack.maxEntries) {
     stack.undoStack.splice(0, stack.undoStack.length - stack.maxEntries);
   }
@@ -28,7 +30,7 @@ export function pushHistorySnapshot<T>(stack: HistoryStack<T>, snap: T | null | 
 
 export function beginHistoryGesture<T>(stack: HistoryStack<T>, current: T): void {
   if (!stack.pendingSnap) {
-    stack.pendingSnap = cloneThemeSnapshot(current);
+    stack.pendingSnap = stack.copy(current);
   }
 }
 
@@ -53,15 +55,15 @@ export function cancelHistoryGesture<T>(stack: HistoryStack<T>): void {
 export function undoHistory<T>(stack: HistoryStack<T>, current: T): T | null {
   stack.pendingSnap = null;
   if (!stack.undoStack.length) return null;
-  stack.redoStack.push(cloneThemeSnapshot(current));
-  return cloneThemeSnapshot(stack.undoStack.pop() as T);
+  stack.redoStack.push(stack.copy(current));
+  return stack.copy(stack.undoStack.pop() as T);
 }
 
 export function redoHistory<T>(stack: HistoryStack<T>, current: T): T | null {
   stack.pendingSnap = null;
   if (!stack.redoStack.length) return null;
-  stack.undoStack.push(cloneThemeSnapshot(current));
-  return cloneThemeSnapshot(stack.redoStack.pop() as T);
+  stack.undoStack.push(stack.copy(current));
+  return stack.copy(stack.redoStack.pop() as T);
 }
 
 export function clearHistory<T>(stack: HistoryStack<T>): void {

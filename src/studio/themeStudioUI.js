@@ -449,7 +449,10 @@ export function mountThemeStudioUI(ctx) {
   const btnPreviewExpand = document.getElementById('ts-btn-preview-expand');
 
   const prefs = loadEditorPrefs();
-  const history = createHistoryStack(50);
+  // Copy editable values, but share the save baseline within one opened draft.
+  // A successful save advances that draft's baseline even for earlier edits.
+  // Loading another theme (even the same ID) starts an independent baseline.
+  const history = createHistoryStack(50, ({ draft, source }) => ({ draft: clone(draft), source }));
 
   const state = {
     open: false,
@@ -479,8 +482,8 @@ export function mountThemeStudioUI(ctx) {
     session: null,
     mySlidesSnap: [],
     openerEl: null,
-    savedOrigin: 'new', // 'existing' | 'new'
-    savedSnapshotRaw: null,
+    source: null,
+    appliedSource: null,
     sidebarSnapshotRaw: null,
     myThemesSnapshotRaw: null,
     storageError: null,
@@ -497,6 +500,24 @@ export function mountThemeStudioUI(ctx) {
   };
 
   const getDraft = () => state.session?.draft || null;
+
+  function startDraftSource(id, raw) {
+    state.source = { id, raw, saved: state.session.savedSnapshot };
+  }
+
+  function historyEntry(draft = getDraft()) {
+    return { draft, source: state.source };
+  }
+
+  function restoreEntry({ draft, source }) {
+    state.source = source;
+    state.session.draft = normalizeDraft(draft);
+    if (source.id) state.session.draft.id = source.id;
+    markDraftSaved(state.session, source.saved);
+    state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
+    if (nameInput) nameInput.value = state.session.draft.name || '';
+    syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();
+  }
 
   function normalizeDraft(raw) {
     const base = normalizeCompatibleTheme(raw || {});
@@ -558,7 +579,7 @@ export function mountThemeStudioUI(ctx) {
     const snap = readSavedSnap();
     state.storageError = snap.ok ? null : snap.error;
     const hasSavedMatch = Boolean(
-      state.savedOrigin === 'existing' &&
+      state.source.id === state.session.draft.id &&
       state.session.draft.id &&
       snap.list.some((x) => x.id === state.session.draft.id),
     );
@@ -577,11 +598,11 @@ export function mountThemeStudioUI(ctx) {
   function mutateDraft(fn, { commit = true, rerenderInspector = true, raf = false } = {}) {
     const d = getDraft();
     if (!d) return;
-    beginHistoryGesture(history, d);
+    beginHistoryGesture(history, historyEntry(d));
     fn(d);
     state.session.draft = normalizeDraft(d);
     if (commit) {
-      commitHistoryGesture(history, state.session.draft, (a, b) => themeSnapshotKey(a) === themeSnapshotKey(b));
+      commitHistoryGesture(history, historyEntry(), (a, b) => themeSnapshotKey(a.draft) === themeSnapshotKey(b.draft));
     }
     syncUndoButtons();
     if (raf && !commit) schedulePreviewRender();
@@ -729,11 +750,10 @@ export function mountThemeStudioUI(ctx) {
         const latestSnap = readSavedSnap();
         const latestMatch = latestSnap.list.find((x) => x.id && rawTh.id && x.id === rawTh.id);
         const chosen = latestMatch || rawTh;
-        pushHistorySnapshot(history, getDraft());
+        pushHistorySnapshot(history, historyEntry());
         state.session.draft = normalizeDraft(chosen);
-        state.savedOrigin = latestSnap.ok && latestMatch ? 'existing' : 'new';
-        state.savedSnapshotRaw = latestSnap.raw;
         markDraftSaved(state.session, state.session.draft);
+        startDraftSource(latestSnap.ok && latestMatch ? state.session.draft.id : null, latestSnap.raw);
         state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
         if (nameInput) nameInput.value = state.session.draft.name || '';
         syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();
@@ -1532,11 +1552,10 @@ export function mountThemeStudioUI(ctx) {
         setStatus('That theme was already changed or removed. Please review the refreshed list.', true);
         return;
       }
-      pushHistorySnapshot(history, getDraft());
+      pushHistorySnapshot(history, historyEntry());
       state.session.draft = normalizeDraft(th);
-      state.savedOrigin = snap.ok ? 'existing' : 'new';
-      state.savedSnapshotRaw = snap.raw;
       markDraftSaved(state.session, state.session.draft);
+      startDraftSource(snap.ok ? state.session.draft.id : null, snap.raw);
       state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
       if (nameInput) nameInput.value = state.session.draft.name || '';
       syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();
@@ -1704,7 +1723,7 @@ export function mountThemeStudioUI(ctx) {
     }
     d.name = rawName;
     const isUpdate =
-      state.savedOrigin === 'existing' &&
+      state.source.id === state.session.draft.id &&
       Boolean(d.id) &&
       !TH.RESERVED_BUILTIN_THEME_IDS?.has(String(d.id).toLowerCase());
     if (!isUpdate && (!d.id || TH.RESERVED_BUILTIN_THEME_IDS?.has(String(d.id).toLowerCase()))) {
@@ -1713,7 +1732,7 @@ export function mountThemeStudioUI(ctx) {
     const entry = TH.serializeCustomThemeEntry(rawName, d);
     entry.themeStudio = true;
     const intent = isUpdate
-      ? { type: 'update', id: d.id, entry, expectedRaw: state.savedSnapshotRaw }
+      ? { type: 'update', id: d.id, entry, expectedRaw: state.source.raw }
       : { type: 'create', entry, expectedRaw: snap.raw };
     const result = runThemeMutation(intent);
     if (!result.ok) {
@@ -1726,9 +1745,8 @@ export function mountThemeStudioUI(ctx) {
       return false;
     }
     d.id = result.saved.id;
-    state.savedOrigin = 'existing';
-    state.savedSnapshotRaw = result.raw;
     markDraftSaved(state.session, d);
+    Object.assign(state.source, { id: d.id, raw: result.raw, saved: state.session.savedSnapshot });
     refreshSavedThemes();
     renderCustomThemesRail?.();
     const note = result.duplicateNameCount > 0
@@ -1755,10 +1773,11 @@ export function mountThemeStudioUI(ctx) {
     const normalized = normalizeDraft(themeInput || getActiveTheme());
     const snap = readSavedSnap();
     const matchingSaved = snap.ok ? snap.list.find((x) => x.id && normalized.id && x.id === normalized.id) : null;
-    state.savedOrigin = matchingSaved ? 'existing' : 'new';
-    state.savedSnapshotRaw = snap.raw;
     state.storageError = snap.ok ? null : snap.error;
     state.session = createDraftSession(normalized, matchingSaved ? normalizeDraft(matchingSaved) : null);
+    startDraftSource(matchingSaved?.id ?? null, snap.raw);
+    state.appliedSource = state.source;
+    nameStartSnap = null;
     history.undoStack = [];
     history.redoStack = [];
     history.pendingSnap = null;
@@ -1791,7 +1810,7 @@ export function mountThemeStudioUI(ctx) {
   const commitPendingRename = () => {
     const d = getDraft();
     if (!d || !nameStartSnap) return;
-    if (nameStartSnap.name !== d.name) pushHistorySnapshot(history, nameStartSnap);
+    if (nameStartSnap.name !== d.name) pushHistorySnapshot(history, historyEntry(nameStartSnap));
     nameStartSnap = null;
     syncUndoButtons();
   };
@@ -1885,12 +1904,11 @@ export function mountThemeStudioUI(ctx) {
   // Header & overflow actions
   listen(document.getElementById('ts-btn-new'), 'click', () => {
     overflowMenu.hidden = true;
-    pushHistorySnapshot(history, getDraft());
+    pushHistorySnapshot(history, historyEntry());
     const snap = readSavedSnap();
     const existingIds = snap.list.map((x) => String(x?.id || ''));
     state.session.draft = normalizeDraft({ ...clone(getActiveTheme()), id: TH.generateUniqueThemeId(existingIds), name: 'New Theme' });
-    state.savedOrigin = 'new';
-    state.savedSnapshotRaw = snap.raw;
+    startDraftSource(null, snap.raw);
     state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
     if (nameInput) nameInput.value = state.session.draft.name;
     syncUndoButtons(); renderPreview(); renderInspector(); syncPreviewChrome();
@@ -1898,12 +1916,11 @@ export function mountThemeStudioUI(ctx) {
   });
   listen(document.getElementById('ts-btn-blank'), 'click', () => {
     overflowMenu.hidden = true;
-    pushHistorySnapshot(history, getDraft());
+    pushHistorySnapshot(history, historyEntry());
     const snap = readSavedSnap();
     const existingIds = snap.list.map((x) => String(x?.id || ''));
     state.session.draft = normalizeDraft(TSH.createBlankTheme('Blank Theme', existingIds));
-    state.savedOrigin = 'new';
-    state.savedSnapshotRaw = snap.raw;
+    startDraftSource(null, snap.raw);
     state.selectedDecorId = null;
     if (nameInput) nameInput.value = state.session.draft.name;
     syncUndoButtons(); renderPreview(); renderInspector(); syncPreviewChrome();
@@ -1912,12 +1929,11 @@ export function mountThemeStudioUI(ctx) {
   listen(document.getElementById('ts-btn-dup'), 'click', () => {
     overflowMenu.hidden = true;
     if (!getDraft()) return;
-    pushHistorySnapshot(history, getDraft());
+    pushHistorySnapshot(history, historyEntry());
     const snap = readSavedSnap();
     const existingIds = snap.list.map((x) => String(x?.id || ''));
     state.session.draft = normalizeDraft(TSH.duplicateThemeDraft(getDraft(), existingIds));
-    state.savedOrigin = 'new';
-    state.savedSnapshotRaw = snap.raw;
+    startDraftSource(null, snap.raw);
     if (nameInput) nameInput.value = state.session.draft.name;
     syncUndoButtons(); renderPreview(); renderInspector();
     setStatus(`Duplicated as "${state.session.draft.name}".`);
@@ -1926,44 +1942,36 @@ export function mountThemeStudioUI(ctx) {
   listen(document.getElementById('ts-btn-reset'), 'click', () => {
     overflowMenu.hidden = true;
     if (!state.session) return;
-    pushHistorySnapshot(history, getDraft());
-    state.session.draft = normalizeDraft(state.session.appliedSnapshot);
-    state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
-    if (nameInput) nameInput.value = state.session.draft.name || '';
-    syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();
+    pushHistorySnapshot(history, historyEntry());
+    restoreEntry({ draft: state.session.appliedSnapshot, source: state.appliedSource });
     setStatus('Reset draft to opening values.');
   });
   listen(btnDeleteSaved, 'click', () => {
     overflowMenu.hidden = true;
     const d = getDraft();
     if (!d?.id) return;
-    const res = runThemeMutation({ type: 'delete', id: d.id, expectedRaw: state.savedSnapshotRaw });
+    const res = runThemeMutation({ type: 'delete', id: d.id, expectedRaw: state.source.raw });
     if (!res.ok) {
       refreshSavedThemes();
       renderCustomThemesRail?.();
       setStatus(res.message || 'Storage unavailable. Could not delete.', true);
       return;
     }
-    state.savedOrigin = 'new';
-    state.savedSnapshotRaw = res.raw;
+    Object.assign(state.source, { id: null, raw: res.raw });
     refreshSavedThemes();
     renderCustomThemesRail?.();
     setStatus('Deleted saved theme.');
   });
   listen(btnUndo, 'click', () => {
-    const prev = undoHistory(history, getDraft());
+    const prev = undoHistory(history, historyEntry());
     if (!prev) return;
-    state.session.draft = normalizeDraft(prev);
-    if (nameInput) nameInput.value = state.session.draft.name || '';
-    syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();
+    restoreEntry(prev);
     setStatus('Undid last change.');
   });
   listen(btnRedo, 'click', () => {
-    const next = redoHistory(history, getDraft());
+    const next = redoHistory(history, historyEntry());
     if (!next) return;
-    state.session.draft = normalizeDraft(next);
-    if (nameInput) nameInput.value = state.session.draft.name || '';
-    syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();
+    restoreEntry(next);
     setStatus('Redid change.');
   });
   listen(btnPreviewExpand, 'click', () => { state.expandedPreview = !state.expandedPreview; syncPreviewChrome(); });
@@ -1981,6 +1989,7 @@ export function mountThemeStudioUI(ctx) {
     entry.themeStudio = true;
     applyThemeToPresentation(entry);
     markDraftApplied(state.session, d);
+    state.appliedSource = state.source;
     syncDirtyUi();
     setStatus(`Applied "${entry.name}" to presentation (Undo reverses cleanly).`);
   });
@@ -2006,14 +2015,13 @@ export function mountThemeStudioUI(ctx) {
     try {
       const res = TSH.validateThemeImportJson(await file.text());
       if (!res.ok) { setStatus(`Import rejected: ${res.error}`, true); showToast?.(res.error.toUpperCase()); return; }
-      pushHistorySnapshot(history, getDraft());
+      pushHistorySnapshot(history, historyEntry());
       const snap = readSavedSnap();
       const existingIds = snap.list.map((x) => String(x?.id || ''));
       const imported = normalizeDraft(res.theme);
       imported.id = TH.generateUniqueThemeId(existingIds, imported.id);
       state.session.draft = imported;
-      state.savedOrigin = 'new';
-      state.savedSnapshotRaw = snap.raw;
+      startDraftSource(null, snap.raw);
       state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
       if (nameInput) nameInput.value = state.session.draft.name || '';
       syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();
