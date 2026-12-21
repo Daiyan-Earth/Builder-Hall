@@ -6964,6 +6964,68 @@ export function mountStudioRuntime(deps) {
             patternHelpers,
             themeStudioHelpers,
             getActiveTheme: () => deck.theme,
+            getDeckSlidesSnapshot: () => deepClone(deck.slides || []),
+            getCurrentSlideIndex: () => getSlideIndex(),
+            renderSlideSnapshot: (slideSnap, themeToPreview, targetEl, opts = {}) => {
+              if (!targetEl || !slideSnap) return () => {};
+              const safeSlide = deepClone(slideSnap);
+              const safeTheme = deepClone(themeToPreview || deck.theme);
+              const savedVars = typeof iRuntime !== 'undefined' && iRuntime && iRuntime.vars ? deepClone(iRuntime.vars) : null;
+              const savedSlideOverride = renderSlideOverride;
+              targetEl.innerHTML = '';
+              applyPresentationThemeLayers(targetEl, safeTheme, {
+                scopeId: String(opts.scopeId || 'ts-myslide').replace(/[^a-zA-Z0-9_-]/g, ''),
+                includeLayoutGrid: Boolean(opts.includeLayoutGrid),
+                allowMotion: Boolean(opts.allowMotion),
+                motionPaused: Boolean(opts.motionPaused),
+                slideBgOverride: safeSlide.bg || '',
+              });
+              const canvas = document.createElement('div');
+              canvas.className = 'ts-myslide-canvas';
+              canvas.style.cssText = 'position:relative;width:1280px;height:720px;transform-origin:top left;z-index:1;';
+              renderSlideOverride = safeSlide;
+              const timers = [];
+              try {
+                const els = Array.isArray(safeSlide.elements) ? [...safeSlide.elements].sort((a, b) => (a.z || 0) - (b.z || 0)) : [];
+                els.forEach((src) => {
+                  const el = deepClone(src);
+                  el.id = 'tspv-' + String(el.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+                  const n = document.createElement('div');
+                  const c = document.createElement('div');
+                  applyElementBoxStyle(n, el, safeSlide);
+                  c.style.cssText = 'width:100%;height:100%;position:relative;z-index:1';
+                  try { buildElementContent(el, c); } catch (_) { c.style.background = '#8882'; }
+                  // Prevent autoplay external media in preview
+                  c.querySelectorAll('video,audio').forEach((m) => {
+                    try { m.autoplay = false; m.removeAttribute('autoplay'); m.pause?.(); } catch (_) {}
+                  });
+                  n.style.zIndex = String((el.z || 0) + 1);
+                  n.appendChild(c);
+                  canvas.appendChild(n);
+                });
+              } finally {
+                renderSlideOverride = savedSlideOverride;
+                if (savedVars && typeof iRuntime !== 'undefined' && iRuntime) {
+                  iRuntime.vars = savedVars;
+                }
+              }
+              const fit = () => {
+                const w = targetEl.clientWidth || 640;
+                const h = targetEl.clientHeight || 360;
+                const s = Math.min(w / 1280, h / 720);
+                canvas.style.transform = `translate(${Math.round((w - 1280 * s) / 2)}px, ${Math.round((h - 720 * s) / 2)}px) scale(${s})`;
+              };
+              targetEl.appendChild(canvas);
+              fit();
+              const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
+              ro?.observe(targetEl);
+              return () => {
+                ro?.disconnect();
+                timers.forEach((id) => clearTimeout(id));
+                canvas.querySelectorAll('video,audio').forEach((m) => { try { m.pause?.(); } catch (_) {} });
+                targetEl.innerHTML = '';
+              };
+            },
             applyThemeToPresentation: (entry) => applyThemePreset(entry),
             applyPresentationLayers: applyPresentationThemeLayers,
             loadCustomThemes,

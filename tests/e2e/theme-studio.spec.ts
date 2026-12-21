@@ -57,7 +57,8 @@ test.describe('Builder Hall Theme Studio', () => {
     await page.locator('#ts-primary-color').fill('#2563EB');
     await page.locator('#ts-btn-gen-harmony').click();
 
-    // Lock core token (accent), verify reset-to-auto regenerates it, and Undo restores it.
+    // Switch to Advanced mode and lock core token (accent), verify reset-to-auto regenerates it, and Undo restores it.
+    await page.locator('[data-color-mode="advanced"]').click();
     const accentRow = page.locator('.ts-token-row', { has: page.locator('#ts-tok-accent') });
     const accentColorInput = page.locator('#ts-tok-accent');
     await accentColorInput.fill('#b91c1c');
@@ -76,13 +77,10 @@ test.describe('Builder Hall Theme Studio', () => {
     await page.locator('#ts-primary-color').fill('#2563EB');
     await page.locator('#ts-btn-gen-harmony').click();
 
-    // Switch to Canvas -> Gradient.
-    await page.locator('#ts-nav-list button', { hasText: 'Canvas' }).click();
+    // Switch to Background -> Gradient, verify SVG pattern thumbnails, select Hexagons & enable editor-only layout grid.
+    await page.locator('#ts-nav-list button', { hasText: 'Background' }).click();
     await page.locator('[data-canvas-mode="gradient"]').click();
     await expect(page.locator('#kds-ts-preview-stage .kds-ts-bg-layer')).toBeVisible();
-
-    // Switch to Patterns & Grids -> verify SVG pattern thumbnails render, select Hexagons & enable editor-only layout grid.
-    await page.locator('#ts-nav-list button', { hasText: 'Patterns & Grids' }).click();
     for (const pat of ['dots', 'crosshatch', 'hex', 'circles', 'waves', 'rings', 'organic']) {
       const bgImg = await page.locator(`[data-pat-kind="${pat}"] .ts-pat-thumb`).evaluate((el) => getComputedStyle(el).backgroundImage);
       expect(bgImg, `pattern thumbnail ${pat} should render SVG background-image`).toContain('data:image/svg+xml');
@@ -100,18 +98,18 @@ test.describe('Builder Hall Theme Studio', () => {
     await page.locator('#ts-dl-anim-dur').dispatchEvent('change');
     await expect(page.locator('#kds-ts-preview-stage .kds-decor-anim-float[data-layer-anim="float"]')).toHaveCount(1);
 
-    // Switch to Motion -> enable Aurora Flow.
-    await page.locator('#ts-nav-list button', { hasText: 'Motion' }).click();
+    // Switch to Animation -> enable Aurora Flow.
+    await page.locator('#ts-nav-list button', { hasText: 'Animation' }).click();
     await page.locator('#ts-mot-enabled').check();
     await page.locator('[data-motion-preset="aurora-flow"]').click();
 
-    // Switch to Typography -> choose Playfair Display heading & Georgia Classic body.
-    await page.locator('#ts-nav-list button', { hasText: 'Typography' }).click();
+    // Switch to Fonts -> choose Playfair Display heading & Georgia Classic body.
+    await page.locator('#ts-nav-list button', { hasText: 'Fonts' }).click();
     await page.locator('#ts-ty-hfont').selectOption('playfair');
     await page.locator('#ts-ty-bfont').selectOption('georgia');
 
-    // Switch to Geometry -> set card/button/input/divider defaults.
-    await page.locator('#ts-nav-list button', { hasText: 'Geometry' }).click();
+    // Switch to Shapes & Cards -> set card/button/input/divider defaults.
+    await page.locator('#ts-nav-list button', { hasText: 'Shapes & Cards' }).click();
     await page.locator('#ts-geo-card').selectOption('soft');
     await page.locator('#ts-geo-btn').selectOption('outline');
     await page.locator('#ts-geo-inp').selectOption('underline');
@@ -200,10 +198,8 @@ test.describe('Builder Hall Theme Studio', () => {
       await page.locator('#ts-theme-name').fill('Export Verify Theme');
       await page.locator('#ts-theme-name').blur();
 
-      await page.locator('#ts-nav-list button', { hasText: 'Canvas' }).click();
+      await page.locator('#ts-nav-list button', { hasText: 'Background' }).click();
       await page.locator('[data-canvas-mode="gradient"]').click();
-
-      await page.locator('#ts-nav-list button', { hasText: 'Patterns & Grids' }).click();
       await page.locator('[data-pat-kind="hex"]').click();
       await page.locator('#ts-grid-enabled').check();
 
@@ -212,14 +208,14 @@ test.describe('Builder Hall Theme Studio', () => {
       await page.locator('summary', { hasText: 'Shape & Layer Animation' }).click();
       await page.locator('#ts-dl-anim').selectOption('pulse');
 
-      await page.locator('#ts-nav-list button', { hasText: 'Motion' }).click();
+      await page.locator('#ts-nav-list button', { hasText: 'Animation' }).click();
       await page.locator('#ts-mot-enabled').check();
       await page.locator('[data-motion-preset="twinkling-stars"]').click();
 
-      await page.locator('#ts-nav-list button', { hasText: 'Typography' }).click();
+      await page.locator('#ts-nav-list button', { hasText: 'Fonts' }).click();
       await page.locator('#ts-ty-hfont').selectOption('playfair');
 
-      await page.locator('#ts-nav-list button', { hasText: 'Geometry' }).click();
+      await page.locator('#ts-nav-list button', { hasText: 'Shapes & Cards' }).click();
       await page.locator('#ts-geo-card').selectOption('elevated');
       await page.locator('#ts-geo-btn').selectOption('solid');
       await page.locator('#ts-geo-div').selectOption('dotted');

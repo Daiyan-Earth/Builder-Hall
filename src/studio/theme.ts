@@ -106,6 +106,32 @@ export type ColorLinkRole =
   | 'fixed'
   | '';
 
+export type PaletteStyleId =
+  | 'minimal'
+  | 'professional'
+  | 'vibrant'
+  | 'pastel'
+  | 'dark'
+  | 'monochrome'
+  | 'editorial';
+
+export const ALLOWED_PALETTE_STYLES: readonly PaletteStyleId[] = [
+  'minimal',
+  'professional',
+  'vibrant',
+  'pastel',
+  'dark',
+  'monochrome',
+  'editorial',
+];
+
+export interface PaletteGenerationConfig {
+  primaryColor: string;
+  style: PaletteStyleId;
+  mode: 'light' | 'dark';
+  seed: number;
+}
+
 export interface ThemeConfig {
   id?: string;
   name?: string;
@@ -126,6 +152,8 @@ export interface ThemeConfig {
   vizPalette?: string[];
   /** Optional Theme Studio extensions (all safely validated, zero executable code). */
   lockedTokens?: SemanticTokenKey[];
+  manualOverrides?: SemanticTokenKey[];
+  paletteConfig?: PaletteGenerationConfig;
   canvas?: CanvasBackgroundConfig;
   layoutGrid?: LayoutGridConfig;
   decorations?: DecorationLayerConfig[];
@@ -134,6 +162,24 @@ export interface ThemeConfig {
   geometry?: GeometryConfig;
   /** Marks a presentation-scoped Theme Studio theme (keeps editor workspace isolated). */
   themeStudio?: boolean;
+}
+
+export function normalizePaletteConfig(raw: unknown): PaletteGenerationConfig | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const p = raw as Record<string, unknown>;
+  if (!isValidHex(p.primaryColor)) return undefined;
+  const style = ALLOWED_PALETTE_STYLES.includes(p.style as PaletteStyleId)
+    ? (p.style as PaletteStyleId)
+    : 'professional';
+  const mode: 'light' | 'dark' = p.mode === 'dark' ? 'dark' : 'light';
+  const rawSeed = Number(p.seed);
+  const seed = Number.isFinite(rawSeed) ? Math.max(0, Math.min(999999, Math.round(rawSeed))) : 1;
+  return {
+    primaryColor: normalizeHex(p.primaryColor),
+    style,
+    mode,
+    seed,
+  };
 }
 
 export type PartialThemeInput = Partial<Omit<ThemeConfig, 'tokens' | 'pattern'>> & {
@@ -574,6 +620,14 @@ export function resolveThemeConfig(
     const validLocks = src.lockedTokens.filter((k): k is SemanticTokenKey => SEMANTIC_TOKEN_KEYS.includes(k as SemanticTokenKey));
     if (validLocks.length) out.lockedTokens = Array.from(new Set(validLocks));
   }
+  if (Array.isArray(src.manualOverrides)) {
+    const validOverrides = src.manualOverrides.filter((k): k is SemanticTokenKey => SEMANTIC_TOKEN_KEYS.includes(k as SemanticTokenKey));
+    if (validOverrides.length) out.manualOverrides = Array.from(new Set(validOverrides));
+  }
+  if (src.paletteConfig) {
+    const pc = normalizePaletteConfig(src.paletteConfig);
+    if (pc) out.paletteConfig = pc;
+  }
   if (src.canvas && typeof src.canvas === 'object') {
     out.canvas = JSON.parse(JSON.stringify(src.canvas)) as CanvasBackgroundConfig;
   }
@@ -854,6 +908,8 @@ export function serializeCustomThemeEntry(name: string, theme: PartialThemeInput
       : {}),
     ...(cfg.vizPalette ? { vizPalette: [...cfg.vizPalette] } : {}),
     ...(cfg.lockedTokens?.length ? { lockedTokens: [...cfg.lockedTokens] } : {}),
+    ...(cfg.manualOverrides?.length ? { manualOverrides: [...cfg.manualOverrides] } : {}),
+    ...(cfg.paletteConfig ? { paletteConfig: { ...cfg.paletteConfig } } : {}),
     ...(cfg.canvas ? { canvas: JSON.parse(JSON.stringify(cfg.canvas)) as CanvasBackgroundConfig } : {}),
     ...(cfg.layoutGrid ? { layoutGrid: normalizeLayoutGrid(cfg.layoutGrid) } : {}),
     ...(cfg.decorations ? { decorations: JSON.parse(JSON.stringify(cfg.decorations)) as DecorationLayerConfig[] } : {}),

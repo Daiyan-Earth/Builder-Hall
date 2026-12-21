@@ -42,18 +42,19 @@ In addition to presentation-level security fixes, single-component standalone HT
 ### Dependency Audit
 - `package-lock.json` is maintained alongside `package.json`; prior `npm audit --omit=dev` audited **62 packages, 0 vulnerabilities found**.
 
-### Automated Checks Executed Locally (Release 2.1 Final Hardening)
+### Automated Checks Executed Locally (Current Verified State)
 - `npm run lint` (`tsc --noEmit`): **Passed** (0 errors).
-- `npm run build` (`scripts/sync-export-template.mjs && vite build`): **Passed** (`public/assets/aistudio/presentation-v59_9d3051d9.html`, 1583.0 KB, `sha256:A3GyhGxcQyt2...`, 23/23 parity & 9/9 security checks passed; `dist/index.html` built cleanly).
-- `npm run test:unit:export`: **16/16 passed** (`src/studio/componentExport.test.ts`, including tampered component type/category compatibility checks and fail-closed standalone boot tests).
-- `npm test`: **88/88 passed across 19 suites** (`logic.test.ts`, `security.test.ts`, `theme.test.ts`, `themeStudio.test.ts`, `componentExport.test.ts`, `ensureDist.test.ts`).
+- `npm run sync:export`: **Passed** (`public/assets/aistudio/presentation-v59_9d3051d9.html`, `1648.5 KB`, `sha256:qdrGlEX/F0Xs...`, **28/28 parity & 12/12 security checks passed**).
+- `npm run build` (`scripts/sync-export-template.mjs && vite build`): **Passed**.
+- `npm run test:unit:export`: **19/19 passed across 2 suites** (`src/studio/componentExport.test.ts`, including tampered component type/category compatibility checks and fail-closed standalone boot tests).
+- `npm test`: **122/122 passed across 22 suites** (`logic.test.ts`, `security.test.ts`, `theme.test.ts`, `themeStudio.test.ts`, `componentExport.test.ts`, `exportTargets.test.ts`, `exportOptimizer.test.ts`, `exportPreview.test.ts`, `ensureDist.test.ts`, `deckLibrary.test.ts`, `release4.test.ts`).
 - `npm run verify:csp`: **Passed** (`dist/index.html` enforces `script-src 'self'`; standalone template enforces SHA-256 hash-locked `script-src` with zero `'unsafe-inline'` or `'unsafe-eval'`).
 
 ### Browser-Based Verification (Playwright Chromium)
-- `npm run test:e2e:export` (`tests/e2e/component-export.spec.ts`): **9/9 passed**, covering all 16 built-in interactive types, 8 static primitives, baked arrows, declarative custom components, defense-in-depth blocking, tampered 3.5 MB combined-asset standalone boot fail-closed behavior, and blocked export modal UX for both unverified interactive components and exceeded 3.5 MB combined decoded asset budgets.
-- `npm run test:e2e:security` (`tests/e2e/security.spec.ts`): **3/3 passed**, verifying strict CSP boot, legacy JS quarantine, untrusted iframe/JS registration blocking, and standalone template CSP hash-locking.
-- `npm run test:e2e:theme` (`tests/e2e/theme-studio.spec.ts`): **2/2 passed**, verifying Theme Studio workflows, persistence, undo/redo, and offline playable/editable HTML exports.
-- The full `npm run test:e2e` suite runs all 19 Chromium specs via `.github/workflows/deploy.yml` before GitHub Pages deployment.
+- `npm run test:e2e:export` (`tests/e2e/component-export.spec.ts`): **18/18 passed (51.5s)**, covering all 16 built-in interactive types, 8 static primitives, baked arrows, declarative custom components, defense-in-depth blocking, tampered 3.5 MB combined-asset standalone boot fail-closed behavior, blocked export modal UX for both unverified interactive components and exceeded 3.5 MB combined decoded asset budgets, Release 3 portability/preview tests, single-slide export, and Release 3.1 My Blocks tests.
+- `npm run test:e2e:security` (`tests/e2e/security.spec.ts`): **3/3 passed (5.4s)**, verifying strict CSP boot, legacy JS quarantine, untrusted iframe/JS registration blocking, and standalone template CSP hash-locking.
+- `npm run test:e2e:theme` (`tests/e2e/theme-studio.spec.ts`): **2/2 passed (12.1s)**, verifying Theme Studio workflows, persistence, undo/redo, and offline playable/editable HTML exports.
+- `npm run test:e2e` (full suite): **33/33 passed (1.2m)** across `component-export.spec.ts` (18), `security.spec.ts` (3), `theme-studio.spec.ts` (2), `deck-library.spec.ts` (3), and `release4.spec.ts` (7). The same `npm run test:e2e` command runs in `.github/workflows/deploy.yml` after reusing the uploaded `dist-build` artifact.
 
 ## Release 3 — Portability
 

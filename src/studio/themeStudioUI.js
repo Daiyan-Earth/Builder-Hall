@@ -1,61 +1,69 @@
 /**
- * Dedicated 3-column Theme Studio modal editor for Builder Hall.
- * Uses the single authoritative theme, pattern, decoration, motion, typography,
- * and geometry modules shared across editor, present mode, and standalone exports.
+ * Builder Hall Theme Studio (Release 5)
+ * Modular 3-panel theme editor powered by pure modules under ./theme-studio/.
+ * Preserves lazy-loading, security protections, CSP, offline exports, and legacy themes.
  */
+
+import {
+  DEFAULT_EDITOR_PREFS,
+  STUDIO_NAV_SECTIONS,
+  getDefaultPaletteConfig,
+  loadEditorPrefs,
+  normalizeCompatibleTheme,
+  saveEditorPrefs,
+} from './theme-studio/core/themeCompatibility.ts';
+import {
+  clearAllOverridesAndLocks,
+  clearManualOverride,
+  cloneThemeSnapshot,
+  createDraftSession,
+  isDraftDirtyVsApplied,
+  isDraftDirtyVsSaved,
+  markDraftApplied,
+  markDraftSaved,
+  recordManualOverride,
+  themeSnapshotKey,
+} from './theme-studio/core/themeDraft.ts';
+import {
+  beginHistoryGesture,
+  commitHistoryGesture,
+  createHistoryStack,
+  pushHistorySnapshot,
+  redoHistory,
+  undoHistory,
+} from './theme-studio/core/themeHistory.ts';
+import {
+  applyLinkedColorEdit,
+  convertPaletteMode,
+  generateSmartPalette,
+} from './theme-studio/colors/oklchPalette.ts';
+import { applyReadabilityFixes } from './theme-studio/colors/contrastGuard.ts';
+import {
+  CURATED_PALETTES,
+  applyPartialStyle,
+  buildThemeFromPreset,
+} from './theme-studio/colors/palettePresets.ts';
+import {
+  detectAmbientEffects,
+  getRoleBindingSelectors,
+  scanSlideFixedColors,
+} from './theme-studio/preview/previewBindings.ts';
+import {
+  esc,
+  renderAnimationPanel,
+  renderBackgroundPanel,
+  renderColorsPanel,
+  renderDecorationsPanel,
+  renderFontsPanel,
+  renderMyThemesPanel,
+  renderShapesPanel,
+  renderStylesPanel,
+} from './theme-studio/panels/renderPanels.ts';
 
 const SAVED_PALETTES_KEY = 'kinetic-deck-saved-palettes:v1';
 const MAX_RAW_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_OPT_WIDTH = 1600;
 const MAX_OPT_HEIGHT = 900;
-
-const esc = (s) =>
-  String(s ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-
-const clone = (v) => JSON.parse(JSON.stringify(v));
-
-const TOKEN_META = [
-  ['background', 'Background', 'Outer backdrop'],
-  ['surface', 'Surface', 'Primary slide surface'],
-  ['surfaceSoft', 'Surface Soft', 'Subtle secondary panel'],
-  ['surfaceElevated', 'Surface Elevated', 'Cards & overlays'],
-  ['ink', 'Ink', 'Primary text & lines'],
-  ['muted', 'Muted', 'Secondary captions'],
-  ['accent', 'Accent', 'Primary highlight'],
-  ['accentHover', 'Accent Hover', 'Interactive hover'],
-  ['onAccent', 'On Accent', 'Text on accent fills'],
-  ['border', 'Border', 'Hairline dividers'],
-  ['borderStrong', 'Border Strong', 'High-contrast borders'],
-  ['success', 'Success', 'Positive status'],
-  ['warning', 'Warning', 'Caution status'],
-  ['danger', 'Danger', 'Alert status'],
-  ['selection', 'Selection', 'Selected state'],
-  ['focusRing', 'Focus Ring', 'Keyboard outline'],
-];
-
-const CORE_TOKEN_KEYS = new Set(['background', 'surface', 'ink', 'muted', 'accent', 'onAccent', 'border']);
-
-const ROLE_OPTIONS = [
-  ['fixed', 'Custom hex'],
-  ['background', 'Background'],
-  ['surface', 'Surface'],
-  ['surface-soft', 'Surface Soft'],
-  ['surface-elevated', 'Surface Elevated'],
-  ['ink', 'Ink'],
-  ['muted', 'Muted'],
-  ['accent', 'Accent'],
-  ['border', 'Border'],
-  ['border-strong', 'Border Strong'],
-  ['selection', 'Selection'],
-  ['success', 'Success'],
-  ['warning', 'Warning'],
-  ['danger', 'Danger'],
-];
 
 const SLIDE_PREVIEW_TABS = [
   ['title', 'Title'],
@@ -67,21 +75,13 @@ const SLIDE_PREVIEW_TABS = [
   ['table', 'Table'],
 ];
 
-const STUDIO_SECTIONS = [
-  ['colors', 'Colors'],
-  ['canvas', 'Canvas'],
-  ['patterns', 'Patterns & Grids'],
-  ['decorations', 'Decorations'],
-  ['motion', 'Motion'],
-  ['typography', 'Typography'],
-  ['geometry', 'Geometry'],
-];
+const clone = cloneThemeSnapshot;
 
 function loadSavedPalettes() {
   try {
     const parsed = JSON.parse(localStorage.getItem(SAVED_PALETTES_KEY) || '[]');
     return Array.isArray(parsed) ? parsed.filter((p) => p && typeof p.name === 'string' && p.tokens) : [];
-  } catch (_) {
+  } catch {
     return [];
   }
 }
@@ -89,84 +89,187 @@ function loadSavedPalettes() {
 function writeSavedPalettes(list) {
   try {
     localStorage.setItem(SAVED_PALETTES_KEY, JSON.stringify(list.slice(0, 40)));
-  } catch (_) {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-/**
- * Validates and optimizes an uploaded raster image file before storing in the theme.
- * Blocks SVG/non-raster files, enforces 5 MB raw limit, downscales to <= 1600×900,
- * and re-encodes to WebP (with JPEG/PNG fallback) inside the persistence limit.
- */
 async function optimizeRasterImageFile(file, validateDataUrl) {
   if (!file) throw new Error('No file selected.');
   const allowedMime = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
   if (!allowedMime.includes(String(file.type || '').toLowerCase())) {
     throw new Error('Unsupported file format. Please upload a PNG, JPEG, WebP, or GIF image.');
   }
-  if (file.size > MAX_RAW_IMAGE_BYTES) {
-    throw new Error('Image file is larger than 5 MB. Choose a smaller image.');
-  }
-
+  if (file.size > MAX_RAW_IMAGE_BYTES) throw new Error('Image file is larger than 5 MB.');
   const rawDataUrl = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
     reader.onerror = () => reject(new Error('Could not read the selected image.'));
     reader.readAsDataURL(file);
   });
-
-  // Load via Image to verify it actually decodes as a valid raster image and inspect dimensions.
   const img = await new Promise((resolve, reject) => {
     const el = new Image();
     el.onload = () => resolve(el);
     el.onerror = () => reject(new Error('File could not be decoded as a valid raster image.'));
     el.src = rawDataUrl;
   });
-
   const nw = img.naturalWidth || 0;
   const nh = img.naturalHeight || 0;
-  if (nw <= 0 || nh <= 0) throw new Error('Invalid image dimensions.');
-  if (nw > 8000 || nh > 8000) throw new Error('Image resolution exceeds 8000×8000 safety limit.');
-
-  // Preserve small animated GIFs directly if already under persistence cap.
+  if (nw <= 0 || nh <= 0 || nw > 8000 || nh > 8000) throw new Error('Invalid image dimensions.');
   if (file.type === 'image/gif' && rawDataUrl.length < 900_000 && nw <= MAX_OPT_WIDTH && nh <= MAX_OPT_HEIGHT) {
     const chk = validateDataUrl(rawDataUrl);
     if (!chk.ok) throw new Error(chk.error);
     return { url: chk.url, width: nw, height: nh };
   }
-
   const scale = Math.min(1, MAX_OPT_WIDTH / nw, MAX_OPT_HEIGHT / nh);
-  const tw = Math.max(1, Math.round(nw * scale));
-  const th = Math.max(1, Math.round(nh * scale));
   const canvas = document.createElement('canvas');
-  canvas.width = tw;
-  canvas.height = th;
+  canvas.width = Math.max(1, Math.round(nw * scale));
+  canvas.height = Math.max(1, Math.round(nh * scale));
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas optimization is unavailable in this browser.');
-  ctx.drawImage(img, 0, 0, tw, th);
-
-  const candidates = [
+  if (!ctx) throw new Error('Canvas optimization is unavailable.');
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  for (const make of [
     () => canvas.toDataURL('image/webp', 0.82),
     () => canvas.toDataURL('image/webp', 0.65),
     () => canvas.toDataURL('image/jpeg', 0.8),
     () => canvas.toDataURL('image/jpeg', 0.6),
     () => canvas.toDataURL('image/png'),
-  ];
-  for (const make of candidates) {
+  ]) {
     try {
       const candidate = make();
       if (candidate.startsWith('data:image/') && candidate.length <= 1_450_000) {
         const chk = validateDataUrl(candidate);
-        if (chk.ok) return { url: chk.url, width: tw, height: th };
+        if (chk.ok) return { url: chk.url, width: canvas.width, height: canvas.height };
       }
-    } catch (_) {}
+    } catch {}
   }
-  throw new Error('Optimized image still exceeds the 1.5 MB persistence limit. Try a smaller photo.');
+  throw new Error('Optimized image exceeds the 1.5 MB limit.');
 }
 
-function buildRoleSelect(dataAttr, currentRole, id = '') {
-  return `<select ${id ? `id="${esc(id)}"` : ''} ${dataAttr} class="ts-input">
-    ${ROLE_OPTIONS.map(([val, label]) => `<option value="${esc(val)}"${(currentRole || 'fixed') === val ? ' selected' : ''}>${esc(label)}</option>`).join('')}
-  </select>`;
+function buildSlidePreviewMarkup(kind, t) {
+  const viz = (t.vizPalette && t.vizPalette.length >= 6) ? t.vizPalette : [t.tokens.accent, t.tokens.ink, '#2563EB', '#16A34A', '#B45309', '#7C3AED'];
+  const geom = t.geometry || { buttonStyle: 'brutal', cardStyle: 'bordered', inputStyle: 'bordered', dividerStyle: 'solid', borderWidth: 1.5 };
+  const btnCls = `ts-pv-btn ts-pv-btn-${geom.buttonStyle}`;
+  const cardCls = `ts-pv-card ts-pv-card-${geom.cardStyle}`;
+  const inpCls = `ts-pv-input ts-pv-input-${geom.inputStyle}`;
+  const divStyle = geom.dividerStyle === 'none' ? 'border-bottom:0' : `border-bottom:${geom.borderWidth}px ${geom.dividerStyle} var(--ts-border, var(--surface-border))`;
+
+  if (kind === 'content') {
+    return `<div class="ts-pv-content ts-pv-pad">
+      <div class="ts-pv-kicker" data-bind-kind="body" data-bind-role="muted" data-bind-label="Caption" tabindex="0">Chapter 02 · Visual Identity</div>
+      <h2 class="ts-pv-h2 ts-pv-divider" data-bind-kind="heading" data-bind-role="ink" data-bind-label="Heading" tabindex="0" style="padding-bottom:10px;${divStyle}">Consistent systems make every slide feel intentional</h2>
+      <div class="ts-pv-cols">
+        <div class="${cardCls}" data-bind-kind="card" data-bind-role="surfaceSoft" data-bind-label="Card" tabindex="0">
+          <div class="ts-pv-card-title" data-bind-role="ink">Semantic Color Roles</div>
+          <p class="ts-pv-body" data-bind-kind="body" data-bind-role="muted" data-bind-label="Paragraph" tabindex="0">Linked text, cards, borders, and highlights follow your theme automatically while manual choices stay protected.</p>
+        </div>
+        <div class="${cardCls}" data-bind-kind="card" data-bind-role="surfaceSoft" data-bind-label="Card" tabindex="0">
+          <div class="ts-pv-card-title" data-bind-role="ink">Resolution-Independent Layers</div>
+          <p class="ts-pv-body" data-bind-kind="body" data-bind-role="muted" data-bind-label="Paragraph" tabindex="0">Decorative shapes share a single 1280×720 coordinate space across the editor, preview, and offline exports.</p>
+        </div>
+      </div>
+      <div class="ts-pv-row-actions">
+        <button type="button" class="${btnCls}" data-bind-kind="button" data-bind-role="accent" data-bind-label="Primary Button">Primary Action</button>
+        <input class="${inpCls}" data-bind-kind="card" data-bind-role="border" data-bind-label="Input Field" type="text" value="Sample input field" readonly aria-label="Sample input" />
+        <span class="ts-pv-status-row"><b data-bind-role="success" style="color:var(--theme-success)">Ready</b> · <b data-bind-role="warning" style="color:var(--theme-warning)">Review</b> · <b data-bind-role="danger" style="color:var(--theme-danger)">Alert</b></span>
+      </div>
+    </div>`;
+  }
+  if (kind === 'image') {
+    return `<div class="ts-pv-content ts-pv-pad ts-pv-split">
+      <div>
+        <div class="ts-pv-kicker" data-bind-kind="body" data-bind-role="muted" data-bind-label="Caption" tabindex="0">Featured Story</div>
+        <h2 class="ts-pv-h2" data-bind-kind="heading" data-bind-role="ink" data-bind-label="Heading" tabindex="0">Calm visual framing with readable contrast</h2>
+        <p class="ts-pv-body" data-bind-kind="body" data-bind-role="muted" data-bind-label="Paragraph" tabindex="0">Pair gradients, photography overlays, and subtle decorations behind focal media without crowding the message.</p>
+        <button type="button" class="${btnCls}" data-bind-kind="button" data-bind-role="accent" data-bind-label="Primary Button" style="margin-top:14px">Explore Case Study</button>
+      </div>
+      <div class="${cardCls} ts-pv-media-frame" data-bind-kind="card" data-bind-role="surfaceSoft" data-bind-label="Media Card" tabindex="0">
+        <div class="ts-pv-media-art" style="background:linear-gradient(135deg, ${esc(viz[0])}, ${esc(viz[2] || viz[1])});">
+          <div class="ts-pv-media-sun" style="background:${esc(t.tokens.surfaceElevated)}"></div>
+          <div class="ts-pv-media-hill" style="background:${esc(t.tokens.ink)}"></div>
+        </div>
+        <div class="ts-pv-caption" data-bind-role="muted">16:9 Framed Visual · Sample Caption</div>
+      </div>
+    </div>`;
+  }
+  if (kind === 'charts') {
+    const bars = [['Q1', 54, viz[0]], ['Q2', 78, viz[1]], ['Q3', 66, viz[2]], ['Q4', 92, viz[3]], ['Q5', 84, viz[4]]];
+    return `<div class="ts-pv-content ts-pv-pad">
+      <div class="ts-pv-kicker" data-bind-kind="body" data-bind-role="muted" data-bind-label="Caption" tabindex="0">Performance Overview</div>
+      <h2 class="ts-pv-h2" data-bind-kind="heading" data-bind-role="ink" data-bind-label="Heading" tabindex="0">Theme-aware Bar Chart</h2>
+      <div class="${cardCls} ts-pv-chart-box" data-bind-kind="chart" data-bind-role="surfaceSoft" data-bind-label="Chart" tabindex="0">
+        <div class="ts-pv-bars">
+          ${bars.map(([lbl, pct, col]) => `<div class="ts-pv-bar-col"><span class="ts-pv-mono">${pct}%</span><div class="ts-pv-bar" style="height:${pct}%;background:${esc(col)}"></div><span class="ts-pv-bar-lbl">${lbl}</span></div>`).join('')}
+        </div>
+      </div>
+    </div>`;
+  }
+  if (kind === 'dataviz') {
+    const vals = [34, 24, 18, 14, 10];
+    let offset = 0;
+    const segs = vals.map((v, i) => {
+      const dash = `${(v * 2.51).toFixed(1)} 251.2`;
+      const doff = (-offset * 2.51).toFixed(1);
+      offset += v;
+      return `<circle cx="60" cy="60" r="40" fill="none" stroke="${esc(viz[i % viz.length])}" stroke-width="18" stroke-dasharray="${dash}" stroke-dashoffset="${doff}" />`;
+    }).join('');
+    return `<div class="ts-pv-content ts-pv-pad ts-pv-split">
+      <div class="${cardCls}" data-bind-kind="chart" data-bind-role="surfaceSoft" data-bind-label="Chart" tabindex="0" style="display:flex;align-items:center;justify-content:center;gap:22px;padding:18px">
+        <svg viewBox="0 0 120 120" width="150" height="150" style="transform:rotate(-90deg)">${segs}</svg>
+        <div class="ts-pv-legend">${['Design', 'Strategy', 'Research', 'Systems', 'QA'].map((l, i) => `<div><i style="background:${esc(viz[i % viz.length])}"></i><span>${l}</span><b>${vals[i]}%</b></div>`).join('')}</div>
+      </div>
+      <div class="${cardCls}" data-bind-kind="chart" data-bind-role="surfaceSoft" data-bind-label="Trend Chart" tabindex="0" style="padding:18px">
+        <div class="ts-pv-card-title" data-bind-role="ink">Quarterly Trend</div>
+        <svg viewBox="0 0 280 120" width="100%" height="130" aria-hidden="true">
+          <polyline fill="none" stroke="${esc(viz[0])}" stroke-width="4" stroke-linecap="round" points="10,96 70,74 130,82 190,38 265,22" />
+          <polyline fill="none" stroke="${esc(viz[1])}" stroke-width="3" stroke-dasharray="6 5" points="10,104 70,92 130,70 190,58 265,44" />
+        </svg>
+        <div class="ts-pv-caption" data-bind-role="muted">All 6 chart colors check contrast against Surface.</div>
+      </div>
+    </div>`;
+  }
+  if (kind === 'cards') {
+    return `<div class="ts-pv-content ts-pv-pad">
+      <div class="ts-pv-kicker" data-bind-kind="body" data-bind-role="muted" data-bind-label="Caption" tabindex="0">Interactive Components</div>
+      <h2 class="ts-pv-h2" data-bind-kind="heading" data-bind-role="ink" data-bind-label="Heading" tabindex="0">Cards, Controls &amp; States</h2>
+      <div class="ts-pv-cards-3">
+        ${[['Discovery', 'Map goals and audience context cleanly.', 'Start'], ['Design System', 'Pair palette harmonies with crisp geometry.', 'Inspect'], ['Publish', 'Export self-contained offline HTML decks.', 'Export']]
+          .map(([h, p, b], idx) => `<div class="${cardCls}" data-bind-kind="card" data-bind-role="surfaceSoft" data-bind-label="Card" tabindex="0">
+            <div class="ts-pv-card-idx ts-pv-mono" data-bind-role="muted">0${idx + 1}</div>
+            <div class="ts-pv-card-title" data-bind-role="ink">${h}</div>
+            <p class="ts-pv-body" data-bind-kind="body" data-bind-role="muted" data-bind-label="Paragraph" tabindex="0">${p}</p>
+            <button type="button" class="${btnCls}" data-bind-kind="button" data-bind-role="accent" data-bind-label="Button" style="margin-top:auto">${b}</button>
+          </div>`).join('')}
+      </div>
+    </div>`;
+  }
+  if (kind === 'table') {
+    return `<div class="ts-pv-content ts-pv-pad">
+      <div class="ts-pv-kicker" data-bind-kind="body" data-bind-role="muted" data-bind-label="Caption" tabindex="0">Structured Data</div>
+      <h2 class="ts-pv-h2" data-bind-kind="heading" data-bind-role="ink" data-bind-label="Heading" tabindex="0">Theme-styled Comparison Table</h2>
+      <div class="${cardCls}" data-bind-kind="card" data-bind-role="surfaceSoft" data-bind-label="Table Card" tabindex="0" style="padding:0;overflow:hidden">
+        <table class="ts-pv-table">
+          <thead><tr><th>Token Group</th><th>Role</th><th>Coverage</th><th style="text-align:right">Status</th></tr></thead>
+          <tbody>
+            <tr><td>Core Palette</td><td>Surface, Ink, Accent, Border</td><td class="ts-pv-mono">4 tokens</td><td style="text-align:right;color:var(--theme-success);font-weight:700" data-bind-role="success">Synced</td></tr>
+            <tr><td>Semantic States</td><td>Success, Warning, Danger</td><td class="ts-pv-mono">3 tokens</td><td style="text-align:right;color:var(--theme-success);font-weight:700" data-bind-role="success">AA+</td></tr>
+            <tr><td>Data Series</td><td>Charts &amp; Diagrams</td><td class="ts-pv-mono">6 colors</td><td style="text-align:right;color:var(--theme-warning);font-weight:700" data-bind-role="warning">Auto</td></tr>
+            <tr><td>Layout Grid</td><td>Editor-only Guides</td><td class="ts-pv-mono">5 modes</td><td style="text-align:right" class="ts-pv-mono">Hidden in Export</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+  }
+  return `<div class="ts-pv-content ts-pv-title-layout ts-pv-pad">
+    <div class="ts-pv-kicker" data-bind-kind="body" data-bind-role="muted" data-bind-label="Caption" tabindex="0">Presentation Theme Preview</div>
+    <h1 class="ts-pv-h1" data-bind-kind="heading" data-bind-role="ink" data-bind-label="Heading" tabindex="0">${esc(t.name || 'Untitled Theme')}</h1>
+    <p class="ts-pv-subtitle" data-bind-kind="body" data-bind-role="muted" data-bind-label="Subtitle" tabindex="0">Select any text, background, glow, or button to customize it directly.</p>
+    <div class="ts-pv-row-actions">
+      <button type="button" class="${btnCls}" data-bind-kind="button" data-bind-role="accent" data-bind-label="Primary Button">Get Started</button>
+      <span class="ts-pv-mono ts-pv-meta" data-bind-role="muted">${esc(String(t.tokens.surface || '').toUpperCase())} · ${esc(String(t.tokens.ink || '').toUpperCase())} · ${esc(String(t.tokens.accent || '').toUpperCase())}</span>
+    </div>
+  </div>`;
 }
 
 export function mountThemeStudioUI(ctx) {
@@ -176,6 +279,9 @@ export function mountThemeStudioUI(ctx) {
     patternHelpers: PH,
     themeStudioHelpers: TSH,
     getActiveTheme,
+    getDeckSlidesSnapshot,
+    getCurrentSlideIndex,
+    renderSlideSnapshot,
     applyThemeToPresentation,
     applyPresentationLayers,
     loadCustomThemes,
@@ -196,23 +302,29 @@ export function mountThemeStudioUI(ctx) {
           <div class="ts-brand">
             <span class="ts-brand-title">Theme Studio</span>
             <input id="ts-theme-name" type="text" maxlength="80" class="ts-name-input" aria-label="Theme name" placeholder="Untitled Theme" />
+            <span id="ts-dirty-dot" class="ts-dirty-dot" hidden title="Unsaved changes"></span>
           </div>
           <div class="ts-header-actions">
-            <button type="button" id="ts-btn-new" class="ts-btn" title="Start new theme from current presentation theme">New</button>
-            <button type="button" id="ts-btn-blank" class="ts-btn" title="Start from clean blank theme">Blank</button>
-            <button type="button" id="ts-btn-dup" class="ts-btn" title="Duplicate current draft">Duplicate</button>
-            <span class="ts-hdr-sep" aria-hidden="true"></span>
-            <button type="button" id="ts-btn-undo" class="ts-btn" title="Undo draft edit">Undo</button>
-            <button type="button" id="ts-btn-redo" class="ts-btn" title="Redo draft edit">Redo</button>
-            <button type="button" id="ts-btn-reset" class="ts-btn" title="Reset draft to initial state">Reset</button>
-            <span class="ts-hdr-sep" aria-hidden="true"></span>
-            <button type="button" id="ts-btn-preview-expand" class="ts-btn" title="Toggle large preview mode">Preview</button>
-            <button type="button" id="ts-btn-import" class="ts-btn" title="Import theme JSON">Import</button>
-            <button type="button" id="ts-btn-export" class="ts-btn" title="Export theme JSON">Export</button>
-            <span class="ts-hdr-sep" aria-hidden="true"></span>
-            <button type="button" id="ts-btn-save" class="ts-btn" title="Save theme to library">Save</button>
-            <button type="button" id="ts-btn-apply" class="ts-btn ts-btn-primary" title="Apply theme to presentation">Apply to Presentation</button>
-            <button type="button" id="ts-btn-close" class="ts-btn" aria-label="Close Theme Studio">Close</button>
+            <button type="button" id="ts-btn-undo" class="ts-btn" title="Undo (Ctrl+Z)">Undo</button>
+            <button type="button" id="ts-btn-redo" class="ts-btn" title="Redo (Ctrl+Shift+Z)">Redo</button>
+            <button type="button" id="ts-btn-preview-expand" class="ts-btn ts-hide-sm" title="Expand preview">Preview</button>
+            <button type="button" id="ts-btn-save" class="ts-btn" title="Save to My Themes">Save</button>
+            <button type="button" id="ts-btn-apply" class="ts-btn ts-btn-primary" title="Apply theme to presentation">Apply Theme</button>
+            <div class="ts-overflow-wrap">
+              <button type="button" id="ts-btn-overflow" class="ts-btn" aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="More actions">⋯</button>
+              <div id="ts-overflow-menu" class="ts-overflow-menu" role="menu" hidden>
+                <button type="button" id="ts-btn-new" role="menuitem">New from Active</button>
+                <button type="button" id="ts-btn-blank" role="menuitem">Blank Theme</button>
+                <button type="button" id="ts-btn-dup" role="menuitem">Duplicate</button>
+                <button type="button" id="ts-btn-rename" role="menuitem">Rename</button>
+                <button type="button" id="ts-btn-reset" role="menuitem">Reset to Opening</button>
+                <hr />
+                <button type="button" id="ts-btn-import" role="menuitem">Import JSON…</button>
+                <button type="button" id="ts-btn-export" role="menuitem">Export JSON</button>
+                <button type="button" id="ts-btn-delete-saved" role="menuitem" class="ts-danger-item" hidden>Delete Saved Theme</button>
+              </div>
+            </div>
+            <button type="button" id="ts-btn-close" class="ts-btn" aria-label="Close Theme Studio">×</button>
             <input type="file" id="ts-import-file" accept=".json,application/json" hidden />
           </div>
         </header>
@@ -226,39 +338,103 @@ export function mountThemeStudioUI(ctx) {
           </nav>
           <main class="ts-center">
             <div class="ts-preview-bar">
+              <div class="ts-seg" role="tablist" aria-label="Preview source">
+                <button type="button" id="ts-src-my" class="ts-seg-btn" role="tab">My Slides</button>
+                <button type="button" id="ts-src-sample" class="ts-seg-btn is-active" role="tab">Sample Slides</button>
+              </div>
               <div id="ts-slide-tabs" class="ts-seg" role="tablist" aria-label="Slide preview examples"></div>
               <div class="ts-preview-toggles">
-                <div class="ts-seg">
-                  <button type="button" id="ts-mode-static" class="ts-seg-btn">Static</button>
-                  <button type="button" id="ts-mode-anim" class="ts-seg-btn">Animated</button>
+                <div class="ts-seg" aria-label="Compare view">
+                  <button type="button" data-compare-view="edited" class="ts-seg-btn is-active">Edited</button>
+                  <button type="button" data-compare-view="original" class="ts-seg-btn">Original</button>
+                  <button type="button" data-compare-view="compare" class="ts-seg-btn">Compare</button>
                 </div>
-                <button type="button" id="ts-btn-play-pause" class="ts-btn ts-btn-sm">Pause</button>
                 <button type="button" id="ts-btn-grid-toggle" class="ts-btn ts-btn-sm">Grid</button>
               </div>
             </div>
             <div class="ts-stage-wrap">
-              <div id="kds-ts-preview-stage" class="ts-preview-stage" data-preview-slide="title"></div>
+              <div id="ts-stage-compare-host" class="ts-stage-compare-host">
+                <div class="ts-compare-pane" id="ts-orig-pane" hidden>
+                  <span class="ts-pane-tag">Original</span>
+                  <div id="kds-ts-original-stage" class="ts-preview-stage-orig"></div>
+                </div>
+                <div class="ts-compare-pane" id="ts-edited-pane">
+                  <span class="ts-pane-tag" id="ts-edited-tag" hidden>Edited</span>
+                  <div id="kds-ts-preview-stage" class="ts-preview-stage" data-preview-slide="title"></div>
+                  <div id="ts-hover-badge" class="ts-hover-badge" hidden></div>
+                </div>
+              </div>
+              <div id="ts-layer-chooser" class="ts-layer-chooser" hidden role="menu" aria-label="Choose overlapping layer"></div>
             </div>
-            <div id="ts-stage-status" class="ts-stage-note">Previewing draft only — your presentation stays unchanged until you click Apply to Presentation.</div>
+            <div class="ts-preview-footer">
+              <div class="ts-slide-pager">
+                <button type="button" id="ts-slide-prev" class="ts-mini-btn" aria-label="Previous slide">←</button>
+                <span id="ts-slide-counter" class="ts-mono">Slide 1 of 7</span>
+                <button type="button" id="ts-slide-next" class="ts-mini-btn" aria-label="Next slide">→</button>
+              </div>
+              <div class="ts-seg" aria-label="Preview interaction mode">
+                <button type="button" id="ts-pv-customize" class="ts-seg-btn is-active">Customize</button>
+                <button type="button" id="ts-pv-interact" class="ts-seg-btn">Interact</button>
+              </div>
+              <div class="ts-seg ts-hide-sm">
+                <button type="button" id="ts-mode-static" class="ts-seg-btn">Static</button>
+                <button type="button" id="ts-mode-anim" class="ts-seg-btn is-active">Anim</button>
+                <button type="button" id="ts-btn-play-pause" class="ts-seg-btn">Pause</button>
+              </div>
+            </div>
+            <div id="ts-fixed-note" class="ts-fixed-note" hidden></div>
+            <div id="ts-stage-status" class="ts-stage-note">Draft changes stay here until applied.</div>
           </main>
-          <aside class="ts-inspector" aria-label="Theme controls">
+          <aside class="ts-inspector" id="ts-inspector-pane" aria-label="Theme controls">
+            <button type="button" id="ts-sheet-handle" class="ts-sheet-handle" aria-label="Toggle controls sheet"><span></span></button>
             <div id="ts-inspector-body" class="ts-inspector-body"></div>
           </aside>
         </div>
-      </div>
-    `;
+        <nav id="ts-mobile-bottom-nav" class="ts-mobile-bottom-nav" aria-label="Mobile sections">
+          <button type="button" data-section="styles">Styles</button>
+          <button type="button" data-section="colors" class="is-active">Colors</button>
+          <button type="button" data-section="fonts">Fonts</button>
+          <button type="button" data-section="decorations">Decor</button>
+          <button type="button" id="ts-mobile-more">More</button>
+        </nav>
+        <div id="ts-unsaved-dialog" class="ts-confirm-backdrop" hidden role="alertdialog" aria-modal="true" aria-labelledby="ts-unsaved-title">
+          <div class="ts-confirm-card">
+            <h3 id="ts-unsaved-title">Unsaved theme changes</h3>
+            <p>Your draft changes haven't been saved or applied yet. What would you like to do?</p>
+            <div class="ts-row" style="justify-content:flex-end;gap:6px;margin-top:12px">
+              <button type="button" id="ts-unsaved-discard" class="ts-btn">Discard</button>
+              <button type="button" id="ts-unsaved-keep" class="ts-btn">Keep editing</button>
+              <button type="button" id="ts-unsaved-save" class="ts-btn ts-btn-primary">Save Theme</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
     document.body.appendChild(modal);
   }
 
   const modal = document.getElementById('kds-theme-studio-modal');
   const nameInput = document.getElementById('ts-theme-name');
+  const dirtyDot = document.getElementById('ts-dirty-dot');
   const navList = document.getElementById('ts-nav-list');
   const savedListHost = document.getElementById('ts-saved-themes-list');
   const slideTabsHost = document.getElementById('ts-slide-tabs');
   const previewStage = document.getElementById('kds-ts-preview-stage');
+  const originalStage = document.getElementById('kds-ts-original-stage');
+  const origPane = document.getElementById('ts-orig-pane');
+  const editedTag = document.getElementById('ts-edited-tag');
+  const compareHost = document.getElementById('ts-stage-compare-host');
+  const hoverBadge = document.getElementById('ts-hover-badge');
+  const layerChooser = document.getElementById('ts-layer-chooser');
   const inspectorBody = document.getElementById('ts-inspector-body');
+  const inspectorPane = document.getElementById('ts-inspector-pane');
   const stageStatus = document.getElementById('ts-stage-status');
+  const fixedNote = document.getElementById('ts-fixed-note');
+  const slideCounter = document.getElementById('ts-slide-counter');
   const importFileInput = document.getElementById('ts-import-file');
+  const overflowBtn = document.getElementById('ts-btn-overflow');
+  const overflowMenu = document.getElementById('ts-overflow-menu');
+  const btnDeleteSaved = document.getElementById('ts-btn-delete-saved');
+  const unsavedDialog = document.getElementById('ts-unsaved-dialog');
 
   const btnUndo = document.getElementById('ts-btn-undo');
   const btnRedo = document.getElementById('ts-btn-redo');
@@ -268,24 +444,42 @@ export function mountThemeStudioUI(ctx) {
   const btnGridToggle = document.getElementById('ts-btn-grid-toggle');
   const btnPreviewExpand = document.getElementById('ts-btn-preview-expand');
 
+  const prefs = loadEditorPrefs();
+  const history = createHistoryStack(50);
+
   const state = {
     open: false,
-    section: 'colors',
+    section: prefs.lastSection || DEFAULT_EDITOR_PREFS.lastSection,
+    colorMode: prefs.colorMode || 'simple',
+    protectReadability: prefs.protectReadability !== false,
+    matchRelatedColors: prefs.matchRelatedColors !== false,
+    previewSource: 'sample', // 'sample' | 'my'
     previewSlide: 'title',
+    mySlideIdx: 0,
+    compareView: 'edited', // 'edited' | 'original' | 'compare'
+    interactMode: false, // false = Customize, true = Interact
     animatedMode: true,
     playing: true,
     expandedPreview: false,
+    sheetExpanded: false,
     selectedDecorId: null,
-    decorCategory: 'geometric',
+    focusedGlow: false,
+    focusedStopIdx: null,
+    decorCategory: 'atmospheric',
     shapeAnimOpen: false,
-    harmonyMode: 'auto',
-    draft: null,
-    initialDraft: null,
-    undoStack: [],
-    redoStack: [],
-    pendingSnap: null,
-    lastNotice: '',
+    styleFilter: 'all',
+    styleCategory: 'All',
+    partialScope: 'all',
+    showReview: false,
+    conflicts: [],
+    session: null,
+    mySlidesSnap: [],
+    openerEl: null,
   };
+
+  let disposeMySlideEdited = null;
+  let disposeMySlideOrig = null;
+  let previewRaf = 0;
 
   const listen = (el, evt, fn, opts) => {
     if (!el) return;
@@ -293,63 +487,95 @@ export function mountThemeStudioUI(ctx) {
     else el.addEventListener(evt, fn, opts);
   };
 
+  const getDraft = () => state.session?.draft || null;
+
   function normalizeDraft(raw) {
-    const base = TH.resolveThemeConfig(raw || {});
-    base.themeStudio = true;
+    const base = normalizeCompatibleTheme(raw || {});
     base.canvas = TSH.normalizeCanvasBackground(base.canvas, base.tokens.surface, base.tokens.surfaceSoft);
     base.layoutGrid = PH.normalizeLayoutGrid(base.layoutGrid || { enabled: false, kind: 'square', spacing: 40, columns: 12, color: '#2563EB', opacity: 22 });
     base.decorations = TSH.normalizeDecorations(base.decorations || []);
     base.motion = TSH.normalizeMotionConfig(base.motion || { enabled: false, preset: 'none' });
     base.typography = TSH.normalizeTypography(base.typography || {});
     base.geometry = TSH.normalizeGeometry(base.geometry || {}, base.radius, base.shadow);
-    base.lockedTokens = Array.isArray(base.lockedTokens) ? [...base.lockedTokens] : [];
+    base.paletteConfig = getDefaultPaletteConfig(base);
     return base;
   }
 
-  function pushUndo(snap) {
-    if (!snap) return;
-    state.undoStack.push(clone(snap));
-    if (state.undoStack.length > 40) state.undoStack.shift();
-    state.redoStack = [];
-    syncUndoButtons();
+  function schedulePreviewRender() {
+    if (previewRaf) return;
+    previewRaf = requestAnimationFrame(() => {
+      previewRaf = 0;
+      renderPreview();
+    });
   }
 
-  function mutateDraft(fn, { commit = true, rerenderInspector = true } = {}) {
-    if (!state.draft) return;
-    if (!state.pendingSnap) state.pendingSnap = clone(state.draft);
-    fn(state.draft);
-    state.draft = normalizeDraft(state.draft);
-    if (commit) {
-      pushUndo(state.pendingSnap);
-      state.pendingSnap = null;
-    }
-    renderPreview();
-    if (rerenderInspector) renderInspector();
-    if (nameInput && document.activeElement !== nameInput) nameInput.value = state.draft.name || '';
+  function setStatus(msg, isError = false) {
+    if (!stageStatus) return;
+    stageStatus.classList.toggle('is-error', Boolean(isError));
+    stageStatus.textContent = msg || 'Draft changes stay here until applied.';
   }
 
-  function setStatus(msg) {
-    state.lastNotice = msg || '';
-    if (stageStatus) {
-      stageStatus.textContent = msg || 'Previewing draft only — your presentation stays unchanged until you click Apply to Presentation.';
-    }
+  function syncDirtyUi() {
+    if (!state.session) return;
+    const unsaved = isDraftDirtyVsSaved(state.session);
+    const unapplied = isDraftDirtyVsApplied(state.session);
+    if (dirtyDot) dirtyDot.hidden = !unsaved && !unapplied;
+    const list = loadCustomThemes();
+    const hasSavedMatch = Boolean(state.session.draft.id && list.some((x) => x.id === state.session.draft.id));
+    if (btnDeleteSaved) btnDeleteSaved.hidden = !hasSavedMatch;
   }
 
   function syncUndoButtons() {
-    if (btnUndo) btnUndo.disabled = state.undoStack.length === 0;
-    if (btnRedo) btnRedo.disabled = state.redoStack.length === 0;
+    if (btnUndo) btnUndo.disabled = history.undoStack.length === 0;
+    if (btnRedo) btnRedo.disabled = history.redoStack.length === 0;
+    syncDirtyUi();
+  }
+
+  function mutateDraft(fn, { commit = true, rerenderInspector = true, raf = false } = {}) {
+    const d = getDraft();
+    if (!d) return;
+    beginHistoryGesture(history, d);
+    fn(d);
+    state.session.draft = normalizeDraft(d);
+    if (commit) {
+      commitHistoryGesture(history, state.session.draft, (a, b) => themeSnapshotKey(a) === themeSnapshotKey(b));
+    }
+    syncUndoButtons();
+    if (raf && !commit) schedulePreviewRender();
+    else renderPreview();
+    if (rerenderInspector) renderInspector();
+    if (nameInput && document.activeElement !== nameInput) nameInput.value = state.session.draft.name || '';
+  }
+
+  function cleanupMySlides() {
+    if (disposeMySlideEdited) { try { disposeMySlideEdited(); } catch {} disposeMySlideEdited = null; }
+    if (disposeMySlideOrig) { try { disposeMySlideOrig(); } catch {} disposeMySlideOrig = null; }
   }
 
   function syncPreviewChrome() {
+    const d = getDraft();
     btnModeStatic?.classList.toggle('is-active', !state.animatedMode);
     btnModeAnim?.classList.toggle('is-active', state.animatedMode);
     if (btnPlayPause) {
       btnPlayPause.textContent = state.playing ? 'Pause' : 'Play';
       btnPlayPause.disabled = !state.animatedMode;
     }
-    btnGridToggle?.classList.toggle('is-active', Boolean(state.draft?.layoutGrid?.enabled));
+    btnGridToggle?.classList.toggle('is-active', Boolean(d?.layoutGrid?.enabled));
     btnPreviewExpand?.classList.toggle('is-active', state.expandedPreview);
     modal?.classList.toggle('is-expanded-preview', state.expandedPreview);
+    inspectorPane?.classList.toggle('is-sheet-open', state.sheetExpanded);
+
+    document.getElementById('ts-src-my')?.classList.toggle('is-active', state.previewSource === 'my');
+    document.getElementById('ts-src-sample')?.classList.toggle('is-active', state.previewSource === 'sample');
+    if (slideTabsHost) slideTabsHost.hidden = state.previewSource === 'my';
+
+    document.getElementById('ts-pv-customize')?.classList.toggle('is-active', !state.interactMode);
+    document.getElementById('ts-pv-interact')?.classList.toggle('is-active', state.interactMode);
+    previewStage?.classList.toggle('is-customize-mode', !state.interactMode);
+
+    modal?.querySelectorAll('[data-compare-view]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.compareView === state.compareView);
+    });
     slideTabsHost?.querySelectorAll('button').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.slideTab === state.previewSlide);
       b.setAttribute('aria-selected', String(b.dataset.slideTab === state.previewSlide));
@@ -358,16 +584,31 @@ export function mountThemeStudioUI(ctx) {
       b.classList.toggle('is-active', b.dataset.section === state.section);
       b.setAttribute('aria-current', b.dataset.section === state.section ? 'page' : 'false');
     });
+    modal?.querySelectorAll('#ts-mobile-bottom-nav [data-section]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.section === state.section);
+    });
+
+    if (slideCounter) {
+      if (state.previewSource === 'my') {
+        const total = Math.max(1, state.mySlidesSnap.length);
+        slideCounter.textContent = `Slide ${state.mySlideIdx + 1} of ${total}`;
+      } else {
+        const idx = Math.max(0, SLIDE_PREVIEW_TABS.findIndex(([id]) => id === state.previewSlide));
+        slideCounter.textContent = `Sample ${idx + 1} of ${SLIDE_PREVIEW_TABS.length}`;
+      }
+    }
   }
 
   function renderNavAndTabs() {
     if (navList) {
-      navList.innerHTML = STUDIO_SECTIONS.map(
-        ([id, label]) => `<button type="button" class="ts-nav-btn" data-section="${id}">${esc(label)}</button>`,
+      navList.innerHTML = STUDIO_NAV_SECTIONS.map(
+        (s) => `<button type="button" class="ts-nav-btn" data-section="${s.id}"><span class="ts-nav-ico" aria-hidden="true">${s.icon}</span><span>${esc(s.label)}</span></button>`,
       ).join('');
       navList.querySelectorAll('button').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.section = btn.dataset.section;
+          state.focusedGlow = false;
+          saveEditorPrefs({ lastSection: state.section });
           syncPreviewChrome();
           renderInspector();
         });
@@ -379,6 +620,7 @@ export function mountThemeStudioUI(ctx) {
       ).join('');
       slideTabsHost.querySelectorAll('button').forEach((btn) => {
         btn.addEventListener('click', () => {
+          state.previewSource = 'sample';
           state.previewSlide = btn.dataset.slideTab;
           syncPreviewChrome();
           renderPreview();
@@ -391,7 +633,7 @@ export function mountThemeStudioUI(ctx) {
     if (!savedListHost) return;
     const list = loadCustomThemes();
     if (!list.length) {
-      savedListHost.innerHTML = '<div class="ts-muted-note">No saved themes yet. Click Save to keep your design.</div>';
+      savedListHost.innerHTML = '<div class="ts-muted-note">No saved themes yet.</div>';
       return;
     }
     savedListHost.innerHTML = '';
@@ -402,22 +644,15 @@ export function mountThemeStudioUI(ctx) {
       const openBtn = document.createElement('button');
       openBtn.type = 'button';
       openBtn.className = 'ts-saved-open';
-      openBtn.title = `Open ${th.name}`;
-      openBtn.innerHTML = `<span class="ts-saved-name">${esc(th.name)}</span>
-        <span class="ts-swatches">
-          <i style="background:${esc(th.tokens.surface)}"></i>
-          <i style="background:${esc(th.tokens.ink)}"></i>
-          <i style="background:${esc(th.tokens.accent)}"></i>
-        </span>`;
+      openBtn.innerHTML = `<span class="ts-saved-name">${esc(th.name)}</span><span class="ts-swatches"><i style="background:${esc(th.tokens.surface)}"></i><i style="background:${esc(th.tokens.ink)}"></i><i style="background:${esc(th.tokens.accent)}"></i></span>`;
       openBtn.addEventListener('click', () => {
-        pushUndo(state.draft);
-        state.draft = normalizeDraft(rawTh);
-        state.selectedDecorId = state.draft.decorations[0]?.id || null;
-        if (nameInput) nameInput.value = state.draft.name || '';
-        renderPreview();
-        renderInspector();
-        syncPreviewChrome();
-        setStatus(`Loaded saved theme "${th.name}".`);
+        pushHistorySnapshot(history, getDraft());
+        state.session.draft = normalizeDraft(rawTh);
+        markDraftSaved(state.session, state.session.draft);
+        state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
+        if (nameInput) nameInput.value = state.session.draft.name || '';
+        syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();
+        setStatus(`Loaded "${th.name}".`);
       });
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
@@ -427,9 +662,11 @@ export function mountThemeStudioUI(ctx) {
       delBtn.addEventListener('click', () => {
         const next = loadCustomThemes();
         next.splice(idx, 1);
-        if (saveCustomThemes(next) === false) return setStatus('Could not update saved themes. Check storage.', true);
+        if (saveCustomThemes(next) === false) return setStatus('Storage unavailable. Could not delete theme.', true);
         renderSavedThemesList();
         renderCustomThemesRail?.();
+        if (state.section === 'my-themes') renderInspector();
+        syncDirtyUi();
         setStatus(`Deleted "${th.name}".`);
       });
       row.append(openBtn, delBtn);
@@ -437,695 +674,147 @@ export function mountThemeStudioUI(ctx) {
     });
   }
 
-  function buildSlidePreviewMarkup(kind, t) {
-    const viz = TH.computeSemanticVizPalette(t);
-    const geom = t.geometry || TSH.normalizeGeometry({}, t.radius, t.shadow);
-    const btnCls = `ts-pv-btn ts-pv-btn-${geom.buttonStyle}`;
-    const cardCls = `ts-pv-card ts-pv-card-${geom.cardStyle}`;
-    const inpCls = `ts-pv-input ts-pv-input-${geom.inputStyle}`;
-    const divStyle = geom.dividerStyle === 'none' ? 'border-bottom:0' : `border-bottom:${geom.borderWidth}px ${geom.dividerStyle} var(--ts-border, var(--surface-border))`;
-
-    if (kind === 'content') {
-      return `
-        <div class="ts-pv-content ts-pv-pad">
-          <div class="ts-pv-kicker">Chapter 02 · Visual Identity</div>
-          <h2 class="ts-pv-h2" style="padding-bottom:10px;${divStyle}">Consistent systems make every slide feel intentional</h2>
-          <div class="ts-pv-cols">
-            <div class="${cardCls}">
-              <div class="ts-pv-card-title">Semantic Color Roles</div>
-              <p class="ts-pv-body">Linked text, cards, borders, and highlights follow your theme automatically while manually overridden elements remain protected.</p>
-            </div>
-            <div class="${cardCls}">
-              <div class="ts-pv-card-title">Resolution-Independent Layers</div>
-              <p class="ts-pv-body">Decorative shapes share a single 1280×720 coordinate space across the editor, thumbnails, presenter mode, and HTML exports.</p>
-            </div>
-          </div>
-          <div class="ts-pv-row-actions">
-            <button type="button" class="${btnCls}">Primary Action</button>
-            <input class="${inpCls}" type="text" value="Sample input field" readonly aria-label="Sample input" />
-            <span class="ts-pv-status-row"><b style="color:var(--theme-success)">Ready</b> · <b style="color:var(--theme-warning)">Review</b> · <b style="color:var(--theme-danger)">Alert</b></span>
-          </div>
-        </div>`;
-    }
-    if (kind === 'image') {
-      return `
-        <div class="ts-pv-content ts-pv-pad ts-pv-split">
-          <div>
-            <div class="ts-pv-kicker">Featured Story</div>
-            <h2 class="ts-pv-h2">Calm visual framing with readable contrast</h2>
-            <p class="ts-pv-body">Pair full-bleed gradients, photography overlays, and subtle organic decorations behind focal media without crowding the slide message.</p>
-            <button type="button" class="${btnCls}" style="margin-top:14px">Explore Case Study</button>
-          </div>
-          <div class="${cardCls} ts-pv-media-frame">
-            <div class="ts-pv-media-art" style="background:linear-gradient(135deg, ${esc(viz[0])}, ${esc(viz[2] || viz[1])});">
-              <div class="ts-pv-media-sun" style="background:${esc(t.tokens.surfaceElevated)}"></div>
-              <div class="ts-pv-media-hill" style="background:${esc(t.tokens.ink)}"></div>
-            </div>
-            <div class="ts-pv-caption">16:9 Framed Visual · Sample Caption</div>
-          </div>
-        </div>`;
-    }
-    if (kind === 'charts') {
-      const bars = [
-        ['Q1', 54, viz[0]],
-        ['Q2', 78, viz[1]],
-        ['Q3', 66, viz[2]],
-        ['Q4', 92, viz[3]],
-        ['Q5', 84, viz[4]],
-      ];
-      return `
-        <div class="ts-pv-content ts-pv-pad">
-          <div class="ts-pv-kicker">Performance Overview</div>
-          <h2 class="ts-pv-h2">Theme-aware Bar Chart</h2>
-          <div class="${cardCls} ts-pv-chart-box">
-            <div class="ts-pv-bars">
-              ${bars.map(([lbl, pct, col]) => `<div class="ts-pv-bar-col"><span class="ts-pv-mono">${pct}%</span><div class="ts-pv-bar" style="height:${pct}%;background:${esc(col)}"></div><span class="ts-pv-bar-lbl">${lbl}</span></div>`).join('')}
-            </div>
-          </div>
-        </div>`;
-    }
-    if (kind === 'dataviz') {
-      const vals = [34, 24, 18, 14, 10];
-      let offset = 0;
-      const segs = vals.map((v, i) => {
-        const dash = `${(v * 2.51).toFixed(1)} 251.2`;
-        const doff = (-offset * 2.51).toFixed(1);
-        offset += v;
-        return `<circle cx="60" cy="60" r="40" fill="none" stroke="${esc(viz[i % viz.length])}" stroke-width="18" stroke-dasharray="${dash}" stroke-dashoffset="${doff}" />`;
-      }).join('');
-      return `
-        <div class="ts-pv-content ts-pv-pad ts-pv-split">
-          <div class="${cardCls}" style="display:flex;align-items:center;justify-content:center;gap:22px;padding:18px">
-            <svg viewBox="0 0 120 120" width="150" height="150" style="transform:rotate(-90deg)">${segs}</svg>
-            <div class="ts-pv-legend">
-              ${['Design', 'Strategy', 'Research', 'Systems', 'QA'].map((l, i) => `<div><i style="background:${esc(viz[i % viz.length])}"></i><span>${l}</span><b>${vals[i]}%</b></div>`).join('')}
-            </div>
-          </div>
-          <div class="${cardCls}" style="padding:18px">
-            <div class="ts-pv-card-title">Quarterly Trend</div>
-            <svg viewBox="0 0 280 120" width="100%" height="130" aria-hidden="true">
-              <polyline fill="none" stroke="${esc(viz[0])}" stroke-width="4" stroke-linecap="round" points="10,96 70,74 130,82 190,38 265,22" />
-              <polyline fill="none" stroke="${esc(viz[1])}" stroke-width="3" stroke-dasharray="6 5" points="10,104 70,92 130,70 190,58 265,44" />
-            </svg>
-            <div class="ts-pv-caption">All 6 chart colors check contrast against Surface.</div>
-          </div>
-        </div>`;
-    }
-    if (kind === 'cards') {
-      return `
-        <div class="ts-pv-content ts-pv-pad">
-          <div class="ts-pv-kicker">Interactive Components</div>
-          <h2 class="ts-pv-h2">Cards, Controls &amp; States</h2>
-          <div class="ts-pv-cards-3">
-            ${[
-              ['Discovery', 'Map goals and audience context cleanly.', 'Start'],
-              ['Design System', 'Pair palette harmonies with crisp geometry.', 'Inspect'],
-              ['Publish', 'Export self-contained offline HTML decks.', 'Export'],
-            ].map(([h, p, b], idx) => `
-              <div class="${cardCls}">
-                <div class="ts-pv-card-idx ts-pv-mono">0${idx + 1}</div>
-                <div class="ts-pv-card-title">${h}</div>
-                <p class="ts-pv-body">${p}</p>
-                <button type="button" class="${btnCls}" style="margin-top:auto">${b}</button>
-              </div>`).join('')}
-          </div>
-        </div>`;
-    }
-    if (kind === 'table') {
-      return `
-        <div class="ts-pv-content ts-pv-pad">
-          <div class="ts-pv-kicker">Structured Data</div>
-          <h2 class="ts-pv-h2">Theme-styled Comparison Table</h2>
-          <div class="${cardCls}" style="padding:0;overflow:hidden">
-            <table class="ts-pv-table">
-              <thead>
-                <tr><th>Token Group</th><th>Role</th><th>Coverage</th><th style="text-align:right">Status</th></tr>
-              </thead>
-              <tbody>
-                <tr><td>Core Palette</td><td>Surface, Ink, Accent, Border</td><td class="ts-pv-mono">4 tokens</td><td style="text-align:right;color:var(--theme-success);font-weight:700">Synced</td></tr>
-                <tr><td>Semantic States</td><td>Success, Warning, Danger</td><td class="ts-pv-mono">3 tokens</td><td style="text-align:right;color:var(--theme-success);font-weight:700">AA+</td></tr>
-                <tr><td>Data Series</td><td>Charts &amp; Diagrams</td><td class="ts-pv-mono">6 colors</td><td style="text-align:right;color:var(--theme-warning);font-weight:700">Auto</td></tr>
-                <tr><td>Layout Grid</td><td>Editor-only Guides</td><td class="ts-pv-mono">5 modes</td><td style="text-align:right" class="ts-pv-mono">Hidden in Export</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>`;
-    }
-    // Default: Title slide
-    return `
-      <div class="ts-pv-content ts-pv-title-layout ts-pv-pad">
-        <div class="ts-pv-kicker">Presentation Theme Preview</div>
-        <h1 class="ts-pv-h1">${esc(t.name || 'Untitled Theme')}</h1>
-        <p class="ts-pv-subtitle">Create expressive visual identities with balanced colors, layered SVG decorations, offline typography, and calm ambient motion.</p>
-        <div class="ts-pv-row-actions">
-          <button type="button" class="${btnCls}">Get Started</button>
-          <span class="ts-pv-mono ts-pv-meta">${esc(String(t.tokens.surface || '').toUpperCase())} · ${esc(String(t.tokens.ink || '').toUpperCase())} · ${esc(String(t.tokens.accent || '').toUpperCase())}</span>
-        </div>
-      </div>`;
-  }
-
-  function renderPreview() {
-    if (!previewStage || !state.draft) return;
-    const t = state.draft;
-    previewStage.dataset.previewSlide = state.previewSlide;
+  function renderStageInto(target, themeToUse, isOriginal = false) {
+    if (!target || !themeToUse) return null;
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const motionActive = state.animatedMode && state.playing && !reduced;
-    previewStage.dataset.motionPaused = motionActive ? '0' : '1';
-    previewStage.dataset.staticPreview = state.animatedMode ? '0' : '1';
-
-    // Ensure preview foreground slot exists
-    let fg = previewStage.querySelector('.ts-pv-fg');
+    const allowMotion = state.animatedMode && !reduced && !isOriginal;
+    if (state.previewSource === 'my' && typeof renderSlideSnapshot === 'function' && state.mySlidesSnap[state.mySlideIdx]) {
+      return renderSlideSnapshot(state.mySlidesSnap[state.mySlideIdx], themeToUse, target, {
+        scopeId: isOriginal ? 'ts-orig-my' : 'ts-edit-my',
+        includeLayoutGrid: !isOriginal,
+        allowMotion,
+        motionPaused: !state.playing,
+      });
+    }
+    target.dataset.previewSlide = state.previewSlide;
+    target.dataset.motionPaused = allowMotion && state.playing ? '0' : '1';
+    target.dataset.staticPreview = state.animatedMode ? '0' : '1';
+    let fg = target.querySelector('.ts-pv-fg');
     if (!fg) {
       fg = document.createElement('div');
       fg.className = 'ts-pv-fg';
-      previewStage.appendChild(fg);
+      target.appendChild(fg);
     }
-    fg.innerHTML = buildSlidePreviewMarkup(state.previewSlide, t);
-
-    // Apply the exact same shared renderer used by #artboard, thumbnails & exports
-    applyPresentationLayers(previewStage, t, {
-      scopeId: 'ts-preview',
-      includeLayoutGrid: true,
-      allowMotion: state.animatedMode && !reduced,
+    fg.innerHTML = buildSlidePreviewMarkup(state.previewSlide, themeToUse);
+    applyPresentationLayers(target, themeToUse, {
+      scopeId: isOriginal ? 'ts-orig' : 'ts-preview',
+      includeLayoutGrid: !isOriginal,
+      allowMotion,
       motionPaused: !state.playing,
     });
+    return null;
   }
 
-  /* ----------------------------------------------------------------------
-     INSPECTOR RENDERERS (7 SECTIONS, PROGRESSIVE DISCLOSURE)
-     ---------------------------------------------------------------------- */
+  function renderPreview() {
+    const d = getDraft();
+    if (!previewStage || !d) return;
+    cleanupMySlides();
+    const isNarrow = window.innerWidth < 768;
+    const effectiveCompare = state.compareView === 'compare' && isNarrow ? 'edited' : state.compareView;
+    const showOrig = effectiveCompare === 'original' || effectiveCompare === 'compare';
+    const showEdited = effectiveCompare !== 'original';
 
-  function renderColorsInspector(t) {
-    const contrast = TSH.checkThemeContrast(t.tokens);
-    const lockedSet = new Set(t.lockedTokens || []);
-    const palettes = loadSavedPalettes();
-    const failing = contrast.filter((c) => c.ratio < c.target);
+    if (origPane) origPane.hidden = !showOrig;
+    const editedPane = document.getElementById('ts-edited-pane');
+    if (editedPane) editedPane.hidden = !showEdited;
+    if (editedTag) editedTag.hidden = effectiveCompare !== 'compare';
+    compareHost?.classList.toggle('is-split', effectiveCompare === 'compare');
 
-    return `
-      <div class="ts-sec">
-        <div class="ts-sec-label">Primary Color &amp; Harmony</div>
-        <div class="ts-row">
-          <label class="ts-field-lbl" for="ts-primary-color">Primary Accent</label>
-          <div class="ts-color-chip">
-            <input type="color" id="ts-primary-color" value="${esc(t.tokens.accent)}" />
-            <span class="ts-mono">${esc(t.tokens.accent)}</span>
-          </div>
-        </div>
-        <div class="ts-seg ts-seg-wrap ts-seg-2col" style="margin-top:6px">
-          ${[
-            ['auto', 'Auto'],
-            ['complementary', 'Complementary'],
-            ['analogous', 'Analogous'],
-            ['monochromatic', 'Monochromatic'],
-          ].map(([m, lbl]) => `<button type="button" class="ts-seg-btn${state.harmonyMode === m ? ' is-active' : ''}" data-harmony-mode="${m}">${lbl}</button>`).join('')}
-        </div>
-        <div class="ts-row" style="margin-top:8px">
-          <button type="button" id="ts-btn-gen-harmony" class="ts-btn ts-btn-primary" style="flex:1">Generate Supporting Palette</button>
-          <button type="button" id="ts-btn-unlock-all" class="ts-btn" title="Unlock and auto-balance all tokens">Reset Auto</button>
-        </div>
-        <p class="ts-hint">Manually edited tokens are locked automatically so palette generation never overwrites your choices.</p>
-      </div>
+    if (showOrig && originalStage) {
+      disposeMySlideOrig = renderStageInto(originalStage, state.session.appliedSnapshot, true);
+    }
+    if (showEdited) {
+      disposeMySlideEdited = renderStageInto(previewStage, d, false);
+    }
 
-      <div class="ts-sec">
-        <div class="ts-sec-label">Core Colors</div>
-        <div class="ts-token-grid">
-          ${TOKEN_META.filter(([k]) => CORE_TOKEN_KEYS.has(k)).map(([k, lbl, desc]) => renderTokenRow(t, k, lbl, desc, lockedSet.has(k))).join('')}
-        </div>
-      </div>
-
-      <details class="ts-details">
-        <summary>All 16 Semantic Tokens</summary>
-        <div class="ts-token-grid" style="margin-top:8px">
-          ${TOKEN_META.map(([k, lbl, desc]) => renderTokenRow(t, k, lbl, desc, lockedSet.has(k), 'ts-tok-all-')).join('')}
-        </div>
-      </details>
-
-      <div class="ts-sec">
-        <div class="ts-sec-label">Contrast &amp; Readability ${failing.length ? `(${failing.length} to review)` : '(All Pass)'}</div>
-        <div class="ts-contrast-list">
-          ${contrast.slice(0, 5).map((c) => `
-            <div class="ts-contrast-row ${c.ratio < c.target ? 'is-fail is-low' : 'is-pass'}">
-              <div class="ts-contrast-top">
-                <span>${esc(c.label)}</span>
-                <b class="ts-mono">${c.ratio.toFixed(2)}:1 · ${c.grade}</b>
-              </div>
-              ${c.ratio < c.target ? `<div class="ts-contrast-tip">${esc(c.recommendation)}</div>` : ''}
-            </div>`).join('')}
-        </div>
-        <details class="ts-details" style="margin-top:6px">
-          <summary>Show all contrast checks</summary>
-          <div class="ts-contrast-list" style="margin-top:6px">
-            ${contrast.slice(5).map((c) => `
-              <div class="ts-contrast-row ${c.ratio < c.target ? 'is-fail is-low' : 'is-pass'}">
-                <div class="ts-contrast-top"><span>${esc(c.label)}</span><b class="ts-mono">${c.ratio.toFixed(2)}:1 · ${c.grade}</b></div>
-                ${c.ratio < c.target ? `<div class="ts-contrast-tip">${esc(c.recommendation)}</div>` : ''}
-              </div>`).join('')}
-          </div>
-        </details>
-      </div>
-
-      <div class="ts-sec">
-        <div class="ts-sec-label">Saved Color Palettes</div>
-        <div class="ts-row">
-          <input id="ts-palette-name" type="text" class="ts-input" placeholder="Palette name..." maxlength="40" />
-          <button type="button" id="ts-btn-save-palette" class="ts-btn">Save</button>
-        </div>
-        <div id="ts-saved-palettes" class="ts-pal-list">
-          ${palettes.length ? palettes.map((p, i) => `
-            <div class="ts-saved-row">
-              <button type="button" class="ts-saved-open" data-apply-pal="${i}">
-                <span class="ts-saved-name">${esc(p.name)}</span>
-                <span class="ts-swatches">
-                  <i style="background:${esc(p.tokens.surface)}"></i>
-                  <i style="background:${esc(p.tokens.ink)}"></i>
-                  <i style="background:${esc(p.tokens.accent)}"></i>
-                </span>
-              </button>
-              <button type="button" class="ts-saved-del" data-del-pal="${i}" title="Delete palette">×</button>
-            </div>`).join('') : '<div class="ts-muted-note">Save favorite color combinations to reuse across themes.</div>'}
-        </div>
-      </div>
-    `;
+    if (fixedNote) {
+      if (state.previewSource === 'my' && state.mySlidesSnap[state.mySlideIdx]) {
+        const notes = scanSlideFixedColors(state.mySlidesSnap[state.mySlideIdx]);
+        if (notes.length) {
+          fixedNote.hidden = false;
+          fixedNote.textContent = `Fixed colors on this slide (${notes.map((n) => `${n.count} ${n.label}`).join(', ')}) stay protected until manually changed on the slide.`;
+        } else {
+          fixedNote.hidden = true;
+        }
+      } else {
+        fixedNote.hidden = true;
+      }
+    }
   }
 
-  function renderTokenRow(t, key, label, desc, locked, idPrefix = 'ts-tok-') {
-    const inputId = `${idPrefix}${key}`;
-    return `
-      <div class="ts-token-row${locked ? ' is-locked' : ''}">
-        <label class="ts-token-info" for="${inputId}">
-          <span class="ts-token-name">${esc(label)}${locked ? ' <em class="ts-lock-tag">Locked</em>' : ''}</span>
-          <span class="ts-token-desc">${esc(desc)}</span>
-        </label>
-        <div class="ts-token-ctrl">
-          <input type="color" id="${inputId}" data-ts-token="${key}" value="${esc(t.tokens[key])}" />
-          ${locked ? `<button type="button" class="ts-mini-btn" data-ts-unlock="${key}" title="Reset ${esc(label)} to auto">↺</button>` : ''}
-        </div>
-      </div>`;
+  function clearReverseHighlights() {
+    previewStage?.querySelectorAll('.ts-reverse-hl').forEach((el) => el.classList.remove('ts-reverse-hl'));
   }
 
-  function renderCanvasInspector(t) {
-    const c = t.canvas;
-    return `
-      <div class="ts-sec">
-        <div class="ts-sec-label">Canvas Background Mode</div>
-        <div class="ts-seg">
-          ${[['solid', 'Solid'], ['gradient', 'Gradient'], ['image', 'Image']].map(([m, l]) =>
-            `<button type="button" class="ts-seg-btn${c.mode === m ? ' is-active' : ''}" data-canvas-mode="${m}">${l}</button>`
-          ).join('')}
-        </div>
-      </div>
-
-      ${c.mode === 'solid' ? `
-        <div class="ts-sec ts-sec-divider">
-          <div class="ts-sec-label">Solid Background</div>
-          <label class="ts-field"><span>Color Link</span>${buildRoleSelect('data-cv-solid-role', c.solidRole || 'surface')}</label>
-          <div class="ts-row ts-row-between">
-            <label class="ts-field-lbl" for="ts-cv-solid">Custom Color</label>
-            <div class="ts-color-chip">
-              <input type="color" id="ts-cv-solid" value="${esc(c.solidColor)}" />
-              <span class="ts-mono">${esc(c.solidColor)}</span>
-            </div>
-          </div>
-        </div>` : ''}
-
-      ${c.mode === 'gradient' ? `
-        <div class="ts-sec">
-          <div class="ts-sec-label">Gradient Settings</div>
-          <div class="ts-seg">
-            <button type="button" class="ts-seg-btn${c.gradientType === 'linear' ? ' is-active' : ''}" data-cv-gtype="linear">Linear</button>
-            <button type="button" class="ts-seg-btn${c.gradientType === 'radial' ? ' is-active' : ''}" data-cv-gtype="radial">Radial</button>
-          </div>
-          ${c.gradientType === 'linear' ? renderSlider('ts-cv-angle', 'Direction', c.angle, 0, 360, 1, '°') : `
-            ${renderSlider('ts-cv-px', 'Center X', c.posX, 0, 100, 1, '%')}
-            ${renderSlider('ts-cv-py', 'Center Y', c.posY, 0, 100, 1, '%')}
-          `}
-          ${renderSlider('ts-cv-intensity', 'Intensity', c.intensity, 10, 100, 1, '%')}
-          <div class="ts-sec-label" style="margin-top:12px">Color Stops</div>
-          <div class="ts-stops-list">
-            ${c.stops.map((s, idx) => `
-              <div class="ts-stop-row">
-                <input type="color" data-cv-stop-color="${idx}" value="${esc(s.color)}" />
-                <input type="range" min="0" max="100" value="${s.pos}" data-cv-stop-pos="${idx}" aria-label="Stop ${idx + 1} position" />
-                <span class="ts-mono">${s.pos}%</span>
-                ${c.stops.length > 2 ? `<button type="button" class="ts-mini-btn" data-cv-stop-del="${idx}" title="Remove stop">×</button>` : ''}
-              </div>`).join('')}
-          </div>
-          ${c.stops.length < 6 ? '<button type="button" id="ts-cv-stop-add" class="ts-btn" style="width:100%;margin-top:6px">Add Color Stop</button>' : ''}
-        </div>` : ''}
-
-      ${c.mode === 'image' ? `
-        <div class="ts-sec">
-          <div class="ts-sec-label">Background Image</div>
-          <div class="ts-row">
-            <button type="button" id="ts-cv-img-upload" class="ts-btn ts-btn-primary" style="flex:1">Upload Raster Image</button>
-            ${c.imageUrl ? '<button type="button" id="ts-cv-img-clear" class="ts-btn">Remove</button>' : ''}
-            <input type="file" id="ts-cv-img-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
-          </div>
-          <p class="ts-hint">PNG, JPEG, WebP, or GIF up to 5 MB. Automatically optimized and embedded in standalone HTML exports.</p>
-          <div id="ts-cv-img-error" class="ts-error" hidden></div>
-          <div class="ts-seg" style="margin-top:8px">
-            <button type="button" class="ts-seg-btn${c.fit === 'cover' ? ' is-active' : ''}" data-cv-fit="cover">Cover</button>
-            <button type="button" class="ts-seg-btn${c.fit === 'contain' ? ' is-active' : ''}" data-cv-fit="contain">Contain</button>
-          </div>
-          ${renderSlider('ts-cv-img-x', 'Position X', c.imagePosX, 0, 100, 1, '%')}
-          ${renderSlider('ts-cv-img-y', 'Position Y', c.imagePosY, 0, 100, 1, '%')}
-          <details class="ts-details" open style="margin-top:8px">
-            <summary>Overlay &amp; Blur</summary>
-            <div class="ts-row ts-row-between" style="margin-top:6px">
-              <label class="ts-field-lbl" for="ts-cv-ov-col">Overlay Color</label>
-              <div class="ts-color-chip">
-                <input type="color" id="ts-cv-ov-col" value="${esc(c.overlayColor)}" />
-                <span class="ts-mono">${esc(c.overlayColor)}</span>
-              </div>
-            </div>
-            ${renderSlider('ts-cv-ov-op', 'Overlay Opacity', c.overlayOpacity, 0, 100, 1, '%')}
-            ${renderSlider('ts-cv-blur', 'Image Blur', c.blur, 0, 24, 1, 'px')}
-          </details>
-        </div>` : ''}
-    `;
+  function applyReverseHighlight(role) {
+    clearReverseHighlights();
+    if (!previewStage || !role) return;
+    for (const sel of getRoleBindingSelectors(role)) {
+      previewStage.querySelectorAll(sel).forEach((el) => el.classList.add('ts-reverse-hl'));
+    }
   }
 
-  function renderPatternsInspector(t) {
-    const p = PH.normalizeCustomPattern(t.customPattern || { color: t.tokens.ink });
-    const g = PH.normalizeLayoutGrid(t.layoutGrid);
-    const activeKind = t.pattern === 'solid' ? 'none' : t.pattern === 'custom' ? p.kind : (PH.legacyPatternToCustomConfig(t.pattern, t.tokens.ink, t.tokens.accent)?.kind || 'dots');
-
-    return `
-      <div class="ts-sec">
-        <div class="ts-sec-label">Canvas Patterns</div>
-        <div class="ts-pat-grid">
-          <button type="button" class="ts-pat-card${activeKind === 'none' ? ' is-active' : ''}" data-pat-kind="none">
-            <span class="ts-pat-thumb" style="background:${esc(t.tokens.surface)}"></span>
-            <span>None</span>
-          </button>
-          ${PH.CUSTOM_PATTERN_KINDS.map((kind) => {
-            const css = PH.buildCustomPatternCss({ kind, color: t.tokens.ink, opacity: 44, size: 16, weight: 1.4, angle: kind === 'stripes' ? 45 : 0 });
-            const safeBgImg = esc(css.backgroundImage);
-            const bgCss = `background-color:${esc(t.tokens.surface)};background-image:${safeBgImg};background-size:${esc(css.backgroundSize)};`;
-            return `<button type="button" class="ts-pat-card${activeKind === kind ? ' is-active' : ''}" data-pat-kind="${kind}">
-              <span class="ts-pat-thumb" style="${bgCss}"></span>
-              <span>${esc(PH.PATTERN_LABELS[kind] || kind)}</span>
-            </button>`;
-          }).join('')}
-        </div>
-      </div>
-
-      ${activeKind !== 'none' ? `
-        <div class="ts-sec ts-sec-divider">
-          <div class="ts-sec-label">Pattern Customization</div>
-          <div class="ts-row ts-row-between">
-            <label class="ts-field-lbl" for="ts-pat-color">Color</label>
-            <div class="ts-color-chip">
-              <input type="color" id="ts-pat-color" value="${esc(p.color)}" />
-              <span class="ts-mono">${esc(p.color)}</span>
-            </div>
-          </div>
-          ${renderSlider('ts-pat-opacity', 'Opacity', p.opacity, 4, 50, 1, '%')}
-          ${renderSlider('ts-pat-size', 'Size', p.size, 12, 80, 1, 'px')}
-          ${renderSlider('ts-pat-spacing', 'Spacing', p.spacing ?? 0, 0, 64, 1, 'px')}
-          ${renderSlider('ts-pat-angle', 'Rotation', p.angle, 0, 180, 5, '°')}
-          ${renderSlider('ts-pat-weight', 'Thickness', p.weight, 1, 8, 0.5, 'px')}
-        </div>` : ''}
-
-      <div class="ts-sec ts-sec-divider">
-        <div class="ts-row">
-          <span class="ts-sec-label" style="margin:0">Editor Layout Grid</span>
-          <label class="ts-toggle"><input type="checkbox" id="ts-grid-enabled"${g.enabled ? ' checked' : ''} /><span>Show</span></label>
-        </div>
-        <p class="ts-hint">Guides appear inside the editor and preview only — never in exported presentations.</p>
-        <div class="ts-seg ts-seg-wrap" style="margin-top:6px">
-          ${PH.LAYOUT_GRID_KINDS.map((k) => `<button type="button" class="ts-seg-btn${g.kind === k ? ' is-active' : ''}" data-grid-kind="${k}">${k.charAt(0).toUpperCase() + k.slice(1)}</button>`).join('')}
-        </div>
-        ${renderSlider('ts-grid-spacing', 'Spacing', g.spacing, 12, 160, 4, 'px')}
-        ${g.kind === 'columns' ? renderSlider('ts-grid-cols', 'Columns', g.columns, 2, 24, 1, '') : ''}
-        <details class="ts-details" style="margin-top:6px">
-          <summary>Guide Appearance</summary>
-          <div class="ts-row ts-row-between" style="margin-top:6px">
-            <label class="ts-field-lbl" for="ts-grid-color">Guide Color</label>
-            <div class="ts-color-chip">
-              <input type="color" id="ts-grid-color" value="${esc(g.color)}" />
-              <span class="ts-mono">${esc(g.color)}</span>
-            </div>
-          </div>
-          ${renderSlider('ts-grid-opacity', 'Opacity', g.opacity, 4, 80, 2, '%')}
-        </details>
-      </div>
-    `;
+  function activatePreviewBinding(kind, opts = {}) {
+    state.focusedGlow = false;
+    state.focusedStopIdx = null;
+    if (kind === 'heading' || kind === 'body') {
+      state.section = 'fonts';
+    } else if (kind === 'background' || kind === 'pattern') {
+      state.section = 'background';
+    } else if (kind === 'glow') {
+      const effects = detectAmbientEffects(getDraft());
+      if (opts.layerId) {
+        state.selectedDecorId = opts.layerId;
+        state.focusedGlow = true;
+        state.section = 'decorations';
+      } else if (opts.source === 'canvas-gradient') {
+        state.focusedStopIdx = opts.stopIndex ?? 0;
+        state.section = 'background';
+      } else if (effects[0]?.source === 'decoration') {
+        state.selectedDecorId = effects[0].layerId;
+        state.focusedGlow = true;
+        state.section = 'decorations';
+      } else if (effects[0]?.source === 'canvas-gradient') {
+        state.focusedStopIdx = effects[0].stopIndex ?? 0;
+        state.section = 'background';
+      } else {
+        state.section = 'background';
+      }
+    } else if (kind === 'decoration') {
+      if (opts.layerId) state.selectedDecorId = opts.layerId;
+      state.section = 'decorations';
+    } else if (kind === 'button' || kind === 'card' || kind === 'divider') {
+      state.section = 'shapes';
+    } else if (kind === 'chart') {
+      state.section = 'colors';
+    }
+    syncPreviewChrome();
+    renderInspector();
+    if (window.innerWidth < 768) {
+      state.sheetExpanded = true;
+      inspectorPane?.classList.add('is-sheet-open');
+    }
   }
 
-  function renderDecorationsInspector(t) {
-    const layers = t.decorations || [];
-    const sel = layers.find((l) => l.id === state.selectedDecorId) || null;
-    const catShapes = TSH.DECOR_LIBRARY.filter((m) => m.category === state.decorCategory);
-
-    return `
-      <div class="ts-sec">
-        <div class="ts-sec-label">Ready-Made Compositions</div>
-        <div class="ts-comp-grid">
-          ${TSH.DECOR_COMPOSITIONS.map((comp) => `
-            <button type="button" class="ts-comp-btn" data-comp-id="${esc(comp.id)}" title="${esc(comp.description)}">${esc(comp.name)}</button>
-          `).join('')}
-        </div>
-        <p class="ts-hint">Compositions create editable, unlocked layers behind slide content.</p>
-      </div>
-
-      <div class="ts-sec">
-        <div class="ts-sec-label">Add Decorative Shape</div>
-        <div class="ts-seg ts-seg-wrap">
-          ${TSH.DECOR_CATEGORIES.map((cat) => `<button type="button" class="ts-seg-btn${state.decorCategory === cat ? ' is-active' : ''}" data-decor-cat="${cat}">${cat.charAt(0).toUpperCase() + cat.slice(1)}</button>`).join('')}
-        </div>
-        <div class="ts-shape-grid" style="margin-top:8px">
-          ${catShapes.map((m) => `<button type="button" class="ts-shape-btn" data-add-decor="${m.shape}">${esc(m.label)}</button>`).join('')}
-        </div>
-      </div>
-
-      <div class="ts-sec">
-        <div class="ts-row">
-          <span class="ts-sec-label" style="margin:0">Layers (${layers.length})</span>
-          ${layers.length ? '<button type="button" id="ts-decor-clear" class="ts-mini-btn">Clear</button>' : ''}
-        </div>
-        <div class="ts-layer-list">
-          ${layers.length ? [...layers].reverse().map((l) => {
-            const realIdx = layers.findIndex((x) => x.id === l.id);
-            return `
-              <div class="ts-layer-row${sel && sel.id === l.id ? ' is-active' : ''}" data-select-decor="${esc(l.id)}">
-                <button type="button" class="ts-layer-name" data-select-decor="${esc(l.id)}">${esc(l.label)}</button>
-                <div class="ts-layer-acts">
-                  <button type="button" class="ts-mini-btn" data-decor-up="${realIdx}" title="Move forward"${realIdx === layers.length - 1 ? ' disabled' : ''}>↑</button>
-                  <button type="button" class="ts-mini-btn" data-decor-dn="${realIdx}" title="Move backward"${realIdx === 0 ? ' disabled' : ''}>↓</button>
-                  <button type="button" class="ts-mini-btn" data-decor-vis="${esc(l.id)}" title="${l.visible ? 'Hide' : 'Show'}">${l.visible ? '●' : '○'}</button>
-                  <button type="button" class="ts-mini-btn" data-decor-lock="${esc(l.id)}" title="${l.locked ? 'Unlock' : 'Lock'}">${l.locked ? 'L' : 'U'}</button>
-                  <button type="button" class="ts-mini-btn" data-decor-dup="${esc(l.id)}" title="Duplicate">+</button>
-                  <button type="button" class="ts-mini-btn" data-decor-del="${esc(l.id)}" title="Delete">×</button>
-                </div>
-              </div>`;
-          }).join('') : '<div class="ts-muted-note">No decoration layers yet. Add a shape or choose a composition above.</div>'}
-        </div>
-      </div>
-
-      ${sel ? `
-        <div class="ts-sec ts-sec-divider">
-          <div class="ts-sec-label">Edit Layer: ${esc(sel.label)}</div>
-          ${sel.locked ? '<div class="ts-hint">This layer is locked. Click L in the layer list to unlock editing.</div>' : `
-            <label class="ts-field"><span>Layer Name</span><input type="text" id="ts-dl-label" class="ts-input" value="${esc(sel.label)}" maxlength="60" /></label>
-            <div class="ts-row-2">
-              ${renderSlider('ts-dl-x', 'X %', sel.x, -40, 140, 1, '%')}
-              ${renderSlider('ts-dl-y', 'Y %', sel.y, -40, 140, 1, '%')}
-            </div>
-            <div class="ts-row-2">
-              ${renderSlider('ts-dl-w', 'Width %', sel.w, 2, 180, 1, '%')}
-              ${renderSlider('ts-dl-h', 'Height %', sel.h, 2, 180, 1, '%')}
-            </div>
-            ${renderSlider('ts-dl-rot', 'Rotation', sel.rotation, -180, 180, 1, '°')}
-            ${renderSlider('ts-dl-op', 'Opacity', sel.opacity, 0, 100, 1, '%')}
-            ${renderSlider('ts-dl-blur', 'Blur', sel.blur, 0, 80, 1, 'px')}
-            <div class="ts-sec-label" style="margin-top:8px">Fill &amp; Gradient</div>
-            <div class="ts-seg">
-              ${[['solid', 'Solid'], ['linear', 'Linear'], ['radial', 'Radial']].map(([m, l]) =>
-                `<button type="button" class="ts-seg-btn${sel.fillMode === m ? ' is-active' : ''}" data-dl-fill="${m}">${l}</button>`
-              ).join('')}
-            </div>
-            ${sel.fillMode === 'solid' ? `
-              <div class="ts-row" style="margin-top:6px">
-                ${buildRoleSelect('data-dl-role', sel.colorRole || 'fixed')}
-                <input type="color" id="ts-dl-color" value="${esc(sel.color)}" />
-              </div>` : `
-              ${sel.fillMode === 'linear' ? renderSlider('ts-dl-gangle', 'Angle', sel.gradient.angle, 0, 360, 5, '°') : ''}
-              <div class="ts-stops-list" style="margin-top:6px">
-                ${sel.gradient.stops.map((s, idx) => `
-                  <div class="ts-stop-row">
-                    <input type="color" data-dl-stop-col="${idx}" value="${esc(s.color)}" />
-                    <input type="range" min="0" max="100" value="${s.pos}" data-dl-stop-pos="${idx}" />
-                    <span class="ts-mono">${s.pos}%</span>
-                    ${sel.gradient.stops.length > 2 ? `<button type="button" class="ts-mini-btn" data-dl-stop-del="${idx}">×</button>` : ''}
-                  </div>`).join('')}
-              </div>
-              ${sel.gradient.stops.length < 4 ? '<button type="button" id="ts-dl-stop-add" class="ts-btn" style="width:100%;margin-top:4px">Add Gradient Stop</button>' : ''}
-            `}
-              <details class="ts-details" id="ts-details-shape-anim" style="margin-top:8px"${state.shapeAnimOpen || (sel.animation?.preset && sel.animation.preset !== 'none') ? ' open' : ''}>
-                <summary>Shape &amp; Layer Animation</summary>
-                ${['polygon', 'star'].includes(sel.shape) ? renderSlider('ts-dl-points', 'Points', sel.shapeConfig.points || 5, 3, 12, 1, '') : ''}
-                ${sel.shape === 'star' ? renderSlider('ts-dl-inner', 'Inner Ratio', Math.round((sel.shapeConfig.innerRatio || 0.46) * 100), 15, 85, 1, '%') : ''}
-                ${['ring', 'arc', 'line', 'corner-ornament', 'border-frame'].includes(sel.shape) ? renderSlider('ts-dl-stroke', 'Stroke Width', sel.shapeConfig.strokeWidth || 4, 1, 28, 1, 'px') : ''}
-                ${sel.shape === 'arc' ? renderSlider('ts-dl-sweep', 'Arc Sweep', sel.shapeConfig.sweep || 220, 30, 350, 5, '°') : ''}
-                ${['particles', 'constellation'].includes(sel.shape) ? renderSlider('ts-dl-count', 'Count', sel.shapeConfig.count || 16, 4, 48, 1, '') : ''}
-                <label class="ts-field" style="margin-top:6px">
-                  <span>Layer Animation</span>
-                  <select id="ts-dl-anim" class="ts-input">
-                    ${['none', 'float', 'pulse', 'spin', 'twinkle', 'drift'].map((p) => `<option value="${p}"${(sel.animation?.preset || 'none') === p ? ' selected' : ''}>${p.charAt(0).toUpperCase() + p.slice(1)}</option>`).join('')}
-                  </select>
-                </label>
-                ${(sel.animation?.preset && sel.animation.preset !== 'none') ? `
-                  ${renderSlider('ts-dl-anim-dur', 'Duration', Math.round(sel.animation?.duration || 8), 2, 30, 1, 's')}
-                  ${renderSlider('ts-dl-anim-delay', 'Delay', Math.round(sel.animation?.delay || 0), 0, 10, 1, 's')}
-                ` : ''}
-                <p class="ts-hint" style="margin-top:4px">Respects Static/Animated preview, Pause, and reduced-motion preferences.</p>
-              </details>
-          `}
-        </div>` : ''}
-    `;
-  }
-
-  function renderMotionInspector(t) {
-    const m = t.motion;
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    return `
-      <div class="ts-sec">
-        <div class="ts-row">
-          <span class="ts-sec-label" style="margin:0">Ambient Motion</span>
-          <label class="ts-toggle"><input type="checkbox" id="ts-mot-enabled"${m.enabled ? ' checked' : ''} /><span>Enabled</span></label>
-        </div>
-        ${reduced ? '<p class="ts-hint">Your device prefers reduced motion, so live animations automatically stay paused.</p>' : ''}
-        <div class="ts-motion-grid" style="margin-top:8px">
-          ${TSH.MOTION_PRESETS.filter((p) => p !== 'none').map((preset) => `
-            <button type="button" class="ts-comp-btn${m.preset === preset ? ' is-active' : ''}" data-motion-preset="${preset}">${esc(TSH.MOTION_PRESET_LABELS[preset])}</button>
-          `).join('')}
-        </div>
-      </div>
-
-      <div class="ts-sec">
-        <div class="ts-sec-label">Playback</div>
-        <div class="ts-seg">
-          <button type="button" class="ts-seg-btn${state.animatedMode && state.playing ? ' is-active' : ''}" id="ts-mot-play">Play</button>
-          <button type="button" class="ts-seg-btn${state.animatedMode && !state.playing ? ' is-active' : ''}" id="ts-mot-pause">Pause</button>
-          <button type="button" class="ts-seg-btn${!state.animatedMode ? ' is-active' : ''}" id="ts-mot-static">Static</button>
-        </div>
-      </div>
-
-      <div class="ts-sec">
-        <div class="ts-sec-label">Motion Tuning</div>
-        ${renderSlider('ts-mot-speed', 'Speed', m.speed, 0.25, 3, 0.05, '×')}
-        ${renderSlider('ts-mot-intensity', 'Intensity', m.intensity, 0, 100, 1, '%')}
-        ${renderSlider('ts-mot-duration', 'Cycle Duration', m.duration, 2, 40, 1, 's')}
-        <div class="ts-row-2" style="margin-top:4px">
-          <label class="ts-field"><span>Direction</span>
-            <select id="ts-mot-dir" class="ts-input">
-              ${['normal', 'reverse', 'alternate'].map((d) => `<option value="${d}"${m.direction === d ? ' selected' : ''}>${d.charAt(0).toUpperCase() + d.slice(1)}</option>`).join('')}
-            </select>
-          </label>
-          <label class="ts-field"><span>Style</span>
-            <select id="ts-mot-style" class="ts-input">
-              ${['smooth', 'linear', 'stepped'].map((s) => `<option value="${s}"${m.style === s ? ' selected' : ''}>${s.charAt(0).toUpperCase() + s.slice(1)}</option>`).join('')}
-            </select>
-          </label>
-        </div>
-      </div>
-    `;
-  }
-
-  function renderTypographyInspector(t) {
-    const ty = t.typography;
-    const fontOpts = (val, kinds) =>
-      TSH.FONT_REGISTRY.filter((f) => kinds.includes(f.kind))
-        .map((f) => `<option value="${f.id}"${val === f.id ? ' selected' : ''}>${esc(f.label)}</option>`)
-        .join('');
-    return `
-      <div class="ts-sec">
-        <div class="ts-sec-label">Font Combinations</div>
-        <div class="ts-comp-grid">
-          ${TSH.FONT_COMBO_PRESETS.map((c) => `
-            <button type="button" class="ts-comp-btn${ty.headingFont === c.headingFont && ty.bodyFont === c.bodyFont ? ' is-active' : ''}" data-font-combo="${c.id}">${esc(c.name)}</button>
-          `).join('')}
-        </div>
-      </div>
-
-      <div class="ts-sec">
-        <div class="ts-sec-label">Families</div>
-        <label class="ts-field"><span>Heading Font</span><select id="ts-ty-hfont" class="ts-input">${fontOpts(ty.headingFont, ['sans', 'serif'])}</select></label>
-        <label class="ts-field"><span>Body Font</span><select id="ts-ty-bfont" class="ts-input">${fontOpts(ty.bodyFont, ['sans', 'serif'])}</select></label>
-        <label class="ts-field"><span>Monospace Font</span><select id="ts-ty-mfont" class="ts-input">${fontOpts(ty.monoFont, ['mono'])}</select></label>
-      </div>
-
-      <div class="ts-sec">
-        <div class="ts-sec-label">Specimen</div>
-        <div class="ts-specimen" style="background:${esc(t.tokens.surface)};color:${esc(t.tokens.ink)};border:1px solid ${esc(t.tokens.border)}">
-          <div style="font-family:${esc(TSH.resolveFontFamily(ty.headingFont, 'sans'))};font-weight:${ty.headingWeight};font-size:${Math.round(22 * ty.headingScale)}px;letter-spacing:${ty.letterSpacing}em;line-height:1.15">Clarity scales every slide.</div>
-          <p style="font-family:${esc(TSH.resolveFontFamily(ty.bodyFont, 'sans'))};font-weight:${ty.bodyWeight};font-size:${Math.round(13 * ty.bodyScale)}px;line-height:${ty.lineHeight};margin:6px 0">Balanced offline typography keeps decks crisp anywhere.</p>
-          <div style="font-family:${esc(TSH.resolveFontFamily(ty.monoFont, 'mono'))};font-size:11px;opacity:.8">01 · 1280×720 · 4.5:1 AA</div>
-        </div>
-      </div>
-
-      <details class="ts-details" open>
-        <summary>Weights, Scale &amp; Spacing</summary>
-        ${renderSlider('ts-ty-hw', 'Heading Weight', ty.headingWeight, 400, 800, 100, '')}
-        ${renderSlider('ts-ty-bw', 'Body Weight', ty.bodyWeight, 400, 700, 100, '')}
-        ${renderSlider('ts-ty-hs', 'Heading Scale', ty.headingScale, 0.75, 1.5, 0.05, '×')}
-        ${renderSlider('ts-ty-bs', 'Body Scale', ty.bodyScale, 0.8, 1.35, 0.05, '×')}
-        ${renderSlider('ts-ty-lh', 'Line Height', ty.lineHeight, 1.1, 2.0, 0.05, '')}
-        ${renderSlider('ts-ty-ls', 'Letter Spacing', ty.letterSpacing, -0.05, 0.15, 0.01, 'em')}
-      </details>
-    `;
-  }
-
-  function renderGeometryInspector(t) {
-    const g = t.geometry;
-    return `
-      <div class="ts-sec">
-        <div class="ts-sec-label">Shape &amp; Elevation</div>
-        ${renderSlider('ts-geo-rad', 'Corner Radius', g.radius, 0, 48, 1, 'px')}
-        ${renderSlider('ts-geo-bw', 'Border Thickness', g.borderWidth, 0, 4, 0.5, 'px')}
-        <div class="ts-sec-label" style="margin-top:8px">Shadow Style</div>
-        <div class="ts-seg">
-          ${[['none', 'None'], ['crisp', 'Crisp'], ['soft', 'Soft'], ['layered', 'Layered']].map(([s, l]) =>
-            `<button type="button" class="ts-seg-btn${g.shadowStyle === s ? ' is-active' : ''}" data-geo-shadow="${s}">${l}</button>`
-          ).join('')}
-        </div>
-        ${g.shadowStyle !== 'none' ? renderSlider('ts-geo-si', 'Shadow Intensity', g.shadowIntensity, 0, 100, 5, '%') : ''}
-      </div>
-
-      <div class="ts-sec ts-sec-divider">
-        <div class="ts-sec-label">Component Defaults</div>
-        <label class="ts-field"><span>Card Appearance</span>
-          <select id="ts-geo-card" class="ts-input">
-            ${['bordered', 'elevated', 'soft', 'flat'].map((v) => `<option value="${v}"${g.cardStyle === v ? ' selected' : ''}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join('')}
-          </select>
-        </label>
-        <label class="ts-field"><span>Button Appearance</span>
-          <select id="ts-geo-btn" class="ts-input">
-            ${['brutal', 'solid', 'outline', 'soft'].map((v) => `<option value="${v}"${g.buttonStyle === v ? ' selected' : ''}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join('')}
-          </select>
-        </label>
-        <label class="ts-field"><span>Input Appearance</span>
-          <select id="ts-geo-inp" class="ts-input">
-            ${['bordered', 'filled', 'underline'].map((v) => `<option value="${v}"${g.inputStyle === v ? ' selected' : ''}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join('')}
-          </select>
-        </label>
-        <label class="ts-field"><span>Divider Style</span>
-          <select id="ts-geo-div" class="ts-input">
-            ${['solid', 'dashed', 'dotted', 'none'].map((v) => `<option value="${v}"${g.dividerStyle === v ? ' selected' : ''}>${v.charAt(0).toUpperCase() + v.slice(1)}</option>`).join('')}
-          </select>
-        </label>
-        ${renderSlider('ts-geo-sp', 'Spacing Scale', g.spacingScale, 0.75, 1.4, 0.05, '×')}
-      </div>
-    `;
-  }
-
-  function renderSlider(id, label, value, min, max, step, unit) {
-    return `
-      <label class="ts-slider-field" for="${id}">
-        <span class="ts-slider-top"><span>${esc(label)}</span><b class="ts-mono" id="${id}-val">${value}${esc(unit)}</b></span>
-        <input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${value}" />
-      </label>`;
+  function renderInspector() {
+    const d = getDraft();
+    if (!inspectorBody || !d) return;
+    if (state.section === 'styles') inspectorBody.innerHTML = renderStylesPanel(d, state.styleFilter, state.styleCategory, state.partialScope);
+    else if (state.section === 'colors') inspectorBody.innerHTML = renderColorsPanel(d, {
+      mode: state.colorMode,
+      protectReadability: state.protectReadability,
+      matchRelatedColors: state.matchRelatedColors,
+      conflicts: state.conflicts,
+      showReview: state.showReview,
+      savedPalettes: loadSavedPalettes(),
+    });
+    else if (state.section === 'fonts') inspectorBody.innerHTML = renderFontsPanel(d, TSH);
+    else if (state.section === 'background') inspectorBody.innerHTML = renderBackgroundPanel(d, PH, state.focusedStopIdx);
+    else if (state.section === 'decorations') inspectorBody.innerHTML = renderDecorationsPanel(d, TSH, state.decorCategory, state.selectedDecorId, state.shapeAnimOpen, state.focusedGlow);
+    else if (state.section === 'shapes') inspectorBody.innerHTML = renderShapesPanel(d);
+    else if (state.section === 'animation') inspectorBody.innerHTML = renderAnimationPanel(d, TSH, state.animatedMode, state.playing);
+    else if (state.section === 'my-themes') inspectorBody.innerHTML = renderMyThemesPanel(loadCustomThemes(), TH);
+    bindInspectorEvents();
   }
 
   function bindRange(id, unit, onInput, onChange) {
@@ -1137,316 +826,509 @@ export function mountThemeStudioUI(ctx) {
       if (valEl) valEl.textContent = `${v}${unit}`;
       onInput(v);
     });
-    el.addEventListener('change', () => {
-      onChange(Number(el.value));
+    el.addEventListener('change', () => onChange(Number(el.value)));
+  }
+
+  function runSmartGenerate({ nextSeed, targetMode, style } = {}) {
+    const d = getDraft();
+    if (!d) return;
+    const pc = d.paletteConfig || getDefaultPaletteConfig(d);
+    const primaryInput = document.getElementById('ts-primary-color');
+    const primary = primaryInput?.value || pc.primaryColor || d.tokens.accent;
+    const nextStyle = style || document.getElementById('ts-pal-style')?.value || pc.style;
+    const res = generateSmartPalette({
+      primaryColor: primary,
+      style: nextStyle,
+      mode: targetMode || pc.mode,
+      seed: nextSeed ?? pc.seed,
+      currentTokens: d.tokens,
+      lockedTokens: d.lockedTokens,
+      manualOverrides: d.manualOverrides,
+      protectReadability: state.protectReadability,
     });
+    state.conflicts = res.conflicts;
+    mutateDraft((draft) => {
+      draft.tokens = res.tokens;
+      draft.cream = res.tokens.surface;
+      draft.black = res.tokens.ink;
+      draft.orange = res.tokens.accent;
+      draft.border = res.tokens.border;
+      draft.vizPalette = res.vizPalette;
+      draft.paletteConfig = res.paletteConfig;
+    });
+    if (res.conflicts.length) setStatus(res.conflicts[0].message, true);
+    else if (res.preservedKeys.length) setStatus(`Generated palette (preserved ${res.preservedKeys.length} protected color${res.preservedKeys.length === 1 ? '' : 's'}).`);
+    else setStatus(`Generated ${nextStyle} ${res.paletteConfig.mode} palette.`);
   }
 
-  function renderInspector() {
-    if (!inspectorBody || !state.draft) return;
-    const t = state.draft;
-    let html = '';
-    if (state.section === 'colors') html = renderColorsInspector(t);
-    else if (state.section === 'canvas') html = renderCanvasInspector(t);
-    else if (state.section === 'patterns') html = renderPatternsInspector(t);
-    else if (state.section === 'decorations') html = renderDecorationsInspector(t);
-    else if (state.section === 'motion') html = renderMotionInspector(t);
-    else if (state.section === 'typography') html = renderTypographyInspector(t);
-    else if (state.section === 'geometry') html = renderGeometryInspector(t);
-    inspectorBody.innerHTML = html;
-    bindInspectorHandlers();
-  }
+  function bindInspectorEvents() {
+    if (!inspectorBody) return;
+    const d = getDraft();
+    if (!d) return;
 
-  function bindInspectorHandlers() {
-    const t = state.draft;
-    if (!t) return;
+    // Reverse highlighting on hover/focus of token controls
+    inspectorBody.querySelectorAll('[data-bind-hover]').forEach((el) => {
+      const role = el.dataset.bindHover;
+      el.addEventListener('mouseenter', () => applyReverseHighlight(role));
+      el.addEventListener('focusin', () => applyReverseHighlight(role));
+      el.addEventListener('mouseleave', clearReverseHighlights);
+      el.addEventListener('focusout', clearReverseHighlights);
+    });
 
-    // COLORS
-    inspectorBody.querySelectorAll('[data-harmony-mode]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.harmonyMode = btn.dataset.harmonyMode;
+    // STYLES
+    document.getElementById('ts-partial-scope')?.addEventListener('change', (e) => { state.partialScope = e.target.value; });
+    inspectorBody.querySelectorAll('[data-style-filter]').forEach((b) => {
+      b.addEventListener('click', () => { state.styleFilter = b.dataset.styleFilter; renderInspector(); });
+    });
+    document.getElementById('ts-pal-category')?.addEventListener('change', (e) => { state.styleCategory = e.target.value; renderInspector(); });
+    inspectorBody.querySelectorAll('[data-builtin-id]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const src = TH.BUILTIN_THEME_PRESETS.find((x) => (x.id || x.name) === b.dataset.builtinId);
+        if (!src) return;
+        mutateDraft((draft) => { Object.assign(draft, normalizeDraft(applyPartialStyle(draft, src, state.partialScope))); });
+        setStatus(`Applied ${src.name} (${state.partialScope}).`);
+      });
+    });
+    inspectorBody.querySelectorAll('[data-curated-id]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const preset = CURATED_PALETTES.find((x) => x.id === b.dataset.curatedId);
+        if (!preset) return;
+        const src = buildThemeFromPreset(preset);
+        mutateDraft((draft) => { Object.assign(draft, normalizeDraft(applyPartialStyle(draft, src, state.partialScope))); });
+        setStatus(`Applied ${preset.name} (${state.partialScope}).`);
+      });
+    });
+
+    // COLORS: Mode switch (NEVER regenerates or pushes history!)
+    inspectorBody.querySelectorAll('[data-color-mode]').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.colorMode = b.dataset.colorMode;
+        saveEditorPrefs({ colorMode: state.colorMode });
         renderInspector();
       });
     });
     document.getElementById('ts-primary-color')?.addEventListener('input', (e) => {
-      mutateDraft((d) => { Object.assign(d, TSH.applyTokenWithLock(d, 'accent', e.target.value)); }, { commit: false, rerenderInspector: false });
+      const chip = e.target.nextElementSibling;
+      if (chip) chip.textContent = e.target.value.toUpperCase();
     });
-    document.getElementById('ts-primary-color')?.addEventListener('change', (e) => {
-      mutateDraft((d) => { Object.assign(d, TSH.applyTokenWithLock(d, 'accent', e.target.value)); });
-    });
-    document.getElementById('ts-btn-gen-harmony')?.addEventListener('click', () => {
-      mutateDraft((d) => {
-        const primary = document.getElementById('ts-primary-color')?.value || d.tokens.accent;
-        // Temporarily keep accent synced with selected primary while honoring other locked tokens
-        const gen = TSH.regenerateUnlockedTokens(d, state.harmonyMode, primary);
-        Object.assign(d, gen);
+    document.getElementById('ts-pal-style')?.addEventListener('change', (e) => runSmartGenerate({ style: e.target.value }));
+    inspectorBody.querySelectorAll('[data-pal-mode]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const targetMode = b.dataset.palMode;
+        const res = convertPaletteMode(getDraft(), targetMode, state.protectReadability);
+        state.conflicts = res.conflicts;
+        mutateDraft((draft) => {
+          draft.tokens = res.tokens;
+          draft.cream = res.tokens.surface;
+          draft.black = res.tokens.ink;
+          draft.orange = res.tokens.accent;
+          draft.border = res.tokens.border;
+          draft.vizPalette = res.vizPalette;
+          draft.paletteConfig = res.paletteConfig;
+        });
+        setStatus(`Converted to ${targetMode} palette.`);
       });
-      setStatus(`Generated ${state.harmonyMode} palette (locked colors preserved).`);
     });
-    document.getElementById('ts-btn-unlock-all')?.addEventListener('click', () => {
-      mutateDraft((d) => {
-        d.lockedTokens = [];
-        const gen = TSH.regenerateUnlockedTokens(d, state.harmonyMode, d.tokens.accent);
-        Object.assign(d, gen);
-      });
-      setStatus('Unlocked all tokens and auto-balanced palette.');
+    document.getElementById('ts-btn-gen-harmony')?.addEventListener('click', () => runSmartGenerate());
+    document.getElementById('ts-btn-shuffle-pal')?.addEventListener('click', () => {
+      const cur = getDraft()?.paletteConfig?.seed ?? 1;
+      runSmartGenerate({ nextSeed: cur + 1 });
     });
+    document.getElementById('ts-btn-browse-pal')?.addEventListener('click', () => {
+      state.section = 'styles';
+      saveEditorPrefs({ lastSection: 'styles' });
+      syncPreviewChrome();
+      renderInspector();
+    });
+    document.getElementById('ts-opt-match-related')?.addEventListener('change', (e) => {
+      state.matchRelatedColors = e.target.checked;
+      saveEditorPrefs({ matchRelatedColors: state.matchRelatedColors });
+    });
+    document.getElementById('ts-opt-protect-read')?.addEventListener('change', (e) => {
+      state.protectReadability = e.target.checked;
+      saveEditorPrefs({ protectReadability: state.protectReadability });
+    });
+
+    // Simple 6-control color editing
+    inspectorBody.querySelectorAll('[data-simple-color]').forEach((inp) => {
+      const ctrl = inp.dataset.simpleColor;
+      const apply = (commit) => {
+        mutateDraft((draft) => {
+          const out = applyLinkedColorEdit(draft, ctrl, inp.value, state.matchRelatedColors);
+          Object.assign(draft, out.theme);
+          const mapRole = { background: 'surface', mainText: 'ink', secondaryText: 'muted', primary: 'accent', cards: 'surfaceSoft', decorations: 'selection' };
+          const key = mapRole[ctrl];
+          if (key) {
+            recordManualOverride(draft, key);
+            draft.lockedTokens = Array.from(new Set([...(draft.lockedTokens || []), key]));
+          }
+        }, { commit, rerenderInspector: commit, raf: !commit });
+      };
+      inp.addEventListener('input', () => apply(false));
+      inp.addEventListener('change', () => apply(true));
+    });
+
+    // Advanced 16-role color & hex editing
     inspectorBody.querySelectorAll('[data-ts-token]').forEach((inp) => {
       const key = inp.dataset.tsToken;
-      inp.addEventListener('input', () => {
-        mutateDraft((d) => { Object.assign(d, TSH.applyTokenWithLock(d, key, inp.value)); }, { commit: false, rerenderInspector: false });
-      });
+      const apply = (val, commit) => {
+        mutateDraft((draft) => {
+          draft.tokens[key] = val;
+          if (key === 'surface') draft.cream = val;
+          if (key === 'ink') draft.black = val;
+          if (key === 'accent') draft.orange = val;
+          if (key === 'border') draft.border = val;
+          recordManualOverride(draft, key);
+          draft.lockedTokens = Array.from(new Set([...(draft.lockedTokens || []), key]));
+        }, { commit, rerenderInspector: commit, raf: !commit });
+      };
+      inp.addEventListener('input', () => apply(inp.value, false));
+      inp.addEventListener('change', () => apply(inp.value, true));
+    });
+    inspectorBody.querySelectorAll('[data-ts-hex]').forEach((inp) => {
+      const key = inp.dataset.tsHex;
       inp.addEventListener('change', () => {
-        mutateDraft((d) => { Object.assign(d, TSH.applyTokenWithLock(d, key, inp.value)); });
+        const clean = inp.value.trim();
+        if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(clean)) { inp.value = getDraft().tokens[key]; return setStatus('Enter a valid hex color like #2563EB.', true); }
+        const norm = TH.normalizeHex(clean);
+        mutateDraft((draft) => {
+          draft.tokens[key] = norm;
+          if (key === 'surface') draft.cream = norm;
+          if (key === 'ink') draft.black = norm;
+          if (key === 'accent') draft.orange = norm;
+          if (key === 'border') draft.border = norm;
+          recordManualOverride(draft, key);
+          draft.lockedTokens = Array.from(new Set([...(draft.lockedTokens || []), key]));
+        });
+      });
+    });
+    inspectorBody.querySelectorAll('[data-ts-toggle-lock]').forEach((btn) => {
+      const key = btn.dataset.tsToggleLock;
+      btn.addEventListener('click', () => {
+        mutateDraft((draft) => {
+          const set = new Set(draft.lockedTokens || []);
+          if (set.has(key)) set.delete(key);
+          else set.add(key);
+          draft.lockedTokens = Array.from(set);
+        });
       });
     });
     inspectorBody.querySelectorAll('[data-ts-unlock]').forEach((btn) => {
+      const key = btn.dataset.tsUnlock;
       btn.addEventListener('click', () => {
-        mutateDraft((d) => { Object.assign(d, TSH.resetTokenLock(d, btn.dataset.tsUnlock)); });
+        mutateDraft((draft) => {
+          clearManualOverride(draft, key);
+          draft.lockedTokens = (draft.lockedTokens || []).filter((k) => k !== key);
+          const pc = draft.paletteConfig || getDefaultPaletteConfig(draft);
+          const regen = generateSmartPalette({
+            primaryColor: key === 'accent' ? pc.primaryColor : draft.tokens.accent,
+            style: pc.style,
+            mode: pc.mode,
+            seed: pc.seed,
+            currentTokens: draft.tokens,
+            lockedTokens: draft.lockedTokens,
+            manualOverrides: draft.manualOverrides,
+            protectReadability: state.protectReadability,
+          });
+          draft.tokens[key] = regen.tokens[key];
+          if (key === 'surface') draft.cream = draft.tokens.surface;
+          if (key === 'ink') draft.black = draft.tokens.ink;
+          if (key === 'accent') draft.orange = draft.tokens.accent;
+          if (key === 'border') draft.border = draft.tokens.border;
+        });
+        setStatus(`Reset ${key} to automatic.`);
       });
+    });
+    document.getElementById('ts-btn-reset-colors')?.addEventListener('click', () => {
+      if (!state.session) return;
+      const opening = state.session.appliedSnapshot;
+      mutateDraft((draft) => {
+        draft.tokens = clone(opening.tokens);
+        draft.cream = opening.cream;
+        draft.black = opening.black;
+        draft.orange = opening.orange;
+        draft.border = opening.border;
+        draft.lockedTokens = [...(opening.lockedTokens || [])];
+        draft.manualOverrides = [...(opening.manualOverrides || [])];
+      });
+      state.conflicts = [];
+      setStatus('Reset colors to opening values.');
+    });
+    document.getElementById('ts-btn-unlock-all')?.addEventListener('click', () => {
+      mutateDraft((draft) => {
+        const cleared = clearAllOverridesAndLocks(draft);
+        const pc = draft.paletteConfig || getDefaultPaletteConfig(draft);
+        const res = generateSmartPalette({ primaryColor: pc.primaryColor, style: pc.style, mode: pc.mode, seed: pc.seed, protectReadability: state.protectReadability });
+        draft.tokens = res.tokens;
+        draft.cream = res.tokens.surface;
+        draft.black = res.tokens.ink;
+        draft.orange = res.tokens.accent;
+        draft.border = res.tokens.border;
+        draft.vizPalette = res.vizPalette;
+        state.conflicts = res.conflicts;
+        setStatus(`Restored automatic colors (${cleared.length} overrides cleared).`);
+      });
+    });
+    document.getElementById('ts-btn-fix-contrast')?.addEventListener('click', () => {
+      const fix = applyReadabilityFixes(getDraft());
+      if (!fix.changedKeys.length) return setStatus('Remaining issues involve locked colors. Unlock one to adjust.', true);
+      mutateDraft((draft) => {
+        draft.tokens = fix.tokens;
+        draft.cream = fix.tokens.surface;
+        draft.black = fix.tokens.ink;
+        draft.orange = fix.tokens.accent;
+        draft.border = fix.tokens.border;
+      });
+      setStatus(`Improved readability (${fix.changedKeys.join(', ')} adjusted).`);
+    });
+    document.getElementById('ts-btn-review-contrast')?.addEventListener('click', () => {
+      state.showReview = !state.showReview;
+      renderInspector();
     });
     document.getElementById('ts-btn-save-palette')?.addEventListener('click', () => {
-      const nameEl = document.getElementById('ts-palette-name');
-      const name = String(nameEl?.value || '').trim() || `Palette ${loadSavedPalettes().length + 1}`;
+      const nm = String(document.getElementById('ts-palette-name')?.value || '').trim() || `Palette ${loadSavedPalettes().length + 1}`;
       const list = loadSavedPalettes();
-      list.unshift({ name, tokens: clone(state.draft.tokens), vizPalette: state.draft.vizPalette ? [...state.draft.vizPalette] : undefined });
-      writeSavedPalettes(list);
+      list.unshift({ name: nm, tokens: clone(getDraft().tokens) });
+      if (!writeSavedPalettes(list)) return setStatus('Could not save palette. Check storage.', true);
       renderInspector();
-      setStatus(`Saved color palette "${name}".`);
+      setStatus(`Saved palette "${nm}".`);
     });
-    inspectorBody.querySelectorAll('[data-apply-pal]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const pal = loadSavedPalettes()[Number(btn.dataset.applyPal)];
+    inspectorBody.querySelectorAll('[data-apply-pal]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const pal = loadSavedPalettes()[Number(b.dataset.applyPal)];
         if (!pal) return;
-        mutateDraft((d) => {
-          d.tokens = { ...d.tokens, ...pal.tokens };
-          d.cream = d.tokens.surface;
-          d.black = d.tokens.ink;
-          d.orange = d.tokens.accent;
-          d.border = d.tokens.border;
-          if (pal.vizPalette) d.vizPalette = [...pal.vizPalette];
+        mutateDraft((draft) => {
+          draft.tokens = clone(pal.tokens);
+          draft.cream = pal.tokens.surface;
+          draft.black = pal.tokens.ink;
+          draft.orange = pal.tokens.accent;
+          draft.border = pal.tokens.border;
         });
-        setStatus(`Applied palette "${pal.name}".`);
       });
     });
-    inspectorBody.querySelectorAll('[data-del-pal]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+    inspectorBody.querySelectorAll('[data-del-pal]').forEach((b) => {
+      b.addEventListener('click', () => {
         const list = loadSavedPalettes();
-        list.splice(Number(btn.dataset.delPal), 1);
+        list.splice(Number(b.dataset.delPal), 1);
         writeSavedPalettes(list);
         renderInspector();
       });
     });
 
-    // CANVAS
+    // BACKGROUND (Canvas + Patterns + Grid)
     inspectorBody.querySelectorAll('[data-canvas-mode]').forEach((btn) => {
-      btn.addEventListener('click', () => mutateDraft((d) => { d.canvas.mode = btn.dataset.canvasMode; }));
+      btn.addEventListener('click', () => mutateDraft((draft) => { draft.canvas.mode = btn.dataset.canvasMode; }));
     });
     inspectorBody.querySelector('[data-cv-solid-role]')?.addEventListener('change', (e) => {
-      mutateDraft((d) => { d.canvas.solidRole = e.target.value; });
+      mutateDraft((draft) => {
+        draft.canvas.solidRole = e.target.value;
+        if (e.target.value !== 'fixed') draft.canvas.solidColor = TH.resolveSemanticColorHex(e.target.value, draft, draft.tokens.surface);
+      });
     });
-    document.getElementById('ts-cv-solid')?.addEventListener('input', (e) => {
-      mutateDraft((d) => { d.canvas.solidRole = 'fixed'; d.canvas.solidColor = e.target.value; }, { commit: false, rerenderInspector: false });
-    });
-    document.getElementById('ts-cv-solid')?.addEventListener('change', (e) => {
-      mutateDraft((d) => { d.canvas.solidRole = 'fixed'; d.canvas.solidColor = e.target.value; });
-    });
-    inspectorBody.querySelectorAll('[data-cv-gtype]').forEach((btn) => {
-      btn.addEventListener('click', () => mutateDraft((d) => { d.canvas.gradientType = btn.dataset.cvGtype; }));
-    });
-    bindRange('ts-cv-angle', '°', (v) => mutateDraft((d) => { d.canvas.angle = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.canvas.angle = v; }));
-    bindRange('ts-cv-px', '%', (v) => mutateDraft((d) => { d.canvas.posX = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.canvas.posX = v; }));
-    bindRange('ts-cv-py', '%', (v) => mutateDraft((d) => { d.canvas.posY = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.canvas.posY = v; }));
-    bindRange('ts-cv-intensity', '%', (v) => mutateDraft((d) => { d.canvas.intensity = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.canvas.intensity = v; }));
+    document.getElementById('ts-cv-solid')?.addEventListener('input', (e) => mutateDraft((draft) => { draft.canvas.solidColor = e.target.value; draft.canvas.solidRole = 'fixed'; }, { commit: false, rerenderInspector: false, raf: true }));
+    document.getElementById('ts-cv-solid')?.addEventListener('change', (e) => mutateDraft((draft) => { draft.canvas.solidColor = e.target.value; draft.canvas.solidRole = 'fixed'; }));
+    inspectorBody.querySelectorAll('[data-cv-gtype]').forEach((btn) => btn.addEventListener('click', () => mutateDraft((draft) => { draft.canvas.gradientType = btn.dataset.cvGtype; })));
+    bindRange('ts-cv-angle', '°', (v) => mutateDraft((draft) => { draft.canvas.angle = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.canvas.angle = v; }));
+    bindRange('ts-cv-px', '%', (v) => mutateDraft((draft) => { draft.canvas.posX = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.canvas.posX = v; }));
+    bindRange('ts-cv-py', '%', (v) => mutateDraft((draft) => { draft.canvas.posY = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.canvas.posY = v; }));
+    bindRange('ts-cv-intensity', '%', (v) => mutateDraft((draft) => { draft.canvas.intensity = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.canvas.intensity = v; }));
     inspectorBody.querySelectorAll('[data-cv-stop-color]').forEach((inp) => {
       const i = Number(inp.dataset.cvStopColor);
-      inp.addEventListener('input', () => mutateDraft((d) => { d.canvas.stops[i].color = inp.value; delete d.canvas.stops[i].colorRole; }, { commit: false, rerenderInspector: false }));
-      inp.addEventListener('change', () => mutateDraft((d) => { d.canvas.stops[i].color = inp.value; delete d.canvas.stops[i].colorRole; }));
+      inp.addEventListener('input', () => mutateDraft((draft) => { draft.canvas.stops[i].color = inp.value; delete draft.canvas.stops[i].colorRole; }, { commit: false, rerenderInspector: false, raf: true }));
+      inp.addEventListener('change', () => mutateDraft((draft) => { draft.canvas.stops[i].color = inp.value; delete draft.canvas.stops[i].colorRole; }));
     });
     inspectorBody.querySelectorAll('[data-cv-stop-pos]').forEach((inp) => {
       const i = Number(inp.dataset.cvStopPos);
-      inp.addEventListener('input', () => {
-        const val = Number(inp.value);
-        inp.nextElementSibling.textContent = `${val}%`;
-        mutateDraft((d) => { d.canvas.stops[i].pos = val; }, { commit: false, rerenderInspector: false });
-      });
-      inp.addEventListener('change', () => mutateDraft((d) => { d.canvas.stops[i].pos = Number(inp.value); }));
+      inp.addEventListener('input', () => { const v = Number(inp.value); inp.nextElementSibling.textContent = `${v}%`; mutateDraft((draft) => { draft.canvas.stops[i].pos = v; }, { commit: false, rerenderInspector: false, raf: true }); });
+      inp.addEventListener('change', () => mutateDraft((draft) => { draft.canvas.stops[i].pos = Number(inp.value); }));
     });
-    inspectorBody.querySelectorAll('[data-cv-stop-del]').forEach((btn) => {
-      btn.addEventListener('click', () => mutateDraft((d) => { d.canvas.stops.splice(Number(btn.dataset.cvStopDel), 1); }));
-    });
-    document.getElementById('ts-cv-stop-add')?.addEventListener('click', () => {
-      mutateDraft((d) => { d.canvas.stops.push({ color: d.tokens.accent, pos: 50 }); });
-    });
+    inspectorBody.querySelectorAll('[data-cv-stop-del]').forEach((btn) => btn.addEventListener('click', () => mutateDraft((draft) => { draft.canvas.stops.splice(Number(btn.dataset.cvStopDel), 1); })));
+    document.getElementById('ts-cv-stop-add')?.addEventListener('click', () => mutateDraft((draft) => { draft.canvas.stops.push({ color: draft.tokens.accent, pos: 50 }); }));
     document.getElementById('ts-cv-img-upload')?.addEventListener('click', () => document.getElementById('ts-cv-img-file')?.click());
-    document.getElementById('ts-cv-img-clear')?.addEventListener('click', () => mutateDraft((d) => { d.canvas.imageUrl = ''; }));
+    document.getElementById('ts-cv-img-clear')?.addEventListener('click', () => mutateDraft((draft) => { draft.canvas.imageUrl = ''; draft.canvas.mode = 'solid'; }));
     document.getElementById('ts-cv-img-file')?.addEventListener('change', async (e) => {
+      const errEl = document.getElementById('ts-cv-img-error');
       const file = e.target.files?.[0];
       e.target.value = '';
       if (!file) return;
-      const errBox = document.getElementById('ts-cv-img-error');
       try {
-        if (errBox) { errBox.hidden = true; errBox.textContent = ''; }
-        const opt = await optimizeRasterImageFile(file, TSH.validateRasterImageDataUrl);
-        mutateDraft((d) => { d.canvas.mode = 'image'; d.canvas.imageUrl = opt.url; });
-        setStatus(`Background image optimized (${opt.width}×${opt.height}) and embedded.`);
+        const res = await optimizeRasterImageFile(file, TSH.validateRasterImageDataUrl);
+        if (errEl) errEl.hidden = true;
+        mutateDraft((draft) => { draft.canvas.mode = 'image'; draft.canvas.imageUrl = res.url; });
       } catch (err) {
-        if (errBox) { errBox.hidden = false; errBox.textContent = err.message || 'Image upload failed.'; }
+        if (errEl) { errEl.hidden = false; errEl.textContent = err.message || 'Image rejected.'; }
       }
     });
-    inspectorBody.querySelectorAll('[data-cv-fit]').forEach((btn) => {
-      btn.addEventListener('click', () => mutateDraft((d) => { d.canvas.fit = btn.dataset.cvFit; }));
-    });
-    bindRange('ts-cv-img-x', '%', (v) => mutateDraft((d) => { d.canvas.imagePosX = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.canvas.imagePosX = v; }));
-    bindRange('ts-cv-img-y', '%', (v) => mutateDraft((d) => { d.canvas.imagePosY = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.canvas.imagePosY = v; }));
-    document.getElementById('ts-cv-ov-col')?.addEventListener('input', (e) => mutateDraft((d) => { d.canvas.overlayColor = e.target.value; }, { commit: false, rerenderInspector: false }));
-    document.getElementById('ts-cv-ov-col')?.addEventListener('change', (e) => mutateDraft((d) => { d.canvas.overlayColor = e.target.value; }));
-    bindRange('ts-cv-ov-op', '%', (v) => mutateDraft((d) => { d.canvas.overlayOpacity = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.canvas.overlayOpacity = v; }));
-    bindRange('ts-cv-blur', 'px', (v) => mutateDraft((d) => { d.canvas.blur = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.canvas.blur = v; }));
+    inspectorBody.querySelectorAll('[data-cv-fit]').forEach((btn) => btn.addEventListener('click', () => mutateDraft((draft) => { draft.canvas.fit = btn.dataset.cvFit; })));
+    bindRange('ts-cv-img-x', '%', (v) => mutateDraft((draft) => { draft.canvas.imagePosX = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.canvas.imagePosX = v; }));
+    bindRange('ts-cv-img-y', '%', (v) => mutateDraft((draft) => { draft.canvas.imagePosY = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.canvas.imagePosY = v; }));
+    bindRange('ts-cv-ov-op', '%', (v) => mutateDraft((draft) => { draft.canvas.overlayOpacity = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.canvas.overlayOpacity = v; }));
+    bindRange('ts-cv-blur', 'px', (v) => mutateDraft((draft) => { draft.canvas.blur = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.canvas.blur = v; }));
 
-    // PATTERNS & GRIDS
+    // Patterns & Layout Grid
     inspectorBody.querySelectorAll('[data-pat-kind]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const kind = btn.dataset.patKind;
-        mutateDraft((d) => {
-          if (kind === 'none') {
-            d.pattern = 'solid';
-          } else {
-            d.pattern = 'custom';
-            d.customPattern = PH.normalizeCustomPattern({ ...(d.customPattern || { color: d.tokens.ink }), kind });
+        mutateDraft((draft) => {
+          if (kind === 'none') draft.pattern = 'solid';
+          else {
+            const cur = PH.normalizeCustomPattern(draft.customPattern || { color: draft.tokens.ink });
+            draft.pattern = 'custom';
+            draft.customPattern = PH.normalizeCustomPattern({ ...cur, kind });
           }
         });
       });
     });
-    document.getElementById('ts-pat-color')?.addEventListener('input', (e) => mutateDraft((d) => { d.pattern = 'custom'; d.customPattern.color = e.target.value; }, { commit: false, rerenderInspector: false }));
-    document.getElementById('ts-pat-color')?.addEventListener('change', (e) => mutateDraft((d) => { d.pattern = 'custom'; d.customPattern.color = e.target.value; }));
-    bindRange('ts-pat-opacity', '%', (v) => mutateDraft((d) => { d.customPattern.opacity = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.customPattern.opacity = v; }));
-    bindRange('ts-pat-size', 'px', (v) => mutateDraft((d) => { d.customPattern.size = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.customPattern.size = v; }));
-    bindRange('ts-pat-spacing', 'px', (v) => mutateDraft((d) => { d.customPattern.spacing = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.customPattern.spacing = v; }));
-    bindRange('ts-pat-angle', '°', (v) => mutateDraft((d) => { d.customPattern.angle = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.customPattern.angle = v; }));
-    bindRange('ts-pat-weight', 'px', (v) => mutateDraft((d) => { d.customPattern.weight = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.customPattern.weight = v; }));
+    const editPat = (fn, commit = true, rerender = true) => mutateDraft((draft) => {
+      draft.pattern = 'custom';
+      const cur = PH.normalizeCustomPattern(draft.customPattern || { color: draft.tokens.ink });
+      fn(cur);
+      draft.customPattern = PH.normalizeCustomPattern(cur);
+    }, { commit, rerenderInspector: rerender, raf: !commit });
+    document.getElementById('ts-pat-color')?.addEventListener('input', (e) => editPat((p) => { p.color = e.target.value; }, false, false));
+    document.getElementById('ts-pat-color')?.addEventListener('change', (e) => editPat((p) => { p.color = e.target.value; }));
+    bindRange('ts-pat-opacity', '%', (v) => editPat((p) => { p.opacity = v; }, false, false), (v) => editPat((p) => { p.opacity = v; }));
+    bindRange('ts-pat-size', 'px', (v) => editPat((p) => { p.size = v; }, false, false), (v) => editPat((p) => { p.size = v; }));
+    bindRange('ts-pat-spacing', 'px', (v) => editPat((p) => { p.spacing = v; }, false, false), (v) => editPat((p) => { p.spacing = v; }));
+    bindRange('ts-pat-angle', '°', (v) => editPat((p) => { p.angle = v; }, false, false), (v) => editPat((p) => { p.angle = v; }));
+    bindRange('ts-pat-weight', 'px', (v) => editPat((p) => { p.weight = v; }, false, false), (v) => editPat((p) => { p.weight = v; }));
+    document.getElementById('ts-grid-enabled')?.addEventListener('change', (e) => mutateDraft((draft) => { draft.layoutGrid.enabled = e.target.checked; syncPreviewChrome(); }));
+    inspectorBody.querySelectorAll('[data-grid-kind]').forEach((btn) => btn.addEventListener('click', () => mutateDraft((draft) => { draft.layoutGrid.kind = btn.dataset.gridKind; draft.layoutGrid.enabled = true; syncPreviewChrome(); })));
+    bindRange('ts-grid-spacing', 'px', (v) => mutateDraft((draft) => { draft.layoutGrid.spacing = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.layoutGrid.spacing = v; }));
+    bindRange('ts-grid-cols', '', (v) => mutateDraft((draft) => { draft.layoutGrid.columns = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.layoutGrid.columns = v; }));
+    document.getElementById('ts-grid-color')?.addEventListener('input', (e) => mutateDraft((draft) => { draft.layoutGrid.color = e.target.value; }, { commit: false, rerenderInspector: false, raf: true }));
+    document.getElementById('ts-grid-color')?.addEventListener('change', (e) => mutateDraft((draft) => { draft.layoutGrid.color = e.target.value; }));
+    bindRange('ts-grid-opacity', '%', (v) => mutateDraft((draft) => { draft.layoutGrid.opacity = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.layoutGrid.opacity = v; }));
 
-    document.getElementById('ts-grid-enabled')?.addEventListener('change', (e) => {
-      mutateDraft((d) => { d.layoutGrid.enabled = e.target.checked; });
-      syncPreviewChrome();
+    // DECORATIONS & GLOW QUICK EDITOR
+    document.getElementById('ts-decor-show-all')?.addEventListener('click', () => { state.focusedGlow = false; renderInspector(); });
+    inspectorBody.querySelectorAll('[data-jump-ambient]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ref = btn.dataset.jumpAmbient;
+        if (ref.startsWith('decor:')) {
+          state.selectedDecorId = ref.slice(6);
+          state.focusedGlow = true;
+          renderInspector();
+        } else if (ref.startsWith('cv-stop:')) {
+          state.focusedStopIdx = Number(ref.slice(8));
+          state.section = 'background';
+          syncPreviewChrome();
+          renderInspector();
+        } else {
+          state.section = 'background';
+          syncPreviewChrome();
+          renderInspector();
+        }
+      });
     });
-    inspectorBody.querySelectorAll('[data-grid-kind]').forEach((btn) => {
-      btn.addEventListener('click', () => mutateDraft((d) => { d.layoutGrid.kind = btn.dataset.gridKind; d.layoutGrid.enabled = true; }));
-    });
-    bindRange('ts-grid-spacing', 'px', (v) => mutateDraft((d) => { d.layoutGrid.spacing = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.layoutGrid.spacing = v; }));
-    bindRange('ts-grid-cols', '', (v) => mutateDraft((d) => { d.layoutGrid.columns = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.layoutGrid.columns = v; }));
-    document.getElementById('ts-grid-color')?.addEventListener('input', (e) => mutateDraft((d) => { d.layoutGrid.color = e.target.value; }, { commit: false, rerenderInspector: false }));
-    document.getElementById('ts-grid-color')?.addEventListener('change', (e) => mutateDraft((d) => { d.layoutGrid.color = e.target.value; }));
-    bindRange('ts-grid-opacity', '%', (v) => mutateDraft((d) => { d.layoutGrid.opacity = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.layoutGrid.opacity = v; }));
-
-    // DECORATIONS
     inspectorBody.querySelectorAll('[data-comp-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const presetId = btn.dataset.compId;
-        mutateDraft((d) => {
-          d.decorations = TSH.instantiateComposition(presetId, d);
-          state.selectedDecorId = d.decorations[0]?.id || null;
+        mutateDraft((draft) => {
+          draft.decorations = TSH.instantiateComposition(btn.dataset.compId, draft);
+          state.selectedDecorId = draft.decorations[0]?.id || null;
+          state.focusedGlow = false;
         });
-        setStatus(`Applied editable "${btn.textContent}" composition.`);
       });
     });
-    inspectorBody.querySelectorAll('[data-decor-cat]').forEach((btn) => {
-      btn.addEventListener('click', () => { state.decorCategory = btn.dataset.decorCat; renderInspector(); });
-    });
+    inspectorBody.querySelectorAll('[data-decor-cat]').forEach((btn) => btn.addEventListener('click', () => { state.decorCategory = btn.dataset.decorCat; renderInspector(); }));
     inspectorBody.querySelectorAll('[data-add-decor]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        mutateDraft((d) => {
-          if (d.decorations.length >= TSH.MAX_DECORATIONS) {
-            setStatus(`Maximum ${TSH.MAX_DECORATIONS} decorative layers reached.`);
-            return;
-          }
-          const layer = TSH.createDecorationLayer(btn.dataset.addDecor, d);
-          d.decorations.push(layer);
+        mutateDraft((draft) => {
+          const layer = TSH.createDecorationLayer(btn.dataset.addDecor, draft);
+          draft.decorations = [...draft.decorations, layer];
           state.selectedDecorId = layer.id;
         });
       });
     });
-    document.getElementById('ts-decor-clear')?.addEventListener('click', () => {
-      mutateDraft((d) => { d.decorations = []; state.selectedDecorId = null; });
-    });
+    document.getElementById('ts-decor-clear')?.addEventListener('click', () => mutateDraft((draft) => { draft.decorations = []; state.selectedDecorId = null; state.focusedGlow = false; }));
     inspectorBody.querySelectorAll('[data-select-decor]').forEach((el) => {
       el.addEventListener('click', (e) => {
-        if (e.target.closest('.ts-layer-acts')) return;
+        if (e.target.closest('[data-decor-up],[data-decor-dn],[data-decor-vis],[data-decor-lock],[data-decor-dup],[data-decor-del]')) return;
         state.selectedDecorId = el.dataset.selectDecor;
         renderInspector();
       });
     });
-    inspectorBody.querySelectorAll('[data-decor-up]').forEach((btn) => {
-      btn.addEventListener('click', () => mutateDraft((d) => {
-        const i = Number(btn.dataset.decorUp);
-        if (i < d.decorations.length - 1) [d.decorations[i], d.decorations[i + 1]] = [d.decorations[i + 1], d.decorations[i]];
-      }));
-    });
-    inspectorBody.querySelectorAll('[data-decor-dn]').forEach((btn) => {
-      btn.addEventListener('click', () => mutateDraft((d) => {
-        const i = Number(btn.dataset.decorDn);
-        if (i > 0) [d.decorations[i], d.decorations[i - 1]] = [d.decorations[i - 1], d.decorations[i]];
-      }));
-    });
-    inspectorBody.querySelectorAll('[data-decor-vis]').forEach((btn) => {
-      btn.addEventListener('click', () => mutateDraft((d) => {
-        const l = d.decorations.find((x) => x.id === btn.dataset.decorVis);
-        if (l) l.visible = !l.visible;
-      }));
-    });
-    inspectorBody.querySelectorAll('[data-decor-lock]').forEach((btn) => {
-      btn.addEventListener('click', () => mutateDraft((d) => {
-        const l = d.decorations.find((x) => x.id === btn.dataset.decorLock);
-        if (l) l.locked = !l.locked;
-      }));
-    });
-    inspectorBody.querySelectorAll('[data-decor-dup]').forEach((btn) => {
-      btn.addEventListener('click', () => mutateDraft((d) => {
-        const l = d.decorations.find((x) => x.id === btn.dataset.decorDup);
-        if (!l || d.decorations.length >= TSH.MAX_DECORATIONS) return;
-        const copy = clone(l);
-        copy.id = `dec-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
-        copy.label = `${l.label} Copy`.slice(0, 60);
-        copy.x = Math.min(110, l.x + 4);
-        copy.y = Math.min(110, l.y + 4);
-        copy.locked = false;
-        d.decorations.push(copy);
-        state.selectedDecorId = copy.id;
-      }));
-    });
-    inspectorBody.querySelectorAll('[data-decor-del]').forEach((btn) => {
-      btn.addEventListener('click', () => mutateDraft((d) => {
-        const id = btn.dataset.decorDel;
-        d.decorations = d.decorations.filter((x) => x.id !== id);
-        if (state.selectedDecorId === id) state.selectedDecorId = d.decorations[0]?.id || null;
-      }));
-    });
+    inspectorBody.querySelectorAll('[data-decor-up]').forEach((btn) => btn.addEventListener('click', () => mutateDraft((draft) => {
+      const i = Number(btn.dataset.decorUp);
+      if (i < draft.decorations.length - 1) [draft.decorations[i], draft.decorations[i + 1]] = [draft.decorations[i + 1], draft.decorations[i]];
+    })));
+    inspectorBody.querySelectorAll('[data-decor-dn]').forEach((btn) => btn.addEventListener('click', () => mutateDraft((draft) => {
+      const i = Number(btn.dataset.decorDn);
+      if (i > 0) [draft.decorations[i], draft.decorations[i - 1]] = [draft.decorations[i - 1], draft.decorations[i]];
+    })));
+    inspectorBody.querySelectorAll('[data-decor-vis]').forEach((btn) => btn.addEventListener('click', () => mutateDraft((draft) => {
+      const l = draft.decorations.find((x) => x.id === btn.dataset.decorVis);
+      if (l) l.visible = !l.visible;
+    })));
+    inspectorBody.querySelectorAll('[data-decor-lock]').forEach((btn) => btn.addEventListener('click', () => mutateDraft((draft) => {
+      const l = draft.decorations.find((x) => x.id === btn.dataset.decorLock);
+      if (l) l.locked = !l.locked;
+    })));
+    inspectorBody.querySelectorAll('[data-decor-dup]').forEach((btn) => btn.addEventListener('click', () => mutateDraft((draft) => {
+      const src = draft.decorations.find((x) => x.id === btn.dataset.decorDup);
+      if (!src) return;
+      const copy = { ...clone(src), id: `dec-${Date.now().toString(36)}`, x: Math.min(95, src.x + 4), y: Math.min(95, src.y + 4) };
+      draft.decorations.push(copy);
+      state.selectedDecorId = copy.id;
+    })));
+    inspectorBody.querySelectorAll('[data-decor-del]').forEach((btn) => btn.addEventListener('click', () => mutateDraft((draft) => {
+      draft.decorations = draft.decorations.filter((x) => x.id !== btn.dataset.decorDel);
+      if (state.selectedDecorId === btn.dataset.decorDel) { state.selectedDecorId = draft.decorations[0]?.id || null; state.focusedGlow = false; }
+    })));
 
-    const editSel = (fn, commit = true, rerender = true) =>
-      mutateDraft((d) => {
-        const l = d.decorations.find((x) => x.id === state.selectedDecorId);
-        if (l && !l.locked) fn(l, d);
-      }, { commit, rerenderInspector: rerender });
-
+    const editSel = (fn, commit = true, rerender = true) => {
+      if (!state.selectedDecorId) return;
+      mutateDraft((draft) => {
+        const l = draft.decorations.find((x) => x.id === state.selectedDecorId);
+        if (l && !l.locked) fn(l, draft);
+      }, { commit, rerenderInspector: rerender, raf: !commit });
+    };
+    document.getElementById('ts-dl-vis-toggle')?.addEventListener('change', (e) => editSel((l) => { l.visible = e.target.checked; }));
     document.getElementById('ts-dl-label')?.addEventListener('change', (e) => editSel((l) => { l.label = e.target.value; }));
+    document.getElementById('ts-dl-follow-theme')?.addEventListener('change', (e) => editSel((l, draft) => {
+      if (e.target.checked) {
+        l.colorRole = 'accent';
+        l.color = TH.resolveSemanticColorHex('accent', draft, draft.tokens.accent);
+      } else {
+        l.colorRole = 'fixed';
+      }
+    }));
+    inspectorBody.querySelector('[data-dl-role]')?.addEventListener('change', (e) => editSel((l, draft) => {
+      l.colorRole = e.target.value;
+      if (e.target.value !== 'fixed') {
+        l.color = TH.resolveSemanticColorHex(e.target.value, draft, draft.tokens.accent);
+        if (l.gradient?.stops?.[0]) l.gradient.stops[0].color = l.color;
+      }
+    }));
+    const applyLayerColor = (val, commit) => editSel((l) => {
+      l.color = val;
+      l.colorRole = 'fixed';
+      if (l.gradient?.stops?.[0]) {
+        l.gradient.stops[0].color = val;
+        delete l.gradient.stops[0].colorRole;
+      }
+    }, commit, commit);
+    document.getElementById('ts-dl-color')?.addEventListener('input', (e) => {
+      const chip = e.target.nextElementSibling;
+      if (chip) chip.textContent = e.target.value.toUpperCase();
+      applyLayerColor(e.target.value, false);
+    });
+    document.getElementById('ts-dl-color')?.addEventListener('change', (e) => applyLayerColor(e.target.value, true));
+    document.getElementById('ts-dl-reset')?.addEventListener('click', () => {
+      const origLayer = state.session?.appliedSnapshot?.decorations?.find((x) => x.id === state.selectedDecorId);
+      if (origLayer) editSel((l) => { Object.assign(l, clone(origLayer)); });
+      else editSel((l, draft) => { l.opacity = 42; l.blur = 40; l.colorRole = 'accent'; l.color = draft.tokens.accent; });
+      setStatus('Reset decoration layer.');
+    });
     bindRange('ts-dl-x', '%', (v) => editSel((l) => { l.x = v; }, false, false), (v) => editSel((l) => { l.x = v; }));
     bindRange('ts-dl-y', '%', (v) => editSel((l) => { l.y = v; }, false, false), (v) => editSel((l) => { l.y = v; }));
     bindRange('ts-dl-w', '%', (v) => editSel((l) => { l.w = v; }, false, false), (v) => editSel((l) => { l.w = v; }));
     bindRange('ts-dl-h', '%', (v) => editSel((l) => { l.h = v; }, false, false), (v) => editSel((l) => { l.h = v; }));
+    bindRange('ts-dl-size', '%', (v) => editSel((l) => { l.w = v; l.h = Math.min(180, Math.round(v * 1.15)); }, false, false), (v) => editSel((l) => { l.w = v; l.h = Math.min(180, Math.round(v * 1.15)); }));
     bindRange('ts-dl-rot', '°', (v) => editSel((l) => { l.rotation = v; }, false, false), (v) => editSel((l) => { l.rotation = v; }));
     bindRange('ts-dl-op', '%', (v) => editSel((l) => { l.opacity = v; }, false, false), (v) => editSel((l) => { l.opacity = v; }));
     bindRange('ts-dl-blur', 'px', (v) => editSel((l) => { l.blur = v; }, false, false), (v) => editSel((l) => { l.blur = v; }));
-    inspectorBody.querySelectorAll('[data-dl-fill]').forEach((btn) => {
-      btn.addEventListener('click', () => editSel((l) => { l.fillMode = btn.dataset.dlFill; l.gradient.type = btn.dataset.dlFill === 'radial' ? 'radial' : 'linear'; }));
-    });
-    inspectorBody.querySelector('[data-dl-role]')?.addEventListener('change', (e) => {
-      editSel((l, d) => {
-        l.colorRole = e.target.value;
-        if (e.target.value !== 'fixed') l.color = TH.resolveSemanticColorHex(e.target.value, d, l.color);
-      });
-    });
-    document.getElementById('ts-dl-color')?.addEventListener('input', (e) => editSel((l) => { l.colorRole = 'fixed'; l.color = e.target.value; }, false, false));
-    document.getElementById('ts-dl-color')?.addEventListener('change', (e) => editSel((l) => { l.colorRole = 'fixed'; l.color = e.target.value; }));
+    inspectorBody.querySelectorAll('[data-dl-fill]').forEach((btn) => btn.addEventListener('click', () => editSel((l) => { l.fillMode = btn.dataset.dlFill; })));
     bindRange('ts-dl-gangle', '°', (v) => editSel((l) => { l.gradient.angle = v; }, false, false), (v) => editSel((l) => { l.gradient.angle = v; }));
     inspectorBody.querySelectorAll('[data-dl-stop-col]').forEach((inp) => {
       const i = Number(inp.dataset.dlStopCol);
@@ -1455,124 +1337,224 @@ export function mountThemeStudioUI(ctx) {
     });
     inspectorBody.querySelectorAll('[data-dl-stop-pos]').forEach((inp) => {
       const i = Number(inp.dataset.dlStopPos);
-      inp.addEventListener('input', () => {
-        const v = Number(inp.value);
-        inp.nextElementSibling.textContent = `${v}%`;
-        editSel((l) => { l.gradient.stops[i].pos = v; }, false, false);
-      });
+      inp.addEventListener('input', () => { const v = Number(inp.value); inp.nextElementSibling.textContent = `${v}%`; editSel((l) => { l.gradient.stops[i].pos = v; }, false, false); });
       inp.addEventListener('change', () => editSel((l) => { l.gradient.stops[i].pos = Number(inp.value); }));
     });
-    inspectorBody.querySelectorAll('[data-dl-stop-del]').forEach((btn) => {
-      btn.addEventListener('click', () => editSel((l) => { l.gradient.stops.splice(Number(btn.dataset.dlStopDel), 1); }));
-    });
-    document.getElementById('ts-dl-stop-add')?.addEventListener('click', () => {
-      editSel((l, d) => { l.gradient.stops.push({ color: d.tokens.ink, pos: 50 }); });
-    });
+    inspectorBody.querySelectorAll('[data-dl-stop-del]').forEach((btn) => btn.addEventListener('click', () => editSel((l) => { l.gradient.stops.splice(Number(btn.dataset.dlStopDel), 1); })));
+    document.getElementById('ts-dl-stop-add')?.addEventListener('click', () => editSel((l, draft) => { l.gradient.stops.push({ color: draft.tokens.ink, pos: 50 }); }));
     bindRange('ts-dl-points', '', (v) => editSel((l) => { l.shapeConfig.points = v; }, false, false), (v) => editSel((l) => { l.shapeConfig.points = v; }));
     bindRange('ts-dl-inner', '%', (v) => editSel((l) => { l.shapeConfig.innerRatio = v / 100; }, false, false), (v) => editSel((l) => { l.shapeConfig.innerRatio = v / 100; }));
     bindRange('ts-dl-stroke', 'px', (v) => editSel((l) => { l.shapeConfig.strokeWidth = v; }, false, false), (v) => editSel((l) => { l.shapeConfig.strokeWidth = v; }));
     bindRange('ts-dl-sweep', '°', (v) => editSel((l) => { l.shapeConfig.sweep = v; }, false, false), (v) => editSel((l) => { l.shapeConfig.sweep = v; }));
     bindRange('ts-dl-count', '', (v) => editSel((l) => { l.shapeConfig.count = v; }, false, false), (v) => editSel((l) => { l.shapeConfig.count = v; }));
-    document.getElementById('ts-details-shape-anim')?.addEventListener('toggle', (e) => {
-      state.shapeAnimOpen = !!e.currentTarget.open;
-    });
+    document.getElementById('ts-details-shape-anim')?.addEventListener('toggle', (e) => { state.shapeAnimOpen = Boolean(e.currentTarget.open); });
     document.getElementById('ts-dl-anim')?.addEventListener('change', (e) => {
       state.shapeAnimOpen = true;
-      editSel((l) => {
-        const nextPreset = e.target.value;
-        l.animation = {
-          duration: l.animation?.duration ?? 8,
-          delay: l.animation?.delay ?? 0,
-          ...l.animation,
-          preset: nextPreset,
-        };
-      });
+      editSel((l) => { l.animation = { duration: l.animation?.duration ?? 8, delay: l.animation?.delay ?? 0, ...l.animation, preset: e.target.value }; });
     });
     bindRange('ts-dl-anim-dur', 's', (v) => editSel((l) => { l.animation = { ...(l.animation || { preset: 'float', delay: 0 }), duration: v }; }, false, false), (v) => editSel((l) => { l.animation = { ...(l.animation || { preset: 'float', delay: 0 }), duration: v }; }));
     bindRange('ts-dl-anim-delay', 's', (v) => editSel((l) => { l.animation = { ...(l.animation || { preset: 'float', duration: 8 }), delay: v }; }, false, false), (v) => editSel((l) => { l.animation = { ...(l.animation || { preset: 'float', duration: 8 }), delay: v }; }));
 
-    // MOTION
-    document.getElementById('ts-mot-enabled')?.addEventListener('change', (e) => {
-      mutateDraft((d) => {
-        d.motion.enabled = e.target.checked;
-        if (e.target.checked && d.motion.preset === 'none') d.motion.preset = 'aurora-flow';
-      });
-    });
-    inspectorBody.querySelectorAll('[data-motion-preset]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        mutateDraft((d) => { d.motion.preset = btn.dataset.motionPreset; d.motion.enabled = true; });
-        state.animatedMode = true;
-        state.playing = true;
-        syncPreviewChrome();
-        renderPreview();
-      });
-    });
+    // FONTS
+    inspectorBody.querySelectorAll('[data-font-combo]').forEach((btn) => btn.addEventListener('click', () => {
+      const c = TSH.FONT_COMBO_PRESETS.find((x) => x.id === btn.dataset.fontCombo);
+      if (!c) return;
+      mutateDraft((draft) => { Object.assign(draft.typography, { headingFont: c.headingFont, bodyFont: c.bodyFont, monoFont: c.monoFont, headingWeight: c.headingWeight, bodyWeight: c.bodyWeight, lineHeight: c.lineHeight, letterSpacing: c.letterSpacing }); });
+    }));
+    document.getElementById('ts-ty-hfont')?.addEventListener('change', (e) => mutateDraft((draft) => { draft.typography.headingFont = e.target.value; }));
+    document.getElementById('ts-ty-bfont')?.addEventListener('change', (e) => mutateDraft((draft) => { draft.typography.bodyFont = e.target.value; }));
+    document.getElementById('ts-ty-mfont')?.addEventListener('change', (e) => mutateDraft((draft) => { draft.typography.monoFont = e.target.value; }));
+    inspectorBody.querySelectorAll('[data-font-scale]').forEach((btn) => btn.addEventListener('click', () => {
+      const sc = btn.dataset.fontScale === 'sm' ? 0.88 : btn.dataset.fontScale === 'lg' ? 1.15 : 1.0;
+      mutateDraft((draft) => { draft.typography.bodyScale = sc; draft.typography.headingScale = sc; });
+    }));
+    inspectorBody.querySelectorAll('[data-hweight]').forEach((btn) => btn.addEventListener('click', () => mutateDraft((draft) => { draft.typography.headingWeight = Number(btn.dataset.hweight); })));
+    bindRange('ts-ty-hw', '', (v) => mutateDraft((draft) => { draft.typography.headingWeight = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.typography.headingWeight = v; }));
+    bindRange('ts-ty-bw', '', (v) => mutateDraft((draft) => { draft.typography.bodyWeight = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.typography.bodyWeight = v; }));
+    bindRange('ts-ty-hs', '×', (v) => mutateDraft((draft) => { draft.typography.headingScale = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.typography.headingScale = v; }));
+    bindRange('ts-ty-bs', '×', (v) => mutateDraft((draft) => { draft.typography.bodyScale = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.typography.bodyScale = v; }));
+    bindRange('ts-ty-lh', '', (v) => mutateDraft((draft) => { draft.typography.lineHeight = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.typography.lineHeight = v; }));
+    bindRange('ts-ty-ls', 'em', (v) => mutateDraft((draft) => { draft.typography.letterSpacing = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.typography.letterSpacing = v; }));
+
+    // SHAPES & CARDS
+    bindRange('ts-geo-rad', 'px', (v) => mutateDraft((draft) => { draft.geometry.radius = v; draft.radius = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.geometry.radius = v; draft.radius = v; }));
+    bindRange('ts-geo-bw', 'px', (v) => mutateDraft((draft) => { draft.geometry.borderWidth = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.geometry.borderWidth = v; }));
+    inspectorBody.querySelectorAll('[data-geo-shadow]').forEach((btn) => btn.addEventListener('click', () => mutateDraft((draft) => {
+      draft.geometry.shadowStyle = btn.dataset.geoShadow;
+      if (btn.dataset.geoShadow === 'none') draft.shadow = 0;
+      else if (draft.geometry.shadowIntensity < 10) { draft.geometry.shadowIntensity = 40; draft.shadow = 3; }
+    })));
+    bindRange('ts-geo-si', '%', (v) => mutateDraft((draft) => { draft.geometry.shadowIntensity = v; draft.shadow = Math.round((v / 100) * 6); }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.geometry.shadowIntensity = v; draft.shadow = Math.round((v / 100) * 6); }));
+    document.getElementById('ts-geo-card')?.addEventListener('change', (e) => mutateDraft((draft) => { draft.geometry.cardStyle = e.target.value; }));
+    document.getElementById('ts-geo-btn')?.addEventListener('change', (e) => mutateDraft((draft) => { draft.geometry.buttonStyle = e.target.value; }));
+    document.getElementById('ts-geo-inp')?.addEventListener('change', (e) => mutateDraft((draft) => { draft.geometry.inputStyle = e.target.value; }));
+    document.getElementById('ts-geo-div')?.addEventListener('change', (e) => mutateDraft((draft) => { draft.geometry.dividerStyle = e.target.value; }));
+    bindRange('ts-geo-sp', '×', (v) => mutateDraft((draft) => { draft.geometry.spacingScale = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.geometry.spacingScale = v; }));
+
+    // ANIMATION
+    document.getElementById('ts-mot-enabled')?.addEventListener('change', (e) => mutateDraft((draft) => {
+      draft.motion.enabled = e.target.checked;
+      if (e.target.checked && draft.motion.preset === 'none') draft.motion.preset = 'aurora-flow';
+    }));
+    inspectorBody.querySelectorAll('[data-motion-preset]').forEach((btn) => btn.addEventListener('click', () => {
+      mutateDraft((draft) => { draft.motion.preset = btn.dataset.motionPreset; draft.motion.enabled = true; });
+      state.animatedMode = true; state.playing = true; syncPreviewChrome(); renderPreview();
+    }));
     document.getElementById('ts-mot-play')?.addEventListener('click', () => { state.animatedMode = true; state.playing = true; syncPreviewChrome(); renderPreview(); renderInspector(); });
     document.getElementById('ts-mot-pause')?.addEventListener('click', () => { state.animatedMode = true; state.playing = false; syncPreviewChrome(); renderPreview(); renderInspector(); });
     document.getElementById('ts-mot-static')?.addEventListener('click', () => { state.animatedMode = false; syncPreviewChrome(); renderPreview(); renderInspector(); });
-    bindRange('ts-mot-speed', '×', (v) => mutateDraft((d) => { d.motion.speed = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.motion.speed = v; }));
-    bindRange('ts-mot-intensity', '%', (v) => mutateDraft((d) => { d.motion.intensity = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.motion.intensity = v; }));
-    bindRange('ts-mot-duration', 's', (v) => mutateDraft((d) => { d.motion.duration = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.motion.duration = v; }));
-    document.getElementById('ts-mot-dir')?.addEventListener('change', (e) => mutateDraft((d) => { d.motion.direction = e.target.value; }));
-    document.getElementById('ts-mot-style')?.addEventListener('change', (e) => mutateDraft((d) => { d.motion.style = e.target.value; }));
+    bindRange('ts-mot-speed', '×', (v) => mutateDraft((draft) => { draft.motion.speed = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.motion.speed = v; }));
+    bindRange('ts-mot-intensity', '%', (v) => mutateDraft((draft) => { draft.motion.intensity = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.motion.intensity = v; }));
+    bindRange('ts-mot-duration', 's', (v) => mutateDraft((draft) => { draft.motion.duration = v; }, { commit: false, rerenderInspector: false, raf: true }), (v) => mutateDraft((draft) => { draft.motion.duration = v; }));
+    document.getElementById('ts-mot-dir')?.addEventListener('change', (e) => mutateDraft((draft) => { draft.motion.direction = e.target.value; }));
+    document.getElementById('ts-mot-style')?.addEventListener('change', (e) => mutateDraft((draft) => { draft.motion.style = e.target.value; }));
 
-    // TYPOGRAPHY
-    inspectorBody.querySelectorAll('[data-font-combo]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const combo = TSH.FONT_COMBO_PRESETS.find((c) => c.id === btn.dataset.fontCombo);
-        if (!combo) return;
-        mutateDraft((d) => {
-          d.typography = {
-            ...d.typography,
-            headingFont: combo.headingFont,
-            bodyFont: combo.bodyFont,
-            monoFont: combo.monoFont,
-            headingWeight: combo.headingWeight,
-            bodyWeight: combo.bodyWeight,
-            lineHeight: combo.lineHeight,
-            letterSpacing: combo.letterSpacing,
-          };
+    // MY THEMES
+    inspectorBody.querySelectorAll('[data-mytheme-open]').forEach((b) => b.addEventListener('click', () => {
+      const th = loadCustomThemes()[Number(b.dataset.mythemeOpen)];
+      if (!th) return;
+      pushHistorySnapshot(history, getDraft());
+      state.session.draft = normalizeDraft(th);
+      markDraftSaved(state.session, state.session.draft);
+      state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
+      if (nameInput) nameInput.value = state.session.draft.name || '';
+      syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();
+      setStatus(`Loaded "${state.session.draft.name}".`);
+    }));
+    inspectorBody.querySelectorAll('[data-mytheme-del]').forEach((b) => b.addEventListener('click', () => {
+      const list = loadCustomThemes();
+      const idx = Number(b.dataset.mythemeDel);
+      const nm = list[idx]?.name || 'theme';
+      list.splice(idx, 1);
+      if (saveCustomThemes(list) === false) return setStatus('Storage unavailable. Could not delete theme.', true);
+      renderSavedThemesList();
+      renderCustomThemesRail?.();
+      renderInspector();
+      setStatus(`Deleted "${nm}".`);
+    }));
+  }
+
+  // Click / hover / keyboard-to-customize directly inside preview stage
+  listen(previewStage, 'mousemove', (e) => {
+    if (state.interactMode || !hoverBadge) return;
+    const hit = e.target.closest?.('[data-bind-kind]');
+    if (hit && previewStage.contains(hit)) {
+      const rect = previewStage.getBoundingClientRect();
+      hoverBadge.hidden = false;
+      hoverBadge.textContent = hit.dataset.bindLabel || hit.dataset.bindKind;
+      hoverBadge.style.left = `${Math.min(rect.width - 110, Math.max(8, e.clientX - rect.left + 12))}px`;
+      hoverBadge.style.top = `${Math.max(8, e.clientY - rect.top - 26)}px`;
+    } else {
+      hoverBadge.hidden = true;
+    }
+  });
+  listen(previewStage, 'mouseleave', () => { if (hoverBadge) hoverBadge.hidden = true; });
+  listen(previewStage, 'click', (e) => {
+    if (state.interactMode) return;
+    if (layerChooser) layerChooser.hidden = true;
+    const hit = e.target.closest?.('[data-bind-kind]');
+    if (hit && previewStage.contains(hit)) {
+      e.preventDefault();
+      e.stopPropagation();
+      activatePreviewBinding(hit.dataset.bindKind);
+      return;
+    }
+    const ambient = detectAmbientEffects(getDraft());
+    if (ambient.length === 1) {
+      activatePreviewBinding('glow', ambient[0]);
+    } else if (ambient.length > 1 && layerChooser) {
+      layerChooser.innerHTML = `<div class="ts-sec-label" style="padding:4px 8px;margin:0">Select layer</div>` +
+        ambient.map((ef) => `<button type="button" role="menuitem" data-pick-ambient="${esc(ef.id)}">${esc(ef.label)}</button>`).join('') +
+        `<button type="button" role="menuitem" data-pick-bg="1">Slide Background</button>`;
+      layerChooser.hidden = false;
+      layerChooser.querySelectorAll('[data-pick-ambient]').forEach((b) => {
+        b.addEventListener('click', () => {
+          layerChooser.hidden = true;
+          const ef = ambient.find((x) => x.id === b.dataset.pickAmbient);
+          if (ef) activatePreviewBinding('glow', ef);
         });
       });
-    });
-    document.getElementById('ts-ty-hfont')?.addEventListener('change', (e) => mutateDraft((d) => { d.typography.headingFont = e.target.value; }));
-    document.getElementById('ts-ty-bfont')?.addEventListener('change', (e) => mutateDraft((d) => { d.typography.bodyFont = e.target.value; }));
-    document.getElementById('ts-ty-mfont')?.addEventListener('change', (e) => mutateDraft((d) => { d.typography.monoFont = e.target.value; }));
-    bindRange('ts-ty-hw', '', (v) => mutateDraft((d) => { d.typography.headingWeight = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.typography.headingWeight = v; }));
-    bindRange('ts-ty-bw', '', (v) => mutateDraft((d) => { d.typography.bodyWeight = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.typography.bodyWeight = v; }));
-    bindRange('ts-ty-hs', '×', (v) => mutateDraft((d) => { d.typography.headingScale = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.typography.headingScale = v; }));
-    bindRange('ts-ty-bs', '×', (v) => mutateDraft((d) => { d.typography.bodyScale = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.typography.bodyScale = v; }));
-    bindRange('ts-ty-lh', '', (v) => mutateDraft((d) => { d.typography.lineHeight = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.typography.lineHeight = v; }));
-    bindRange('ts-ty-ls', 'em', (v) => mutateDraft((d) => { d.typography.letterSpacing = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.typography.letterSpacing = v; }));
+      layerChooser.querySelector('[data-pick-bg]')?.addEventListener('click', () => {
+        layerChooser.hidden = true;
+        activatePreviewBinding('background');
+      });
+    } else {
+      activatePreviewBinding('background');
+    }
+  });
 
-    // GEOMETRY
-    bindRange('ts-geo-rad', 'px', (v) => mutateDraft((d) => { d.geometry.radius = v; d.radius = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.geometry.radius = v; d.radius = v; }));
-    bindRange('ts-geo-bw', 'px', (v) => mutateDraft((d) => { d.geometry.borderWidth = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.geometry.borderWidth = v; }));
-    inspectorBody.querySelectorAll('[data-geo-shadow]').forEach((btn) => {
-      btn.addEventListener('click', () => mutateDraft((d) => {
-        d.geometry.shadowStyle = btn.dataset.geoShadow;
-        if (btn.dataset.geoShadow === 'none') d.shadow = 0;
-        else if (d.geometry.shadowIntensity < 10) { d.geometry.shadowIntensity = 40; d.shadow = 3; }
-      }));
-    });
-    bindRange('ts-geo-si', '%', (v) => mutateDraft((d) => { d.geometry.shadowIntensity = v; d.shadow = Math.round((v / 100) * 6); }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.geometry.shadowIntensity = v; d.shadow = Math.round((v / 100) * 6); }));
-    document.getElementById('ts-geo-card')?.addEventListener('change', (e) => mutateDraft((d) => { d.geometry.cardStyle = e.target.value; }));
-    document.getElementById('ts-geo-btn')?.addEventListener('change', (e) => mutateDraft((d) => { d.geometry.buttonStyle = e.target.value; }));
-    document.getElementById('ts-geo-inp')?.addEventListener('change', (e) => mutateDraft((d) => { d.geometry.inputStyle = e.target.value; }));
-    document.getElementById('ts-geo-div')?.addEventListener('change', (e) => mutateDraft((d) => { d.geometry.dividerStyle = e.target.value; }));
-    bindRange('ts-geo-sp', '×', (v) => mutateDraft((d) => { d.geometry.spacingScale = v; }, { commit: false, rerenderInspector: false }), (v) => mutateDraft((d) => { d.geometry.spacingScale = v; }));
+  function closeNow() {
+    cleanupMySlides();
+    state.open = false;
+    state.focusedGlow = false;
+    if (overflowMenu) overflowMenu.hidden = true;
+    if (overflowBtn) overflowBtn.setAttribute('aria-expanded', 'false');
+    if (layerChooser) layerChooser.hidden = true;
+    if (unsavedDialog) unsavedDialog.hidden = true;
+    modal.classList.remove('open', 'is-expanded-preview');
+    if (state.openerEl && typeof state.openerEl.focus === 'function') {
+      try { state.openerEl.focus(); } catch {}
+    }
+    state.openerEl = null;
+  }
+
+  function saveCurrentTheme() {
+    const d = getDraft();
+    if (!d) return false;
+    commitPendingRename();
+    const rawName = String(nameInput?.value || d.name || '').trim() || 'Custom Theme';
+    d.name = rawName;
+    if (!d.id) d.id = `custom-${Date.now().toString(36)}`;
+    const entry = TH.serializeCustomThemeEntry(rawName, d);
+    entry.themeStudio = true;
+    const list = loadCustomThemes();
+    const idx = list.findIndex((x) => (x.id && entry.id && x.id === entry.id) || String(x.name || '').toLowerCase() === rawName.toLowerCase());
+    if (idx >= 0) list[idx] = entry;
+    else list.push(entry);
+    if (saveCustomThemes(list) === false) {
+      setStatus('Could not save theme (storage unavailable or full). Your draft is still open — click Save to retry.', true);
+      return false;
+    }
+    markDraftSaved(state.session, d);
+    syncDirtyUi();
+    renderSavedThemesList();
+    renderCustomThemesRail?.();
+    if (state.section === 'my-themes') renderInspector();
+    setStatus(`Saved "${rawName}" to My Themes.`);
+    showToast?.(`SAVED THEME: ${rawName.toUpperCase()}`);
+    return true;
+  }
+
+  function requestClose() {
+    if (!state.session) return closeNow();
+    if (isDraftDirtyVsSaved(state.session) && isDraftDirtyVsApplied(state.session) && unsavedDialog) {
+      unsavedDialog.hidden = false;
+      document.getElementById('ts-unsaved-keep')?.focus();
+      return;
+    }
+    closeNow();
   }
 
   function openWithTheme(themeInput) {
+    state.openerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     state.open = true;
-    state.draft = normalizeDraft(themeInput || getActiveTheme());
-    state.initialDraft = clone(state.draft);
-    state.undoStack = [];
-    state.redoStack = [];
-    state.pendingSnap = null;
+    const normalized = normalizeDraft(themeInput || getActiveTheme());
+    const savedList = loadCustomThemes();
+    const matchingSaved = savedList.find((x) => x.id && normalized.id && x.id === normalized.id);
+    state.session = createDraftSession(normalized, matchingSaved ? normalizeDraft(matchingSaved) : null);
+    history.undoStack = [];
+    history.redoStack = [];
+    history.pendingSnap = null;
+    state.conflicts = [];
     state.expandedPreview = false;
-    state.selectedDecorId = state.draft.decorations[0]?.id || null;
-    if (nameInput) nameInput.value = state.draft.name || '';
+    state.sheetExpanded = false;
+    state.focusedGlow = false;
+    state.focusedStopIdx = null;
+    state.compareView = 'edited';
+    state.mySlidesSnap = typeof getDeckSlidesSnapshot === 'function' ? getDeckSlidesSnapshot() : [];
+    state.mySlideIdx = typeof getCurrentSlideIndex === 'function' ? Math.max(0, Math.min(state.mySlidesSnap.length - 1, getCurrentSlideIndex())) : 0;
+    state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
+    if (nameInput) nameInput.value = state.session.draft.name || '';
     modal.classList.add('open');
     renderNavAndTabs();
     renderSavedThemesList();
@@ -1580,191 +1562,236 @@ export function mountThemeStudioUI(ctx) {
     syncPreviewChrome();
     renderPreview();
     renderInspector();
-    setStatus('');
+    setStatus('Draft changes stay here until applied.');
   }
 
-  function close() {
-    state.open = false;
-    modal.classList.remove('open');
-    modal.classList.remove('is-expanded-preview');
-  }
-
-  // Header controls — route theme renaming through the existing pendingSnap/pushUndo history
-  // mechanism so typing creates a single undo/redo step on commit (change/blur/Save/Apply).
+  // Rename coalescing (single undo step)
   let nameStartSnap = null;
   const commitPendingRename = () => {
-    if (!state.draft || !nameStartSnap) return;
-    if (nameStartSnap.name !== state.draft.name) {
-      pushUndo(nameStartSnap);
-    }
+    const d = getDraft();
+    if (!d || !nameStartSnap) return;
+    if (nameStartSnap.name !== d.name) pushHistorySnapshot(history, nameStartSnap);
     nameStartSnap = null;
+    syncUndoButtons();
   };
-  listen(nameInput, 'focus', () => {
-    if (!state.draft) return;
-    if (!nameStartSnap) nameStartSnap = clone(state.draft);
-  });
+  listen(nameInput, 'focus', () => { if (!nameStartSnap && getDraft()) nameStartSnap = clone(getDraft()); });
   listen(nameInput, 'input', () => {
-    if (!state.draft) return;
-    if (!nameStartSnap) nameStartSnap = clone(state.draft);
-    state.draft.name = String(nameInput.value || '').slice(0, 80);
-    if (state.previewSlide === 'title') renderPreview();
+    const d = getDraft();
+    if (!d) return;
+    if (!nameStartSnap) nameStartSnap = clone(d);
+    d.name = String(nameInput.value || '').slice(0, 80);
+    if (state.previewSource === 'sample' && state.previewSlide === 'title') schedulePreviewRender();
+    syncDirtyUi();
   });
   listen(nameInput, 'change', commitPendingRename);
   listen(nameInput, 'blur', commitPendingRename);
-  listen(nameInput, 'keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      commitPendingRename();
-      nameInput?.blur();
-    }
+  listen(nameInput, 'keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commitPendingRename(); nameInput?.blur(); } });
+
+  // Overflow menu
+  listen(overflowBtn, 'click', (e) => {
+    e.stopPropagation();
+    const open = overflowMenu.hidden;
+    overflowMenu.hidden = !open;
+    overflowBtn.setAttribute('aria-expanded', String(open));
   });
+  listen(modal, 'click', (e) => {
+    if (overflowMenu && !overflowMenu.hidden && !e.target.closest?.('.ts-overflow-wrap')) {
+      overflowMenu.hidden = true;
+      overflowBtn?.setAttribute('aria-expanded', 'false');
+    }
+    if (e.target === modal) requestClose();
+  });
+
+  // Preview source, pager, compare, interact/customize
+  listen(document.getElementById('ts-src-my'), 'click', () => {
+    state.mySlidesSnap = typeof getDeckSlidesSnapshot === 'function' ? getDeckSlidesSnapshot() : [];
+    state.mySlideIdx = typeof getCurrentSlideIndex === 'function' ? Math.max(0, Math.min(state.mySlidesSnap.length - 1, getCurrentSlideIndex())) : 0;
+    state.previewSource = 'my';
+    syncPreviewChrome();
+    renderPreview();
+  });
+  listen(document.getElementById('ts-src-sample'), 'click', () => { state.previewSource = 'sample'; syncPreviewChrome(); renderPreview(); });
+  listen(document.getElementById('ts-slide-prev'), 'click', () => {
+    if (state.previewSource === 'my') {
+      const n = Math.max(1, state.mySlidesSnap.length);
+      state.mySlideIdx = (state.mySlideIdx - 1 + n) % n;
+    } else {
+      const i = SLIDE_PREVIEW_TABS.findIndex(([id]) => id === state.previewSlide);
+      state.previewSlide = SLIDE_PREVIEW_TABS[(i - 1 + SLIDE_PREVIEW_TABS.length) % SLIDE_PREVIEW_TABS.length][0];
+    }
+    syncPreviewChrome(); renderPreview();
+  });
+  listen(document.getElementById('ts-slide-next'), 'click', () => {
+    if (state.previewSource === 'my') {
+      const n = Math.max(1, state.mySlidesSnap.length);
+      state.mySlideIdx = (state.mySlideIdx + 1) % n;
+    } else {
+      const i = SLIDE_PREVIEW_TABS.findIndex(([id]) => id === state.previewSlide);
+      state.previewSlide = SLIDE_PREVIEW_TABS[(i + 1) % SLIDE_PREVIEW_TABS.length][0];
+    }
+    syncPreviewChrome(); renderPreview();
+  });
+  modal.querySelectorAll('[data-compare-view]').forEach((b) => listen(b, 'click', () => { state.compareView = b.dataset.compareView; syncPreviewChrome(); renderPreview(); }));
+  listen(document.getElementById('ts-pv-customize'), 'click', () => { state.interactMode = false; syncPreviewChrome(); });
+  listen(document.getElementById('ts-pv-interact'), 'click', () => { state.interactMode = true; if (hoverBadge) hoverBadge.hidden = true; syncPreviewChrome(); });
+
+  // Mobile sheet & bottom nav
+  listen(document.getElementById('ts-sheet-handle'), 'click', () => {
+    state.sheetExpanded = !state.sheetExpanded;
+    inspectorPane?.classList.toggle('is-sheet-open', state.sheetExpanded);
+  });
+  modal.querySelectorAll('#ts-mobile-bottom-nav [data-section]').forEach((b) => listen(b, 'click', () => {
+    state.section = b.dataset.section;
+    state.sheetExpanded = true;
+    syncPreviewChrome();
+    renderInspector();
+  }));
+  listen(document.getElementById('ts-mobile-more'), 'click', () => {
+    state.section = state.section === 'background' ? 'shapes' : state.section === 'shapes' ? 'animation' : state.section === 'animation' ? 'my-themes' : 'background';
+    state.sheetExpanded = true;
+    syncPreviewChrome();
+    renderInspector();
+  });
+
+  // Unsaved dialog buttons
+  listen(document.getElementById('ts-unsaved-discard'), 'click', closeNow);
+  listen(document.getElementById('ts-unsaved-keep'), 'click', () => { if (unsavedDialog) unsavedDialog.hidden = true; });
+  listen(document.getElementById('ts-unsaved-save'), 'click', () => {
+    if (saveCurrentTheme()) closeNow();
+    else if (unsavedDialog) unsavedDialog.hidden = true;
+  });
+
+  // Header & overflow actions
   listen(document.getElementById('ts-btn-new'), 'click', () => {
-    pushUndo(state.draft);
-    state.draft = normalizeDraft({ ...clone(getActiveTheme()), id: `custom-${Date.now().toString(36)}`, name: 'New Theme' });
-    state.selectedDecorId = state.draft.decorations[0]?.id || null;
-    if (nameInput) nameInput.value = state.draft.name;
-    renderPreview(); renderInspector(); syncPreviewChrome();
-    setStatus('Created a new draft from your active presentation theme.');
+    overflowMenu.hidden = true;
+    pushHistorySnapshot(history, getDraft());
+    state.session.draft = normalizeDraft({ ...clone(getActiveTheme()), id: `custom-${Date.now().toString(36)}`, name: 'New Theme' });
+    state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
+    if (nameInput) nameInput.value = state.session.draft.name;
+    syncUndoButtons(); renderPreview(); renderInspector(); syncPreviewChrome();
+    setStatus('Created a new draft from your active theme.');
   });
   listen(document.getElementById('ts-btn-blank'), 'click', () => {
-    pushUndo(state.draft);
-    state.draft = normalizeDraft(TSH.createBlankTheme('Blank Theme'));
+    overflowMenu.hidden = true;
+    pushHistorySnapshot(history, getDraft());
+    state.session.draft = normalizeDraft(TSH.createBlankTheme('Blank Theme'));
     state.selectedDecorId = null;
-    if (nameInput) nameInput.value = state.draft.name;
-    renderPreview(); renderInspector(); syncPreviewChrome();
-    setStatus('Started a fresh blank theme.');
+    if (nameInput) nameInput.value = state.session.draft.name;
+    syncUndoButtons(); renderPreview(); renderInspector(); syncPreviewChrome();
+    setStatus('Started a blank theme.');
   });
   listen(document.getElementById('ts-btn-dup'), 'click', () => {
-    if (!state.draft) return;
-    pushUndo(state.draft);
-    state.draft = normalizeDraft(TSH.duplicateThemeDraft(state.draft));
-    if (nameInput) nameInput.value = state.draft.name;
-    renderPreview(); renderInspector();
-    setStatus(`Duplicated as "${state.draft.name}".`);
+    overflowMenu.hidden = true;
+    if (!getDraft()) return;
+    pushHistorySnapshot(history, getDraft());
+    state.session.draft = normalizeDraft(TSH.duplicateThemeDraft(getDraft()));
+    if (nameInput) nameInput.value = state.session.draft.name;
+    syncUndoButtons(); renderPreview(); renderInspector();
+    setStatus(`Duplicated as "${state.session.draft.name}".`);
+  });
+  listen(document.getElementById('ts-btn-rename'), 'click', () => { overflowMenu.hidden = true; nameInput?.focus(); nameInput?.select(); });
+  listen(document.getElementById('ts-btn-reset'), 'click', () => {
+    overflowMenu.hidden = true;
+    if (!state.session) return;
+    pushHistorySnapshot(history, getDraft());
+    state.session.draft = normalizeDraft(state.session.appliedSnapshot);
+    state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
+    if (nameInput) nameInput.value = state.session.draft.name || '';
+    syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();
+    setStatus('Reset draft to opening values.');
+  });
+  listen(btnDeleteSaved, 'click', () => {
+    overflowMenu.hidden = true;
+    const id = getDraft()?.id;
+    if (!id) return;
+    const next = loadCustomThemes().filter((x) => x.id !== id);
+    if (saveCustomThemes(next) === false) return setStatus('Storage unavailable. Could not delete.', true);
+    renderSavedThemesList();
+    renderCustomThemesRail?.();
+    syncDirtyUi();
+    setStatus('Deleted saved theme.');
   });
   listen(btnUndo, 'click', () => {
-    if (!state.undoStack.length) return;
-    state.redoStack.push(clone(state.draft));
-    state.draft = normalizeDraft(state.undoStack.pop());
-    if (nameInput) nameInput.value = state.draft.name || '';
+    const prev = undoHistory(history, getDraft());
+    if (!prev) return;
+    state.session.draft = normalizeDraft(prev);
+    if (nameInput) nameInput.value = state.session.draft.name || '';
     syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();
-    setStatus('Undid last draft change.');
+    setStatus('Undid last change.');
   });
   listen(btnRedo, 'click', () => {
-    if (!state.redoStack.length) return;
-    state.undoStack.push(clone(state.draft));
-    state.draft = normalizeDraft(state.redoStack.pop());
-    if (nameInput) nameInput.value = state.draft.name || '';
+    const next = redoHistory(history, getDraft());
+    if (!next) return;
+    state.session.draft = normalizeDraft(next);
+    if (nameInput) nameInput.value = state.session.draft.name || '';
     syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();
-    setStatus('Redid draft change.');
+    setStatus('Redid change.');
   });
-  listen(document.getElementById('ts-btn-reset'), 'click', () => {
-    if (!state.initialDraft) return;
-    pushUndo(state.draft);
-    state.draft = normalizeDraft(state.initialDraft);
-    state.selectedDecorId = state.draft.decorations[0]?.id || null;
-    if (nameInput) nameInput.value = state.draft.name || '';
-    syncPreviewChrome(); renderPreview(); renderInspector();
-    setStatus('Reset draft back to starting state.');
-  });
-  listen(btnPreviewExpand, 'click', () => {
-    state.expandedPreview = !state.expandedPreview;
-    syncPreviewChrome();
-  });
+  listen(btnPreviewExpand, 'click', () => { state.expandedPreview = !state.expandedPreview; syncPreviewChrome(); });
   listen(btnModeStatic, 'click', () => { state.animatedMode = false; syncPreviewChrome(); renderPreview(); });
   listen(btnModeAnim, 'click', () => { state.animatedMode = true; syncPreviewChrome(); renderPreview(); });
   listen(btnPlayPause, 'click', () => { state.playing = !state.playing; syncPreviewChrome(); renderPreview(); });
-  listen(btnGridToggle, 'click', () => {
-    mutateDraft((d) => { d.layoutGrid.enabled = !d.layoutGrid.enabled; });
-    syncPreviewChrome();
-  });
+  listen(btnGridToggle, 'click', () => { mutateDraft((d) => { d.layoutGrid.enabled = !d.layoutGrid.enabled; }); syncPreviewChrome(); });
 
-  listen(document.getElementById('ts-btn-save'), 'click', () => {
-    if (!state.draft) return;
-    commitPendingRename();
-    const rawName = String(nameInput?.value || state.draft.name || '').trim() || 'Custom Theme';
-    state.draft.name = rawName;
-    if (!state.draft.id) state.draft.id = `custom-${Date.now().toString(36)}`;
-    const entry = TH.serializeCustomThemeEntry(rawName, state.draft);
-    entry.themeStudio = true;
-    const list = loadCustomThemes();
-    const idx = list.findIndex((x) => (x.id && entry.id && x.id === entry.id) || String(x.name || '').toLowerCase() === rawName.toLowerCase());
-    if (idx >= 0) list[idx] = entry;
-    else list.push(entry);
-    if (saveCustomThemes(list) === false) return setStatus('Could not update saved themes. Check storage.', true);
-    renderSavedThemesList();
-    renderCustomThemesRail?.();
-    setStatus(`Saved "${rawName}" to Custom Themes.`);
-    showToast?.(`SAVED THEME: ${rawName.toUpperCase()}`);
-  });
-
+  listen(document.getElementById('ts-btn-save'), 'click', saveCurrentTheme);
   listen(document.getElementById('ts-btn-apply'), 'click', () => {
-    if (!state.draft) return;
+    const d = getDraft();
+    if (!d) return;
     commitPendingRename();
-    const entry = TH.serializeCustomThemeEntry(nameInput?.value || state.draft.name || 'Custom Theme', state.draft);
+    const entry = TH.serializeCustomThemeEntry(nameInput?.value || d.name || 'Custom Theme', d);
     entry.themeStudio = true;
     applyThemeToPresentation(entry);
-    state.initialDraft = clone(state.draft);
-    setStatus(`Applied "${entry.name}" to presentation (workspace chrome kept isolated; Undo reverses cleanly).`);
+    markDraftApplied(state.session, d);
+    syncDirtyUi();
+    setStatus(`Applied "${entry.name}" to presentation (Undo reverses cleanly).`);
   });
-
   listen(document.getElementById('ts-btn-export'), 'click', () => {
-    if (!state.draft) return;
-    const json = TSH.exportThemeToJson(state.draft);
-    const slug = String(state.draft.name || 'theme').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'theme';
+    overflowMenu.hidden = true;
+    const d = getDraft();
+    if (!d) return;
+    const json = TSH.exportThemeToJson(d);
+    const slug = String(d.name || 'theme').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'theme';
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url;
-    a.download = `${slug}.theme.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    a.href = url; a.download = `${slug}.theme.json`;
+    document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     setStatus(`Exported "${slug}.theme.json".`);
   });
-
-  listen(document.getElementById('ts-btn-import'), 'click', () => importFileInput?.click());
+  listen(document.getElementById('ts-btn-import'), 'click', () => { overflowMenu.hidden = true; importFileInput?.click(); });
   listen(importFileInput, 'change', async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     try {
-      const text = await file.text();
-      const res = TSH.validateThemeImportJson(text);
-      if (!res.ok) {
-        setStatus(`Import rejected: ${res.error}`);
-        showToast?.(res.error.toUpperCase());
-        return;
-      }
-      pushUndo(state.draft);
-      state.draft = normalizeDraft(res.theme);
-      state.selectedDecorId = state.draft.decorations[0]?.id || null;
-      if (nameInput) nameInput.value = state.draft.name || '';
-      syncPreviewChrome();
-      renderPreview();
-      renderInspector();
-      setStatus(`Imported "${state.draft.name}" safely.`);
+      const res = TSH.validateThemeImportJson(await file.text());
+      if (!res.ok) { setStatus(`Import rejected: ${res.error}`, true); showToast?.(res.error.toUpperCase()); return; }
+      pushHistorySnapshot(history, getDraft());
+      state.session.draft = normalizeDraft(res.theme);
+      state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
+      if (nameInput) nameInput.value = state.session.draft.name || '';
+      syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();
+      setStatus(`Imported "${state.session.draft.name}" safely.`);
     } catch (err) {
-      setStatus(`Import failed: ${err.message || 'Could not read file.'}`);
+      setStatus(`Import failed: ${err.message || 'Could not read file.'}`, true);
     }
   });
+  listen(document.getElementById('ts-btn-close'), 'click', requestClose);
 
-  listen(document.getElementById('ts-btn-close'), 'click', close);
-  listen(modal, 'click', (e) => {
-    if (e.target === modal) close();
-  });
   listen(document, 'keydown', (e) => {
     if (!state.open) return;
     if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      close();
+      e.preventDefault(); e.stopPropagation();
+      if (unsavedDialog && !unsavedDialog.hidden) { unsavedDialog.hidden = true; return; }
+      if (layerChooser && !layerChooser.hidden) { layerChooser.hidden = true; return; }
+      if (overflowMenu && !overflowMenu.hidden) { overflowMenu.hidden = true; overflowBtn?.setAttribute('aria-expanded', 'false'); return; }
+      if (state.focusedGlow) { state.focusedGlow = false; renderInspector(); return; }
+      requestClose();
       return;
     }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.target.matches?.('input,textarea,select')) {
-      e.preventDefault();
-      e.stopPropagation();
+      e.preventDefault(); e.stopPropagation();
       if (e.shiftKey) btnRedo?.click();
       else btnUndo?.click();
     }
@@ -1773,13 +1800,14 @@ export function mountThemeStudioUI(ctx) {
   const api = Object.freeze({
     open: () => openWithTheme(getActiveTheme()),
     openWithTheme: (th) => openWithTheme(th),
-    close,
+    close: closeNow,
     isOpen: () => state.open,
-    getDraft: () => (state.draft ? clone(state.draft) : null),
+    getDraft: () => (getDraft() ? clone(getDraft()) : null),
   });
   window.KineticThemeStudio = api;
   lifecycle?.add(() => {
-    close();
+    closeNow();
+    if (previewRaf) cancelAnimationFrame(previewRaf);
     modal.remove();
     if (window.KineticThemeStudio === api) delete window.KineticThemeStudio;
   });
