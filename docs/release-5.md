@@ -40,13 +40,11 @@ Additive, strictly validated optional fields (`paletteConfig`, `manualOverrides`
 | Check | Result |
 | --- | --- |
 | `npm run lint` (`tsc --noEmit`) | Passed (0 errors) |
-| `npm run build` | Passed; regenerated `public/assets/aistudio/presentation-v59_9d3051d9.html` (1735.5 KB, `sha256:EkMEB3wpbXVd...`, 28/28 parity & 12/12 security checks) |
+| `npm run build` | Passed; regenerated `public/assets/aistudio/presentation-v59_9d3051d9.html` (1735.9 KB, `sha256:5Fq1gApD7kAJ...`, 28/28 parity & 12/12 security checks) |
 | `npm test` | **136 passed**, 0 failed, 0 skipped (25 suites, 2.15s) |
 | `npm run verify:csp` | Passed for `dist/index.html` and standalone export template |
-| `tests/e2e/release4.spec.ts` | **7 passed** (startup lazy-loading, 5 viewports, history, offline My Blocks export) |
-| `tests/e2e/theme-studio.spec.ts` | **2 passed** (full editor workflow, isolation, atomic undo, offline playable & editable HTML exports with `prefers-reduced-motion: reduce`) |
-| `tests/e2e/theme-studio-v5.spec.ts` | **6 passed** (Scenarios A, B, C, D, F across 8 viewports, G storage failure & invalid import recovery) |
-| Initial full E2E run (before 4 minor test/CSS/contrast fixes) | 31 passed; the 8 failures (`release4.spec.ts` duplicate `.ts-preview-stage` class, Scenario A `borderStrong` contrast, Scenario C redundant discard click after save, Scenario D initial deck hydration wait) were fixed and re-verified (`release4`: 7/7, `theme-studio`: 2/2, `theme-studio-v5`: 6/6) |
+| Full Playwright E2E suite (all 6 specs) | **39 passed**, 0 failed (1.5m, `--workers=2`): `component-export.spec.ts`, `deck-library.spec.ts`, `release4.spec.ts`, `security.spec.ts`, `theme-studio-v5.spec.ts`, `theme-studio.spec.ts` |
+| Initial full E2E run (before 4 minor test/CSS/contrast fixes) | 31 passed; the 8 failures (`release4.spec.ts` duplicate `.ts-preview-stage` class, Scenario A `borderStrong` contrast, Scenario C redundant discard click after save, Scenario D initial deck hydration wait) were fixed and re-verified (`39/39` passing across full suite) |
 
 ## Performance & Bundle Measurements
 
@@ -69,4 +67,3 @@ Measured against `vite preview --host 127.0.0.1 --port 4173` using Playwright Ch
 - Safari, Firefox, and physical mobile/touch devices (tests ran on Chromium headless viewports).
 - Assistive technology / real screen-reader audits beyond ARIA labels, roles, focus return, and keyboard controls.
 - Human first-time user usability sessions for timing goals in `implementation.md` §23.
-- Full re-run of `component-export.spec.ts` and `security.spec.ts` after the final CSS/contrast micro-patch (both passed earlier in the same session and were untouched by the patch).

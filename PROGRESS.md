@@ -38,12 +38,12 @@ All four Release 5 milestones (**5.0 Foundation**, **5.1 Intelligent Color Syste
 ## Final Verification Snapshot
 
 - `npm run lint`: 0 errors
-- `npm test`: **136/136 passed** (`0` failed, `0` skipped, 2.15s)
-- `npm run build`: succeeded (`presentation-v59_9d3051d9.html` 1735.5 KB, `sha256:EkMEB3wpbXVd...`, 28/28 parity & 12/12 security checks)
+- `npm test`: **136/136 passed** (`0` failed, `0` skipped, 2.99s)
+- `npm run build`: succeeded (`presentation-v59_9d3051d9.html` 1735.9 KB, `sha256:5Fq1gApD7kAJ...`, 28/28 parity & 12/12 security checks)
 - `npm run verify:csp`: passed
-- Playwright: `release4.spec.ts` **7/7**, `theme-studio.spec.ts` **2/2**, `theme-studio-v5.spec.ts` **6/6** (`component-export` & `security` passed in the earlier run before the final CSS/contrast micro-patch)
+- Playwright (full suite, all 6 specs): **39/39 passed** (`component-export.spec.ts`, `deck-library.spec.ts`, `release4.spec.ts`, `security.spec.ts`, `theme-studio-v5.spec.ts`, `theme-studio.spec.ts`; 1.5m, `--workers=2`)
 - Performance & sizes: startup JS requests `1` (`0` studio chunks), `themeStudioUI` chunk `131,164 B` raw / `33,768 B` gzip (`<= 160 KB / 55 KB`), `dist/` `3,658,433 B` (`<= 4 MB`), warm reopen median `98 ms`, pure OKLCH palette gen median `0.905 ms`, `index-*.js` `1,106,999 B` raw / `326,969 B` gzip (documented deviation from R4 reference; zero studio code leaked).
 
 ## Unverified (Follow-up)
 
-- Safari, Firefox, physical touch devices, screen readers, human usability sessions, and re-running `component-export.spec.ts`/`security.spec.ts` after the final CSS/contrast patch.
+- Safari, Firefox, physical touch devices, screen readers, and human usability sessions.
