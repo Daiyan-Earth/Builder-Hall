@@ -288,6 +288,8 @@ export function mountThemeStudioUI(ctx) {
     applyPresentationLayers,
     loadCustomThemes,
     saveCustomThemes,
+    readCustomThemesState,
+    mutateCustomThemes,
     renderCustomThemesRail,
     showToast,
   } = ctx;
@@ -477,6 +479,11 @@ export function mountThemeStudioUI(ctx) {
     session: null,
     mySlidesSnap: [],
     openerEl: null,
+    savedOrigin: 'new', // 'existing' | 'new'
+    savedSnapshotRaw: null,
+    sidebarSnapshotRaw: null,
+    myThemesSnapshotRaw: null,
+    storageError: null,
   };
 
   let disposeMySlideEdited = null;
@@ -517,14 +524,48 @@ export function mountThemeStudioUI(ctx) {
     stageStatus.textContent = msg || 'Draft changes stay here until applied.';
   }
 
+  function readSavedSnap() {
+    if (typeof readCustomThemesState === 'function') return readCustomThemesState();
+    const list = typeof loadCustomThemes === 'function' ? loadCustomThemes() : [];
+    return {
+      ok: true,
+      raw: JSON.stringify(list),
+      list,
+      repairNeeded: false,
+      reason: 'ok',
+      error: null,
+    };
+  }
+
+  function runThemeMutation(intent) {
+    if (typeof mutateCustomThemes === 'function') return mutateCustomThemes(intent);
+    return {
+      ok: false,
+      list: [],
+      raw: null,
+      saved: null,
+      removed: null,
+      reason: 'write-failed',
+      message: 'Storage unavailable. Theme mutation guard is missing.',
+    };
+  }
+
   function syncDirtyUi() {
     if (!state.session) return;
     const unsaved = isDraftDirtyVsSaved(state.session);
     const unapplied = isDraftDirtyVsApplied(state.session);
     if (dirtyDot) dirtyDot.hidden = !unsaved && !unapplied;
-    const list = loadCustomThemes();
-    const hasSavedMatch = Boolean(state.session.draft.id && list.some((x) => x.id === state.session.draft.id));
-    if (btnDeleteSaved) btnDeleteSaved.hidden = !hasSavedMatch;
+    const snap = readSavedSnap();
+    state.storageError = snap.ok ? null : snap.error;
+    const hasSavedMatch = Boolean(
+      state.savedOrigin === 'existing' &&
+      state.session.draft.id &&
+      snap.list.some((x) => x.id === state.session.draft.id),
+    );
+    if (btnDeleteSaved) {
+      btnDeleteSaved.hidden = !hasSavedMatch;
+      btnDeleteSaved.disabled = !snap.ok;
+    }
   }
 
   function syncUndoButtons() {
@@ -645,23 +686,53 @@ export function mountThemeStudioUI(ctx) {
 
   function renderSavedThemesList() {
     if (!savedListHost) return;
-    const list = loadCustomThemes();
+    const snap = readSavedSnap();
+    state.sidebarSnapshotRaw = snap.raw;
+    state.storageError = snap.ok ? null : snap.error;
+    const list = snap.list;
+    savedListHost.innerHTML = '';
+    if (!snap.ok) {
+      const warn = document.createElement('div');
+      warn.setAttribute('role', 'alert');
+      warn.className = 'ts-muted-note';
+      warn.style.cssText = 'color:#b91c1c;border:1px solid #fca5a5;background:#fef2f2;padding:6px 8px;border-radius:8px;margin-bottom:6px;line-height:1.35';
+      const msg = document.createElement('div');
+      msg.textContent = `${snap.error || 'Saved themes cannot be read.'} Edits are paused.`;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'ts-btn ts-btn-sm';
+      retry.style.marginTop = '4px';
+      retry.textContent = 'Retry';
+      retry.addEventListener('click', () => {
+        refreshSavedThemes();
+        renderCustomThemesRail?.();
+      });
+      warn.append(msg, retry);
+      savedListHost.appendChild(warn);
+      if (!list.length) return;
+    }
     if (!list.length) {
       savedListHost.innerHTML = '<div class="ts-muted-note">No saved themes yet.</div>';
       return;
     }
-    savedListHost.innerHTML = '';
-    list.forEach((rawTh, idx) => {
+    const capturedRaw = snap.raw;
+    list.forEach((rawTh) => {
       const th = TH.serializeCustomThemeEntry(rawTh.name, rawTh);
       const row = document.createElement('div');
       row.className = 'ts-saved-row';
       const openBtn = document.createElement('button');
       openBtn.type = 'button';
       openBtn.className = 'ts-saved-open';
+      openBtn.dataset.savedId = String(rawTh.id || '');
       openBtn.innerHTML = `<span class="ts-saved-name">${esc(th.name)}</span><span class="ts-swatches"><i style="background:${esc(th.tokens.surface)}"></i><i style="background:${esc(th.tokens.ink)}"></i><i style="background:${esc(th.tokens.accent)}"></i></span>`;
       openBtn.addEventListener('click', () => {
+        const latestSnap = readSavedSnap();
+        const latestMatch = latestSnap.list.find((x) => x.id && rawTh.id && x.id === rawTh.id);
+        const chosen = latestMatch || rawTh;
         pushHistorySnapshot(history, getDraft());
-        state.session.draft = normalizeDraft(rawTh);
+        state.session.draft = normalizeDraft(chosen);
+        state.savedOrigin = latestSnap.ok && latestMatch ? 'existing' : 'new';
+        state.savedSnapshotRaw = latestSnap.raw;
         markDraftSaved(state.session, state.session.draft);
         state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
         if (nameInput) nameInput.value = state.session.draft.name || '';
@@ -673,19 +744,29 @@ export function mountThemeStudioUI(ctx) {
       delBtn.className = 'ts-saved-del';
       delBtn.textContent = '×';
       delBtn.title = `Delete ${th.name}`;
+      delBtn.dataset.savedId = String(rawTh.id || '');
+      delBtn.disabled = !snap.ok;
       delBtn.addEventListener('click', () => {
-        const currentList = loadCustomThemes();
-        const del = TH.deleteSavedThemeEntry(currentList, { id: rawTh.id, name: rawTh.name, index: idx });
-        if (saveCustomThemes(del.list) === false) return setStatus('Storage unavailable. Could not delete theme.', true);
-        renderSavedThemesList();
+        const res = runThemeMutation({ type: 'delete', id: rawTh.id, expectedRaw: capturedRaw });
+        if (!res.ok) {
+          refreshSavedThemes();
+          renderCustomThemesRail?.();
+          setStatus(res.message || 'Storage unavailable. Could not delete theme.', true);
+          return;
+        }
+        refreshSavedThemes();
         renderCustomThemesRail?.();
-        if (state.section === 'my-themes') renderInspector();
-        syncDirtyUi();
         setStatus(`Deleted "${th.name}".`);
       });
       row.append(openBtn, delBtn);
       savedListHost.appendChild(row);
     });
+  }
+
+  function refreshSavedThemes() {
+    renderSavedThemesList();
+    if (state.open && state.section === 'my-themes') renderInspector();
+    syncDirtyUi();
   }
 
   function renderStageInto(target, themeToUse, isOriginal = false) {
@@ -839,7 +920,12 @@ export function mountThemeStudioUI(ctx) {
     else if (state.section === 'decorations') inspectorBody.innerHTML = renderDecorationsPanel(d, TSH, state.decorCategory, state.selectedDecorId, state.shapeAnimOpen, state.focusedGlow);
     else if (state.section === 'shapes') inspectorBody.innerHTML = renderShapesPanel(d);
     else if (state.section === 'animation') inspectorBody.innerHTML = renderAnimationPanel(d, TSH, state.animatedMode, state.playing);
-    else if (state.section === 'my-themes') inspectorBody.innerHTML = renderMyThemesPanel(loadCustomThemes(), TH);
+    else if (state.section === 'my-themes') {
+      const snap = readSavedSnap();
+      state.myThemesSnapshotRaw = snap.raw;
+      state.storageError = snap.ok ? null : snap.error;
+      inspectorBody.innerHTML = renderMyThemesPanel(snap.list, TH, snap.ok ? null : snap.error);
+    }
     bindInspectorEvents();
   }
 
@@ -1437,26 +1523,38 @@ export function mountThemeStudioUI(ctx) {
 
     // MY THEMES
     inspectorBody.querySelectorAll('[data-mytheme-open]').forEach((b) => b.addEventListener('click', () => {
-      const th = loadCustomThemes()[Number(b.dataset.mythemeOpen)];
-      if (!th) return;
+      const targetId = b.dataset.mythemeId || b.dataset.mythemeOpen || '';
+      const snap = readSavedSnap();
+      const th = snap.list.find((x) => x.id && x.id === targetId);
+      if (!th) {
+        refreshSavedThemes();
+        renderCustomThemesRail?.();
+        setStatus('That theme was already changed or removed. Please review the refreshed list.', true);
+        return;
+      }
       pushHistorySnapshot(history, getDraft());
       state.session.draft = normalizeDraft(th);
+      state.savedOrigin = snap.ok ? 'existing' : 'new';
+      state.savedSnapshotRaw = snap.raw;
       markDraftSaved(state.session, state.session.draft);
       state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
       if (nameInput) nameInput.value = state.session.draft.name || '';
       syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();
       setStatus(`Loaded "${state.session.draft.name}".`);
     }));
+    const capturedMyThemesRaw = state.myThemesSnapshotRaw;
     inspectorBody.querySelectorAll('[data-mytheme-del]').forEach((b) => b.addEventListener('click', () => {
-      const list = loadCustomThemes();
-      const idx = Number(b.dataset.mythemeDel);
-      const target = list[idx];
-      const nm = target?.name || 'theme';
-      const del = TH.deleteSavedThemeEntry(list, { id: target?.id, name: target?.name, index: idx });
-      if (saveCustomThemes(del.list) === false) return setStatus('Storage unavailable. Could not delete theme.', true);
-      renderSavedThemesList();
+      const targetId = b.dataset.mythemeId || b.dataset.mythemeDel || '';
+      const res = runThemeMutation({ type: 'delete', id: targetId, expectedRaw: capturedMyThemesRaw });
+      if (!res.ok) {
+        refreshSavedThemes();
+        renderCustomThemesRail?.();
+        setStatus(res.message || 'Storage unavailable. Could not delete theme.', true);
+        return;
+      }
+      const nm = res.removed?.name || 'theme';
+      refreshSavedThemes();
       renderCustomThemesRail?.();
-      renderInspector();
       setStatus(`Deleted "${nm}".`);
     }));
   }
@@ -1597,25 +1695,42 @@ export function mountThemeStudioUI(ctx) {
     if (!d) return false;
     commitPendingRename();
     const rawName = String(nameInput?.value || d.name || '').trim() || 'Custom Theme';
-    const list = loadCustomThemes();
-    const existingIds = list.map((x) => String(x?.id || ''));
+    const snap = readSavedSnap();
+    if (!snap.ok) {
+      setStatus(`${snap.error || 'Storage unavailable or full.'} Your draft is still open — retry once storage is healthy.`, true);
+      refreshSavedThemes();
+      renderCustomThemesRail?.();
+      return false;
+    }
     d.name = rawName;
-    if (!d.id || TH.RESERVED_BUILTIN_THEME_IDS?.has(String(d.id).toLowerCase())) {
-      d.id = TH.generateUniqueThemeId(existingIds);
+    const isUpdate =
+      state.savedOrigin === 'existing' &&
+      Boolean(d.id) &&
+      !TH.RESERVED_BUILTIN_THEME_IDS?.has(String(d.id).toLowerCase());
+    if (!isUpdate && (!d.id || TH.RESERVED_BUILTIN_THEME_IDS?.has(String(d.id).toLowerCase()))) {
+      d.id = TH.generateUniqueThemeId(snap.list.map((x) => String(x?.id || '')));
     }
     const entry = TH.serializeCustomThemeEntry(rawName, d);
     entry.themeStudio = true;
-    const result = TH.upsertSavedThemeById(list, entry);
-    d.id = result.saved.id;
-    if (saveCustomThemes(result.list) === false) {
-      setStatus('Could not save theme (storage unavailable or full). Your draft is still open — click Save to retry.', true);
+    const intent = isUpdate
+      ? { type: 'update', id: d.id, entry, expectedRaw: state.savedSnapshotRaw }
+      : { type: 'create', entry, expectedRaw: snap.raw };
+    const result = runThemeMutation(intent);
+    if (!result.ok) {
+      refreshSavedThemes();
+      renderCustomThemesRail?.();
+      const msg = result.reason === 'write-failed'
+        ? 'Could not save theme (storage unavailable or full). Your draft is still open — click Save to retry.'
+        : `${result.message || 'Could not save theme.'} Your draft is still open for review.`;
+      setStatus(msg, true);
       return false;
     }
+    d.id = result.saved.id;
+    state.savedOrigin = 'existing';
+    state.savedSnapshotRaw = result.raw;
     markDraftSaved(state.session, d);
-    syncDirtyUi();
-    renderSavedThemesList();
+    refreshSavedThemes();
     renderCustomThemesRail?.();
-    if (state.section === 'my-themes') renderInspector();
     const note = result.duplicateNameCount > 0
       ? `Saved "${rawName}" with its own unique ID (existing theme with the same name was preserved).`
       : `Saved "${rawName}" to My Themes.`;
@@ -1638,8 +1753,11 @@ export function mountThemeStudioUI(ctx) {
     state.openerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     state.open = true;
     const normalized = normalizeDraft(themeInput || getActiveTheme());
-    const savedList = loadCustomThemes();
-    const matchingSaved = savedList.find((x) => x.id && normalized.id && x.id === normalized.id);
+    const snap = readSavedSnap();
+    const matchingSaved = snap.ok ? snap.list.find((x) => x.id && normalized.id && x.id === normalized.id) : null;
+    state.savedOrigin = matchingSaved ? 'existing' : 'new';
+    state.savedSnapshotRaw = snap.raw;
+    state.storageError = snap.ok ? null : snap.error;
     state.session = createDraftSession(normalized, matchingSaved ? normalizeDraft(matchingSaved) : null);
     history.undoStack = [];
     history.redoStack = [];
@@ -1661,7 +1779,11 @@ export function mountThemeStudioUI(ctx) {
     syncPreviewChrome();
     renderPreview();
     renderInspector();
-    setStatus('Draft changes stay here until applied.');
+    if (!snap.ok) {
+      setStatus(`${snap.error} Your draft stays available, but saving and deleting are paused.`, true);
+    } else {
+      setStatus('Draft changes stay here until applied.');
+    }
   }
 
   // Rename coalescing (single undo step)
@@ -1764,8 +1886,11 @@ export function mountThemeStudioUI(ctx) {
   listen(document.getElementById('ts-btn-new'), 'click', () => {
     overflowMenu.hidden = true;
     pushHistorySnapshot(history, getDraft());
-    const existingIds = loadCustomThemes().map((x) => String(x?.id || ''));
+    const snap = readSavedSnap();
+    const existingIds = snap.list.map((x) => String(x?.id || ''));
     state.session.draft = normalizeDraft({ ...clone(getActiveTheme()), id: TH.generateUniqueThemeId(existingIds), name: 'New Theme' });
+    state.savedOrigin = 'new';
+    state.savedSnapshotRaw = snap.raw;
     state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
     if (nameInput) nameInput.value = state.session.draft.name;
     syncUndoButtons(); renderPreview(); renderInspector(); syncPreviewChrome();
@@ -1774,8 +1899,11 @@ export function mountThemeStudioUI(ctx) {
   listen(document.getElementById('ts-btn-blank'), 'click', () => {
     overflowMenu.hidden = true;
     pushHistorySnapshot(history, getDraft());
-    const existingIds = loadCustomThemes().map((x) => String(x?.id || ''));
+    const snap = readSavedSnap();
+    const existingIds = snap.list.map((x) => String(x?.id || ''));
     state.session.draft = normalizeDraft(TSH.createBlankTheme('Blank Theme', existingIds));
+    state.savedOrigin = 'new';
+    state.savedSnapshotRaw = snap.raw;
     state.selectedDecorId = null;
     if (nameInput) nameInput.value = state.session.draft.name;
     syncUndoButtons(); renderPreview(); renderInspector(); syncPreviewChrome();
@@ -1785,8 +1913,11 @@ export function mountThemeStudioUI(ctx) {
     overflowMenu.hidden = true;
     if (!getDraft()) return;
     pushHistorySnapshot(history, getDraft());
-    const existingIds = loadCustomThemes().map((x) => String(x?.id || ''));
+    const snap = readSavedSnap();
+    const existingIds = snap.list.map((x) => String(x?.id || ''));
     state.session.draft = normalizeDraft(TSH.duplicateThemeDraft(getDraft(), existingIds));
+    state.savedOrigin = 'new';
+    state.savedSnapshotRaw = snap.raw;
     if (nameInput) nameInput.value = state.session.draft.name;
     syncUndoButtons(); renderPreview(); renderInspector();
     setStatus(`Duplicated as "${state.session.draft.name}".`);
@@ -1806,11 +1937,17 @@ export function mountThemeStudioUI(ctx) {
     overflowMenu.hidden = true;
     const d = getDraft();
     if (!d?.id) return;
-    const del = TH.deleteSavedThemeEntry(loadCustomThemes(), { id: d.id, name: d.name });
-    if (saveCustomThemes(del.list) === false) return setStatus('Storage unavailable. Could not delete.', true);
-    renderSavedThemesList();
+    const res = runThemeMutation({ type: 'delete', id: d.id, expectedRaw: state.savedSnapshotRaw });
+    if (!res.ok) {
+      refreshSavedThemes();
+      renderCustomThemesRail?.();
+      setStatus(res.message || 'Storage unavailable. Could not delete.', true);
+      return;
+    }
+    state.savedOrigin = 'new';
+    state.savedSnapshotRaw = res.raw;
+    refreshSavedThemes();
     renderCustomThemesRail?.();
-    syncDirtyUi();
     setStatus('Deleted saved theme.');
   });
   listen(btnUndo, 'click', () => {
@@ -1870,10 +2007,13 @@ export function mountThemeStudioUI(ctx) {
       const res = TSH.validateThemeImportJson(await file.text());
       if (!res.ok) { setStatus(`Import rejected: ${res.error}`, true); showToast?.(res.error.toUpperCase()); return; }
       pushHistorySnapshot(history, getDraft());
-      const existingIds = loadCustomThemes().map((x) => String(x?.id || ''));
+      const snap = readSavedSnap();
+      const existingIds = snap.list.map((x) => String(x?.id || ''));
       const imported = normalizeDraft(res.theme);
       imported.id = TH.generateUniqueThemeId(existingIds, imported.id);
       state.session.draft = imported;
+      state.savedOrigin = 'new';
+      state.savedSnapshotRaw = snap.raw;
       state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
       if (nameInput) nameInput.value = state.session.draft.name || '';
       syncUndoButtons(); syncPreviewChrome(); renderPreview(); renderInspector();
@@ -1908,6 +2048,7 @@ export function mountThemeStudioUI(ctx) {
     close: closeNow,
     isOpen: () => state.open,
     getDraft: () => (getDraft() ? clone(getDraft()) : null),
+    refreshSavedThemes,
   });
   window.KineticThemeStudio = api;
   lifecycle?.add(() => {

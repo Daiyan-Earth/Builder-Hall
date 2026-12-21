@@ -729,16 +729,20 @@ export function renderAnimationPanel(t: ThemeConfig, TSH: any, animatedMode: boo
     </div>`;
 }
 
-export function renderMyThemesPanel(savedThemes: ThemeConfig[], TH: any): string {
+export function renderMyThemesPanel(savedThemes: ThemeConfig[], TH: any, errorMsg?: string | null): string {
+  const safeError = errorMsg ? `<div class="ts-hint" role="alert" style="margin-top:8px;color:#b91c1c;border:1px solid #fca5a5;background:#fef2f2;padding:8px;border-radius:8px">${esc(errorMsg)} Saved theme changes are paused until storage is repaired or writable again.</div>` : '';
   return `
     <div class="ts-sec">
       <div class="ts-sec-label">My Themes (${savedThemes.length})</div>
       <p class="ts-hint">Saved, duplicated, and imported themes stay local in this browser.</p>
+      ${safeError}
       <div class="ts-saved-list" style="margin-top:8px">
-        ${savedThemes.length ? savedThemes.map((rawTh, idx) => {
+        ${savedThemes.length ? savedThemes.map((rawTh) => {
           const th = TH.serializeCustomThemeEntry(rawTh.name || 'Custom Theme', rawTh);
+          const idAttr = esc(String(rawTh.id || ''));
+          const disabledAttr = errorMsg ? ' disabled' : '';
           return `<div class="ts-saved-row">
-            <button type="button" class="ts-saved-open" data-mytheme-open="${idx}">
+            <button type="button" class="ts-saved-open" data-mytheme-open="${idAttr}" data-mytheme-id="${idAttr}">
               <span class="ts-saved-name">${esc(th.name)}</span>
               <span class="ts-swatches">
                 <i style="background:${esc(th.tokens.surface)}"></i>
@@ -746,9 +750,9 @@ export function renderMyThemesPanel(savedThemes: ThemeConfig[], TH: any): string
                 <i style="background:${esc(th.tokens.accent)}"></i>
               </span>
             </button>
-            <button type="button" class="ts-saved-del" data-mytheme-del="${idx}" title="Delete ${esc(th.name)}">×</button>
+            <button type="button" class="ts-saved-del" data-mytheme-del="${idAttr}" data-mytheme-id="${idAttr}" title="Delete ${esc(th.name)}"${disabledAttr}>×</button>
           </div>`;
-        }).join('') : '<div class="ts-muted-note">No saved themes yet. Click Save in the toolbar to keep your design.</div>'}
+        }).join('') : (errorMsg ? '' : '<div class="ts-muted-note">No saved themes yet. Click Save in the toolbar to keep your design.</div>')}
       </div>
     </div>`;
 }

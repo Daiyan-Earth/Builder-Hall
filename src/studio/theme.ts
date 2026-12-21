@@ -959,78 +959,163 @@ export function generateUniqueThemeId(
   return `${base.slice(0, 40)}-${suffix}`;
 }
 
+export interface CustomThemesReadResult<T extends PartialThemeInput = PartialThemeInput> {
+  ok: boolean;
+  raw: string | null;
+  list: T[];
+  repairNeeded: boolean;
+  reason: 'ok' | 'malformed-json' | 'invalid-shape' | 'invalid-record';
+  error: string | null;
+}
+
+export interface GuardedThemeMutationResult<T extends PartialThemeInput = PartialThemeInput> {
+  ok: boolean;
+  list: T[];
+  saved?: T;
+  removed?: T | null;
+  duplicateNameCount?: number;
+  reason:
+    | 'ok'
+    | 'malformed-json'
+    | 'invalid-shape'
+    | 'invalid-record'
+    | 'uncommitted-repair'
+    | 'stale-snapshot'
+    | 'missing-id'
+    | 'not-found'
+    | 'ambiguous-id';
+  message: string;
+}
+
+export type ThemeMutationIntent<T extends PartialThemeInput = PartialThemeInput> =
+  | { type: 'create'; entry: T; expectedRaw?: string | null }
+  | { type: 'update'; id: unknown; entry: T; expectedRaw?: string | null }
+  | { type: 'delete'; id: unknown; expectedRaw?: string | null };
+
 /**
- * Repairs legacy or imported saved-theme lists so every saved entry has a unique,
- * non-reserved ID without discarding or overwriting any theme.
+ * Strict schema check for a single persisted custom theme record.
+ * Never coerces or drops nameless/malformed records during validation.
+ */
+export function validateCustomThemeRecord(item: unknown): item is PartialThemeInput {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+  const rec = item as Record<string, unknown>;
+  if (typeof rec.name !== 'string' || !rec.name.trim()) return false;
+  if (rec.id !== undefined && typeof rec.id !== 'string') return false;
+  return true;
+}
+
+/**
+ * Repairs legacy saved-theme lists so every entry has a unique, non-reserved ID
+ * without discarding any entry, field, or order.
+ * Two-pass: reserves ALL existing valid distinct IDs first so generated repair IDs
+ * can never collide with an ID owned by a later entry.
  */
 export function normalizeSavedThemeEntries<T extends PartialThemeInput>(list: T[]): T[] {
-  const seen = new Set<string>(RESERVED_BUILTIN_THEME_IDS);
-  return (Array.isArray(list) ? list : []).map((item, idx) => {
+  const arr = Array.isArray(list) ? list : [];
+  const reservedExisting = new Set<string>(RESERVED_BUILTIN_THEME_IDS);
+  for (const item of arr) {
     const cleanId = sanitizeThemeIdCandidate(item?.id);
-    if (cleanId && !seen.has(cleanId)) {
-      seen.add(cleanId);
+    if (cleanId && !RESERVED_BUILTIN_THEME_IDS.has(cleanId)) {
+      reservedExisting.add(cleanId);
+    }
+  }
+  const assigned = new Set<string>(RESERVED_BUILTIN_THEME_IDS);
+  return arr.map((item, idx) => {
+    const cleanId = sanitizeThemeIdCandidate(item?.id);
+    if (cleanId && !assigned.has(cleanId)) {
+      assigned.add(cleanId);
       return cleanId === item.id ? item : { ...item, id: cleanId };
     }
     const slugName = sanitizeThemeIdCandidate(item?.name).slice(0, 24);
     const preferred = cleanId ? `${cleanId}-copy` : (slugName ? `legacy-${slugName}` : `legacy-${idx + 1}`);
-    const nextId = generateUniqueThemeId(seen, preferred);
-    seen.add(nextId);
+    const taken = new Set<string>([...assigned, ...reservedExisting]);
+    const nextId = generateUniqueThemeId(taken, preferred);
+    assigned.add(nextId);
     return { ...item, id: nextId };
   });
 }
 
 /**
- * Deletes at most ONE saved custom theme record from `list`.
- * Matches strictly by unique ID when unique; if legacy duplicate IDs are present,
- * disambiguates by index and name so deleting Theme B can never delete Theme A.
+ * Validates the ENTIRE raw localStorage payload before any repair or write.
+ * On malformed JSON, non-array shape, or any invalid/nameless record, returns
+ * ok: false so callers leave original storage bytes completely untouched.
+ */
+export function parseAndValidateCustomThemesRaw<T extends PartialThemeInput = PartialThemeInput>(
+  raw: string | null | undefined,
+): CustomThemesReadResult<T> {
+  const rawStr = raw === undefined ? null : raw;
+  if (rawStr === null || rawStr === '') {
+    return { ok: true, raw: rawStr, list: [], repairNeeded: false, reason: 'ok', error: null };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawStr);
+  } catch {
+    return {
+      ok: false,
+      raw: rawStr,
+      list: [],
+      repairNeeded: false,
+      reason: 'malformed-json',
+      error: 'Saved themes data is unreadable JSON. Original data was left untouched.',
+    };
+  }
+  if (!Array.isArray(parsed)) {
+    return {
+      ok: false,
+      raw: rawStr,
+      list: [],
+      repairNeeded: false,
+      reason: 'invalid-shape',
+      error: 'Saved themes data has an unexpected format. Original data was left untouched.',
+    };
+  }
+  if (!parsed.every(validateCustomThemeRecord)) {
+    return {
+      ok: false,
+      raw: rawStr,
+      list: [],
+      repairNeeded: false,
+      reason: 'invalid-record',
+      error: 'Saved themes contain an invalid or nameless record. Original data was left untouched.',
+    };
+  }
+  const typed = parsed as T[];
+  const normalized = normalizeSavedThemeEntries(typed);
+  const repairNeeded =
+    normalized.length === typed.length &&
+    normalized.some((item, idx) => item.id !== typed[idx]?.id);
+  return {
+    ok: true,
+    raw: rawStr,
+    list: repairNeeded ? normalized : typed,
+    repairNeeded,
+    reason: 'ok',
+    error: null,
+  };
+}
+
+/**
+ * Deletes strictly ONE saved custom theme record matching an exact, unique ID.
+ * Never falls back to name or array index; rejects missing, unmatched, or ambiguous IDs.
  */
 export function deleteSavedThemeEntry<T extends PartialThemeInput>(
   list: T[],
   target: { id?: unknown; name?: unknown; index?: number },
-): { list: T[]; removed: T | null } {
+): { list: T[]; removed: T | null; reason?: 'missing-id' | 'not-found' | 'ambiguous-id' } {
   const arr = Array.isArray(list) ? list : [];
-  if (!arr.length) return { list: [], removed: null };
   const targetId = sanitizeThemeIdCandidate(target?.id);
-  const targetName = typeof target?.name === 'string' ? target.name.trim().toLowerCase() : null;
-  const targetIdx =
-    typeof target?.index === 'number' && Number.isInteger(target.index) && target.index >= 0 && target.index < arr.length
-      ? target.index
-      : -1;
+  if (!targetId) return { list: arr.slice(), removed: null, reason: 'missing-id' };
 
-  let removeIdx = -1;
-  if (targetId) {
-    const idMatches: number[] = [];
-    for (let i = 0; i < arr.length; i += 1) {
-      if (sanitizeThemeIdCandidate(arr[i]?.id) === targetId) idMatches.push(i);
-    }
-    if (idMatches.length === 1) {
-      removeIdx = idMatches[0];
-    } else if (idMatches.length > 1) {
-      if (targetIdx >= 0 && idMatches.includes(targetIdx)) {
-        const atIdxName = String(arr[targetIdx]?.name || '').trim().toLowerCase();
-        if (targetName === null || atIdxName === targetName) removeIdx = targetIdx;
-      }
-      if (removeIdx < 0 && targetName !== null) {
-        const nameMatch = idMatches.find((i) => String(arr[i]?.name || '').trim().toLowerCase() === targetName);
-        if (nameMatch !== undefined) removeIdx = nameMatch;
-      }
-      if (removeIdx < 0) removeIdx = idMatches.includes(targetIdx) ? targetIdx : idMatches[0];
-    }
+  const idMatches: number[] = [];
+  for (let i = 0; i < arr.length; i += 1) {
+    if (sanitizeThemeIdCandidate(arr[i]?.id) === targetId) idMatches.push(i);
   }
-  if (removeIdx < 0 && targetIdx >= 0) {
-    const atIdxName = String(arr[targetIdx]?.name || '').trim().toLowerCase();
-    if (targetName === null || atIdxName === targetName) {
-      removeIdx = targetIdx;
-    } else {
-      removeIdx = arr.findIndex((item) => String(item?.name || '').trim().toLowerCase() === targetName);
-    }
-  } else if (removeIdx < 0 && !targetId && targetName !== null) {
-    removeIdx = arr.findIndex((item) => String(item?.name || '').trim().toLowerCase() === targetName);
-  }
+  if (idMatches.length === 0) return { list: arr.slice(), removed: null, reason: 'not-found' };
+  if (idMatches.length > 1) return { list: arr.slice(), removed: null, reason: 'ambiguous-id' };
 
-  if (removeIdx < 0) return { list: arr.slice(), removed: null };
   const next = arr.slice();
-  const [removed] = next.splice(removeIdx, 1);
+  const [removed] = next.splice(idMatches[0], 1);
   return { list: next, removed: removed ?? null };
 }
 
@@ -1070,4 +1155,150 @@ export function upsertSavedThemeById<T extends PartialThemeInput>(
   }
   return { list, saved, updatedExisting, duplicateNameCount };
 }
+
+/**
+ * Shared optimistic-concurrency write guard for saved custom theme mutations.
+ * Re-validates the full raw storage string, blocks edits over invalid or uncommitted
+ * repairs, distinguishes intentional creation from updating a deleted record, and
+ * rejects stale snapshots, missing IDs, and ambiguous targets without fallback.
+ */
+export function applyGuardedThemeMutation<T extends PartialThemeInput = PartialThemeInput>(
+  storageRaw: string | null | undefined,
+  intent: ThemeMutationIntent<T>,
+): GuardedThemeMutationResult<T> {
+  const parsed = parseAndValidateCustomThemesRaw<T>(storageRaw);
+  if (!parsed.ok) {
+    return {
+      ok: false,
+      list: [],
+      reason: parsed.reason === 'ok' ? 'invalid-record' : parsed.reason,
+      message: parsed.error || 'Saved themes cannot be modified right now.',
+    };
+  }
+  if (parsed.repairNeeded) {
+    return {
+      ok: false,
+      list: parsed.list,
+      reason: 'uncommitted-repair',
+      message: 'Legacy theme IDs have not been saved yet. Retry once browser storage is writable.',
+    };
+  }
+
+  const currentList = parsed.list;
+  const rawStr = parsed.raw ?? '';
+  const hasExpected = intent.expectedRaw !== undefined;
+  const expectedStr = intent.expectedRaw ?? '';
+
+  if (intent.type === 'create') {
+    const existingIds = currentList.map((x) => String(x?.id || ''));
+    const nextId = generateUniqueThemeId(existingIds, intent.entry?.id);
+    const saved = { ...intent.entry, id: nextId };
+    if (!validateCustomThemeRecord(saved)) {
+      return {
+        ok: false,
+        list: currentList,
+        reason: 'invalid-record',
+        message: 'Theme name is required before saving.',
+      };
+    }
+    const targetName = String(saved.name || '').trim().toLowerCase();
+    const duplicateNameCount = currentList.filter(
+      (item) => String(item?.name || '').trim().toLowerCase() === targetName,
+    ).length;
+    return {
+      ok: true,
+      list: [...currentList, saved],
+      saved,
+      duplicateNameCount,
+      reason: 'ok',
+      message: 'Created theme.',
+    };
+  }
+
+  if (hasExpected && expectedStr !== rawStr) {
+    return {
+      ok: false,
+      list: currentList,
+      reason: 'stale-snapshot',
+      message: 'Saved themes changed in another tab. Please review the refreshed list and try again.',
+    };
+  }
+
+  if (intent.type === 'delete') {
+    const del = deleteSavedThemeEntry(currentList, { id: intent.id });
+    if (!del.removed) {
+      return {
+        ok: false,
+        list: currentList,
+        reason: del.reason || 'not-found',
+        message:
+          del.reason === 'ambiguous-id'
+            ? 'Multiple themes share this ID. Resolve duplicates before deleting.'
+            : 'That theme was already changed or removed. Please review the refreshed list.',
+      };
+    }
+    return {
+      ok: true,
+      list: del.list,
+      removed: del.removed,
+      reason: 'ok',
+      message: 'Deleted theme.',
+    };
+  }
+
+  // intent.type === 'update'
+  const targetId = sanitizeThemeIdCandidate(intent.id);
+  if (!targetId) {
+    return {
+      ok: false,
+      list: currentList,
+      reason: 'missing-id',
+      message: 'Theme ID is missing. Save as a new theme instead.',
+    };
+  }
+  const matches: number[] = [];
+  for (let i = 0; i < currentList.length; i += 1) {
+    if (sanitizeThemeIdCandidate(currentList[i]?.id) === targetId) matches.push(i);
+  }
+  if (matches.length === 0) {
+    return {
+      ok: false,
+      list: currentList,
+      reason: 'not-found',
+      message: 'That saved theme no longer exists (it may have been deleted in another tab). Review your draft and save as a new copy if you want to keep it.',
+    };
+  }
+  if (matches.length > 1) {
+    return {
+      ok: false,
+      list: currentList,
+      reason: 'ambiguous-id',
+      message: 'Multiple themes share this ID. Changes were cancelled to prevent overwriting the wrong theme.',
+    };
+  }
+  const saved = { ...intent.entry, id: targetId };
+  if (!validateCustomThemeRecord(saved)) {
+    return {
+      ok: false,
+      list: currentList,
+      reason: 'invalid-record',
+      message: 'Theme name is required before saving.',
+    };
+  }
+  const next = currentList.slice();
+  next[matches[0]] = saved;
+  const targetName = String(saved.name || '').trim().toLowerCase();
+  const duplicateNameCount = currentList.filter(
+    (item, idx) => idx !== matches[0] && String(item?.name || '').trim().toLowerCase() === targetName,
+  ).length;
+  return {
+    ok: true,
+    list: next,
+    saved,
+    duplicateNameCount,
+    reason: 'ok',
+    message: 'Updated theme.',
+  };
+}
+
 

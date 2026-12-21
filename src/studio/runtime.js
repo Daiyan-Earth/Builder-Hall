@@ -6956,23 +6956,104 @@ export function mountStudioRuntime(deps) {
 
       // Custom Themes (create, apply, delete, persisted in localStorage)
       const CUSTOM_THEMES_KEY = 'kinetic-deck-custom-themes:v1';
-      function loadCustomThemes() {
+      function readCustomThemesState() {
+        let raw = null;
         try {
-          const parsed = JSON.parse(localStorage.getItem(CUSTOM_THEMES_KEY) || '[]');
-          const valid = Array.isArray(parsed) ? parsed.filter(t => t && typeof t.name === 'string') : [];
-          if (!valid.length || typeof themeHelpers.normalizeSavedThemeEntries !== 'function') return valid;
-          const normalized = themeHelpers.normalizeSavedThemeEntries(valid);
-          const repaired = normalized.some((item, idx) => String(item?.id || '') !== String(valid[idx]?.id || ''));
-          if (repaired) {
-            try { localStorage.setItem(CUSTOM_THEMES_KEY, JSON.stringify(normalized)); } catch (_) {}
+          raw = localStorage.getItem(CUSTOM_THEMES_KEY);
+        } catch (_) {
+          return {
+            ok: false,
+            raw: null,
+            list: [],
+            repairNeeded: false,
+            reason: 'read-failed',
+            error: 'Cannot read saved themes from browser storage. Original data was left untouched.',
+          };
+        }
+        const parsed = typeof themeHelpers.parseAndValidateCustomThemesRaw === 'function'
+          ? themeHelpers.parseAndValidateCustomThemesRaw(raw)
+          : { ok: true, raw, list: [], repairNeeded: false, reason: 'ok', error: null };
+        if (!parsed.ok) return parsed;
+        if (parsed.repairNeeded) {
+          try {
+            const serialized = JSON.stringify(parsed.list);
+            localStorage.setItem(CUSTOM_THEMES_KEY, serialized);
+            let committedRaw = serialized;
+            try { committedRaw = localStorage.getItem(CUSTOM_THEMES_KEY); } catch (_) {}
+            return {
+              ok: true,
+              raw: committedRaw,
+              list: parsed.list,
+              repairNeeded: false,
+              reason: 'ok',
+              error: null,
+            };
+          } catch (_) {
+            return {
+              ok: false,
+              raw,
+              list: parsed.list,
+              repairNeeded: true,
+              reason: 'repair-write-failed',
+              error: 'Storage unavailable. Could not save repaired theme IDs; original data was left untouched. Retry once storage is writable.',
+            };
           }
-          return normalized;
-        } catch (_) { return []; }
+        }
+        return parsed;
+      }
+      function mutateCustomThemes(intent) {
+        let currentRaw = null;
+        try {
+          currentRaw = localStorage.getItem(CUSTOM_THEMES_KEY);
+        } catch (_) {
+          return {
+            ok: false,
+            list: [],
+            raw: null,
+            saved: null,
+            removed: null,
+            reason: 'read-failed',
+            message: 'Storage unavailable. Cannot read saved themes; original data was left untouched.',
+          };
+        }
+        const res = typeof themeHelpers.applyGuardedThemeMutation === 'function'
+          ? themeHelpers.applyGuardedThemeMutation(currentRaw, intent)
+          : { ok: false, list: [], reason: 'invalid-shape', message: 'Theme storage guard unavailable.' };
+        if (!res.ok) {
+          return { ...res, raw: currentRaw };
+        }
+        try {
+          const serialized = JSON.stringify(res.list);
+          localStorage.setItem(CUSTOM_THEMES_KEY, serialized);
+          let committedRaw = serialized;
+          try { committedRaw = localStorage.getItem(CUSTOM_THEMES_KEY); } catch (_) {}
+          return { ...res, raw: committedRaw };
+        } catch (_) {
+          return {
+            ok: false,
+            list: [],
+            raw: currentRaw,
+            saved: null,
+            removed: null,
+            reason: 'write-failed',
+            message: 'Storage unavailable. Could not save changes — browser storage is unavailable or full.',
+          };
+        }
+      }
+      function loadCustomThemes() {
+        const snap = readCustomThemesState();
+        return snap.ok ? snap.list : [];
       }
       function saveCustomThemes(list) {
         try {
-          const current = JSON.parse(localStorage.getItem(CUSTOM_THEMES_KEY) ?? '[]');
-          if (!Array.isArray(current) || current.some(item => typeof item?.name !== 'string')) throw new Error();
+          const currentRaw = localStorage.getItem(CUSTOM_THEMES_KEY);
+          const parsed = typeof themeHelpers.parseAndValidateCustomThemesRaw === 'function'
+            ? themeHelpers.parseAndValidateCustomThemesRaw(currentRaw)
+            : { ok: false, repairNeeded: false };
+          if (!parsed.ok || parsed.repairNeeded) throw new Error('storage-locked');
+          if (!Array.isArray(list) || !list.every(item => themeHelpers.validateCustomThemeRecord(item))) {
+            throw new Error('invalid-list');
+          }
           localStorage.setItem(CUSTOM_THEMES_KEY, JSON.stringify(list));
           return true;
         } catch {
@@ -6983,13 +7064,33 @@ export function mountStudioRuntime(deps) {
       function renderCustomThemes() {
         const listHost = document.getElementById('custom-themes-list');
         if (!listHost) return;
-        const themes = loadCustomThemes();
+        const snap = readCustomThemesState();
+        const themes = snap.list;
         listHost.innerHTML = '';
+        if (!snap.ok) {
+          const warn = document.createElement('div');
+          warn.setAttribute('role', 'alert');
+          warn.className = 'text-[10px] leading-snug rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] text-[#B91C1C] p-2 space-y-1.5';
+          const msg = document.createElement('div');
+          msg.textContent = `${snap.error || 'Cannot read saved themes.'} Changes are paused to protect existing data.`;
+          const retryBtn = document.createElement('button');
+          retryBtn.type = 'button';
+          retryBtn.className = 'px-2 py-0.5 rounded border border-[#B91C1C] bg-white text-[#B91C1C] font-bold text-[10px] cursor-pointer';
+          retryBtn.textContent = 'Retry';
+          retryBtn.addEventListener('click', () => {
+            renderCustomThemes();
+            window.KineticThemeStudio?.refreshSavedThemes?.();
+          });
+          warn.append(msg, retryBtn);
+          listHost.appendChild(warn);
+          if (!themes.length) return;
+        }
         if (!themes.length) {
           listHost.innerHTML = '<div class="text-[10px] text-muted leading-snug">Customize colors below, name it, and click SAVE to build reusable themes.</div>';
           return;
         }
-        themes.forEach((rawTh, idx) => {
+        const capturedRaw = snap.raw;
+        themes.forEach((rawTh) => {
           const th = themeHelpers.serializeCustomThemeEntry(rawTh.name, rawTh);
           const row = document.createElement('div');
           row.className = 'flex items-center gap-1';
@@ -7015,14 +7116,21 @@ export function mountStudioRuntime(deps) {
           });
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
-          delBtn.className = 'px-2 py-1.5 rounded-lg border border-obsidian bg-cream hover:bg-soft text-[#D92626] font-bold text-[11px] cursor-pointer';
+          delBtn.className = 'px-2 py-1.5 rounded-lg border border-obsidian bg-cream hover:bg-soft text-[#D92626] font-bold text-[11px] cursor-pointer disabled:opacity-40';
           delBtn.title = 'Delete custom theme';
+          delBtn.dataset.themeId = String(rawTh?.id || '');
+          delBtn.disabled = !snap.ok;
           delBtn.textContent = '×';
           delBtn.addEventListener('click', () => {
-            const next = loadCustomThemes();
-            const del = themeHelpers.deleteSavedThemeEntry(next, { id: rawTh?.id, name: rawTh?.name, index: idx });
-            if (!saveCustomThemes(del.list)) return;
+            const res = mutateCustomThemes({ type: 'delete', id: rawTh?.id, expectedRaw: capturedRaw });
+            if (!res.ok) {
+              renderCustomThemes();
+              window.KineticThemeStudio?.refreshSavedThemes?.();
+              showToast(res.message || 'Could not delete custom theme.', 4500);
+              return;
+            }
             renderCustomThemes();
+            window.KineticThemeStudio?.refreshSavedThemes?.();
             showToast('REMOVED CUSTOM THEME');
           });
           row.append(applyBtn, editBtn, delBtn);
@@ -7030,6 +7138,12 @@ export function mountStudioRuntime(deps) {
         });
       }
       renderCustomThemes();
+      __lc.on(window, 'storage', (e) => {
+        if (!e || e.key === CUSTOM_THEMES_KEY || e.key === null) {
+          renderCustomThemes();
+          window.KineticThemeStudio?.refreshSavedThemes?.();
+        }
+      });
 
       // Mount dedicated Builder Hall Theme Studio
       const themeStudio = loadOnce(async () => {
@@ -7253,6 +7367,8 @@ export function mountStudioRuntime(deps) {
             applyPresentationLayers: applyPresentationThemeLayers,
             loadCustomThemes,
             saveCustomThemes,
+            readCustomThemesState,
+            mutateCustomThemes,
             renderCustomThemesRail: renderCustomThemes,
             showToast,
           });
@@ -7264,15 +7380,26 @@ export function mountStudioRuntime(deps) {
 
       const customThemeNameInput = document.getElementById('custom-theme-name');
       const saveActiveCustomTheme = () => {
-        const list = loadCustomThemes();
+        const snap = readCustomThemesState();
+        if (!snap.ok) {
+          renderCustomThemes();
+          showToast(snap.error || 'Storage unavailable. Check browser storage.', 4500);
+          return;
+        }
         const rawName = (customThemeNameInput?.value || '').trim();
-        const name = rawName || `Custom ${list.length + 1}`;
+        const name = rawName || `Custom ${snap.list.length + 1}`;
         const entry = themeHelpers.serializeCustomThemeEntry(name, deck.theme);
         if (deck.theme.fx) entry.fx = deck.theme.fx;
-        const result = themeHelpers.upsertSavedThemeById(list, { ...entry, id: themeHelpers.generateUniqueThemeId(list.map(t => t.id || '')) });
-        if (!saveCustomThemes(result.list)) return;
+        const result = mutateCustomThemes({ type: 'create', entry, expectedRaw: snap.raw });
+        if (!result.ok) {
+          renderCustomThemes();
+          window.KineticThemeStudio?.refreshSavedThemes?.();
+          showToast(result.message || 'Could not save theme.', 4500);
+          return;
+        }
         if (customThemeNameInput) customThemeNameInput.value = '';
         renderCustomThemes();
+        window.KineticThemeStudio?.refreshSavedThemes?.();
         showToast(result.duplicateNameCount > 0 ? `SAVED COPY: ${name.toUpperCase()}` : `SAVED THEME: ${name.toUpperCase()}`);
       };
       document.getElementById('btn-save-custom-theme')?.addEventListener('click', saveActiveCustomTheme);

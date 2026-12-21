@@ -67,8 +67,24 @@ Detailed report: `docs/release-5.1.1.md`
   - E2E (`tests/e2e/theme-studio-v511.spec.ts`): **4/4 passed** — Bug 1 duplicate legacy IDs & storage failure, Bug 2 offline `file://` editable HTML create/save/duplicate/delete, Bug 3 mouse + keyboard `Enter` + touch `390×844` isolated navigation & pointer routing (total Playwright: **51/51 passed**, 1.7m)
 - [x] Verification: `npm run lint` (0 errors), `npm run build` (succeeded), `npm run verify:csp` (passed).
 
+## Release 5.1.2 — Theme Storage Integrity
+
+- [x] **BUG 1 (malformed/mixed records dropped during ID repair)**:
+  - Before: seeding `[{"name":"A","id":"dupe"},{"name":"B","id":"dupe"},{"id":"recoverable","tokens":{"accent":"#abcdef"}}]` filtered out the nameless record during load/repair (`written len: 2, hasRecoverable: false`).
+  - After: `parseAndValidateCustomThemesRaw` validates the full raw JSON payload before any repair/write; malformed JSON, non-array shapes, invalid/nameless records, and failed reads leave original bytes untouched, pause mutations with an inline retry banner, and keep the Theme Studio draft available. Valid legacy arrays run two-pass `normalizeSavedThemeEntries` (reserving all existing valid IDs first), preserving every entry, field, and order; quota/repair write failures leave original bytes untouched and block edits against uncommitted identities.
+- [x] **BUG 2 (stale cross-tab deletes and saves overwrite/delete replacements)**:
+  - Before: clicking old B's delete button after another tab replaced B with a new ID (same name & position) fell back and removed the replacement (`replacement survived?: false`).
+  - After: removed all name/index deletion fallbacks (`deleteSavedThemeEntry` deletes strictly by unique ID and rejects `'missing-id'`, `'not-found'`, `'ambiguous-id'`). Added `applyGuardedThemeMutation` across `runtime.js` rail and all `themeStudioUI.js` save/delete paths (`savedOrigin`, per-render captured `expectedRaw`, closure-captured `capturedMyThemesRaw`), distinguishing intentional `'create'` from `'update'` on a deleted record, cancelling stale/reordered/replaced writes, refreshing lists via `storage` events (UI only), and retaining unsaved drafts for review.
+- [x] Changed files: `src/studio/theme.ts`, `src/studio/engine.ts`, `scripts/sync-export-template.mjs`, `src/studio/runtime.js`, `src/studio/theme-studio/panels/renderPanels.ts`, `src/studio/themeStudioUI.js`, `src/studio/themeStudioV511.test.ts` (1 assertion updated to enforce strict no-fallback rule), `src/studio/themeStudioV512.test.ts`, `tests/e2e/theme-studio-v512.spec.ts`, `package.json`, `public/assets/aistudio/presentation-v59_9d3051d9.html`.
+- [x] Added **7 new Release 5.1.2 regression tests** (separate from the 200-test R5.1.1 baseline):
+  - Unit (`src/studio/themeStudioV512.test.ts`): **4/4 passed** (total `npm test`: **153/153 passed**, 2.27s)
+  - E2E (`tests/e2e/theme-studio-v512.spec.ts`): **3/3 passed** — mixed invalid payload preserves exact raw bytes + retry recovery, valid two-pass duplicate repair + quota failure recovery + reload stability, and two-tab stale rail/sidebar/My Themes/reordered delete + stale save cancellation with ordinary deletion succeeding (total Playwright: **54/54 passed**, 1.5m)
+- [x] Verification: `npm run verify` exited 0 (`lint`, `build` `presentation-v59_9d3051d9.html` 1764.6 KB `sha256:qeEh8KVRFNvD...` 28/28 parity & 12/12 security checks, `npm test` 153/153, `verify:csp` passed, `test:e2e` 54/54).
+
 ## Unverified (Follow-up)
 
+- `localStorage` lacks atomic compare-and-swap (CAS); two tabs executing read-modify-write in the exact same microsecond can still race despite pre-write re-read, snapshot validation, and `storage` event refresh.
 - Safari, Firefox, physical touch devices, screen readers, and human usability sessions.
 - Splitting editor-only Theme Studio presets (e.g., `DECOR_COMPOSITIONS`) out of `index-*.js` if returning to the Release 4 initial JS byte budget.
+
 

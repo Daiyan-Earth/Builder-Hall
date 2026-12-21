@@ -37,21 +37,23 @@ test('Bug 1: normalizeSavedThemeEntries deterministically repairs missing IDs wi
   assert.ok(ids.every((id) => id.length > 0));
 });
 
-test('Bug 1: deleteSavedThemeEntry removes strictly Theme B even on un-normalized duplicate IDs', () => {
+test('Bug 1: repaired duplicate legacy IDs delete strictly Theme B, while raw ambiguous IDs are rejected', () => {
   const raw: PartialThemeInput[] = [
     { name: 'Theme A', id: 'custom-legacy' },
     { name: 'Theme B', id: 'custom-legacy' },
   ];
-  const res = deleteSavedThemeEntry(raw, { id: 'custom-legacy', name: 'Theme B', index: 1 });
+  // Raw un-normalized ambiguous IDs MUST be rejected without falling back to name or index
+  const ambiguous = deleteSavedThemeEntry(raw, { id: 'custom-legacy', name: 'Theme B', index: 1 });
+  assert.equal(ambiguous.removed, null);
+  assert.equal(ambiguous.reason, 'ambiguous-id');
+  assert.equal(ambiguous.list.length, 2);
+
+  // After deterministic two-pass ID repair, deleting Theme B by its repaired unique ID removes strictly Theme B
+  const repaired = normalizeSavedThemeEntries(raw);
+  const res = deleteSavedThemeEntry(repaired, { id: repaired[1]?.id });
   assert.equal(res.list.length, 1);
   assert.equal(res.removed?.name, 'Theme B');
   assert.equal(res.list[0]?.name, 'Theme A');
-
-  // Even without index, disambiguates by name and preserves Theme A
-  const resNoIdx = deleteSavedThemeEntry(raw, { id: 'custom-legacy', name: 'Theme B' });
-  assert.equal(resNoIdx.list.length, 1);
-  assert.equal(resNoIdx.removed?.name, 'Theme B');
-  assert.equal(resNoIdx.list[0]?.name, 'Theme A');
 });
 
 test('Bug 1: deleteSavedThemeEntry deletes strictly by unique ID and leaves list unchanged if unmatched', () => {
