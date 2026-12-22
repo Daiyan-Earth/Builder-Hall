@@ -1,6 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
+import { createHash } from 'node:crypto';
 import path from 'path';
 import {fileURLToPath} from 'url';
 import {defineConfig} from 'vite';
@@ -10,6 +11,11 @@ const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig(() => {
   return {
     base: './',
+    define: {
+      'import.meta.env.VITE_TEMPLATE_VERSION': JSON.stringify(createHash('sha256')
+        .update(fs.readFileSync(path.join(ROOT_DIR, 'public/assets/aistudio/presentation-v59_9d3051d9.html')))
+        .digest('hex').slice(0, 16)),
+    },
     plugins: [
       react(),
       tailwindcss(),

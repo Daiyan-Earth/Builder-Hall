@@ -174,7 +174,7 @@ function sanitizeExportDeclarative(raw) {
   if (!Array.isArray(raw)) return [];
   const out = [];
   const seen = new Set();
-  for (const item of raw.slice(0, 100)) {
+  for (const item of raw) {
     const res = validateDeclarativeRecord(item);
     if (res.ok && !seen.has(res.value.type)) {
       seen.add(res.value.type);

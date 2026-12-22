@@ -5,7 +5,7 @@ export function mountMyBlocks({
   appendRegisteredComponentToCatalog, createDeclarativeRuntime, declarativeHelpers, deepClone,
   disposeComponentRuntime, getComponentDefinition, openConfirm,
   openLibraryComponentExportModal, recordHistory, renderAll, renderDeclarativeVisualBlock,
-  safeImgSrc, showToast, state
+  safeImgSrc, showToast, registerComponent, state
 }) {
   const storage = openBlockStorage();
   const listHost = document.getElementById('kds-visual-components-list');
@@ -118,10 +118,10 @@ export function mountMyBlocks({
     if (enabled) appendRegisteredComponentToCatalog(definition);
     return true;
   }
-  function unregisterCustom(type) {
+  function unregisterCustom(type, switchingDeck = false) {
     type = String(type || '').toLowerCase();
     if (!safeType(type) || isBuiltin(type)) throw new Error('Built-in components cannot be removed.');
-    if (componentInUse(type)) throw new Error('This component is used on a slide. Remove its instances from all slides before deleting it.');
+    if (!switchingDeck && componentInUse(type)) throw new Error('This component is used on a slide. Remove its instances from all slides before deleting it.');
     if (!COMPONENT_REGISTRY.has(type)) return false;
     COMPONENT_REGISTRY.delete(type); INTERACTIVE_TYPES.delete(type); LEGACY_TYPES.delete(type);
     COMPONENT_DISABLED_TYPES.delete(type);
@@ -206,6 +206,9 @@ export function mountMyBlocks({
         return { data: deepClone(element.data || {}) };
       },
     };
+    // Prepare imported definitions without mutating the live registry or catalog.
+    if (options.prepareOnly) return registerComponent(definition, { replace: true, prepareOnly: true });
+    if (options.activate) return registerComponent(definition);
     options.beforeRegister?.(cleanSnapshot);
     window.KineticComponents.register(definition, {
       replace: !!options.allowReplace,
@@ -581,18 +584,60 @@ export function mountMyBlocks({
     },
   });
 
-  // The deck validator checks the schema before calling this hook. Never
-  // replace installed definitions or write an import into persistent My Blocks.
-  return function registerDeckBlocks(components) {
-    let changed = false;
+  // Library reads (including rename and duplicate) must not change the active deck.
+  function prepare(components, referenced) {
+    const definitions = new Map();
+    const embedded = [];
+    const installed = new Map();
+    const outgoing = new Set();
+    for (const record of records) {
+      if (deckOnly.has(record)) outgoing.add(record.type);
+      else installed.set(record.type, record);
+    }
+    const reserved = new Set([...installed.keys(), ...referenced, ...legacyRecords.map(r => r.type)]);
+    for (const record of components) {
+      const original = record.type;
+      if (isBuiltin(original) || !referenced.has(original)) continue;
+      if (definitions.has(original)) throw new Error('Duplicate embedded block: ' + original);
+      const existing = installed.get(original);
+      if (existing && JSON.stringify(existing.visualModel) === JSON.stringify(record.visualModel)) {
+        definitions.set(original, getComponentDefinition(original));
+        embedded.push(record);
+        continue;
+      }
+      // A divergent library definition stays installed. Give the embedded
+      // design a stable, collision-free type and remap its instances together.
+      let local = record;
+      if (existing || legacyRecords.some(r => r.type === original)) {
+        let suffix = 1, type;
+        do { type = original.slice(0, 46) + '-deck-' + suffix++; }
+        while (reserved.has(type) || isBuiltin(type));
+        reserved.add(type);
+        local = { ...record, type, visualModel: { ...record.visualModel, type } };
+      }
+      const descriptor = registerDeclarativeModel(local.visualModel, {
+        expectedType: local.type, allowReplace: true, prepareOnly: true,
+      });
+      definitions.set(original, descriptor);
+      embedded.push(local);
+    }
+    return { definitions, embedded, outgoing };
+  }
+
+  function activate(components = []) {
+    const previous = records.filter(record => deckOnly.has(record));
+    if (!previous.length && !components.length) return;
+    for (const record of previous) unregisterCustom(record.type, true);
+    records = records.filter(record => !deckOnly.has(record));
     for (const record of components) {
       if (COMPONENT_REGISTRY.has(record.type) || isBuiltin(record.type)) continue;
-      registerDeclarativeModel(record.visualModel, { expectedType: record.type });
+      registerDeclarativeModel(record.visualModel, { expectedType: record.type, activate: true });
       deckOnly.add(record);
       records.push(record);
       updateEnabledCatalog(record.type, record.enabled !== false);
-      changed = true;
     }
-    if (changed) renderComponentList();
-  };
+    renderComponentList();
+  }
+
+  return { prepare, activate };
 }

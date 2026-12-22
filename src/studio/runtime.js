@@ -480,6 +480,7 @@ export function mountStudioRuntime(deps) {
       let selectedId = null;
       let selectedIds = new Set();
       let elementClipboard = [];
+      const clipboardDesigns = new Map();
       let clipboardPasteCount = 0;
       let testingId = null;       // When an interactive block is in live "Test" mode inside Edit mode
       let editingTextId = null;   // When a text/shape element is in inline contenteditable mode
@@ -776,9 +777,9 @@ export function mountStudioRuntime(deps) {
       /* ----------------------------------------------------------------------
          DECK VALIDATION / REPAIR (used by Import and by loading the autosave)
          ---------------------------------------------------------------------- */
-      let registerDeckBlocks;
+      let deckBlocks;
       const { HEX6, normalizeDeck } = createDeckValidator({
-        registerBlocks: records => registerDeckBlocks?.(records),
+        prepareBlocks: (records, types) => deckBlocks?.prepare(records, types),
         BASIC_COMPONENT_TYPES, cleanName, createStarterDeck, declarativeHelpers,
         getComponentDefinition, normalizeComponentData, safeImgSrcOrStarter, themeHelpers, uid
       });
@@ -846,6 +847,7 @@ export function mountStudioRuntime(deps) {
       }
       function activateDeckModel(record) {
         deck = record.model;
+        deckBlocks?.activate(deck.declarativeComponents);
         restoreBackupStatus(record.backup);
         lastSaveAt = Date.now();
         editorHistory.clear();
@@ -4336,6 +4338,12 @@ export function mountStudioRuntime(deps) {
         const list = getSelectedElements();
         if (!list.length) return false;
         const copySlide = getCurrentSlide();
+        clipboardDesigns.clear();
+        for (const type of new Set(list.map(el => el.type))) {
+          if (BUILTIN_COMPONENT_TYPES.has(type)) continue;
+          const model = window.KineticComponentManager?.getVisualModel(type);
+          if (model) clipboardDesigns.set(type, JSON.stringify(model));
+        }
         elementClipboard = list.map(el => {
           const baked = el.type === 'arrow' ? resolveConnectorPts(el, copySlide) : null;
           const c = deepClone(el);
@@ -4351,6 +4359,12 @@ export function mountStudioRuntime(deps) {
         const slide = getCurrentSlide();
         if (!slide || !elementClipboard.length) return false;
         if (!canAddElements(slide, elementClipboard.length)) return false;
+        for (const [type, design] of clipboardDesigns) {
+          if (JSON.stringify(window.KineticComponentManager?.getVisualModel(type)) !== design) {
+            showToast('PASTE CANCELLED. A COPIED BLOCK IS MISSING OR DIFFERENT IN THIS DECK.', 5000);
+            return false;
+          }
+        }
         const snap = copyDeck(deck);
         let maxZ = Math.max(0, ...slide.elements.map(x => x.z || 1));
         const hasSameIds = elementClipboard.some(c => slide.elements.some(e => e.id === c.id));
@@ -8184,7 +8198,10 @@ export function mountStudioRuntime(deps) {
         if (isPlayerOnly) {
           try {
             const fixed = normalizeDeck(JSON.parse(embeddedDeckEl.textContent));
-            if (fixed) deck = fixed;
+            if (fixed) {
+              deck = fixed;
+              deckBlocks?.activate(deck.declarativeComponents);
+            }
           } catch (err) {
             console.warn('Could not read embedded presentation:', err);
           }
@@ -8201,6 +8218,7 @@ export function mountStudioRuntime(deps) {
           try {
             const restored = await library.restore(deck, seedEl?.textContent);
             deck = restored.model;
+            deckBlocks?.activate(deck.declarativeComponents);
             restoreBackupStatus(restored.backup);
             libraryReady = true;
             if (!library.entries.length) await saveCurrentDeck();
@@ -9366,7 +9384,8 @@ export function mountStudioRuntime(deps) {
         /* Shared declarative runtime functions hoisted to mountStudioRuntime scope. */
 
         /* Visual Component Library: strictly declarative JSON models. Legacy JS bundles are quarantined and never executed. */
-        registerDeckBlocks = mountMyBlocks({
+        deckBlocks = mountMyBlocks({
+          registerComponent,
           BLOCK_CATALOG, BUILTIN_COMPONENT_TYPES, COMPONENT_DISABLED_TYPES,
           COMPONENT_REGISTRY, INTERACTIVE_TYPES, INTERNAL_DECLARATIVE_TOKEN, LEGACY_TYPES,
           appendRegisteredComponentToCatalog, createDeclarativeRuntime, declarativeHelpers,
@@ -9405,7 +9424,7 @@ export function mountStudioRuntime(deps) {
         });
       })();
 
-      // Register validated embedded types before normalizeDeck filters unknown elements.
+      // Prepare embedded definitions on read and publish only for the active deck.
       initStudio();
 
   return () => {

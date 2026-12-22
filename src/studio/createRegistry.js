@@ -118,6 +118,7 @@ export function createRegistry({ deepClone, readComponentField, writeComponentFi
       handleStepNavigation: typeof definition.handleStepNavigation === 'function' ? definition.handleStepNavigation : null
     });
 
+    if (options.prepareOnly) return descriptor;
     COMPONENT_REGISTRY.set(type, descriptor);
     if (category === 'interactive') INTERACTIVE_TYPES.add(type);
     if (category === 'legacy') LEGACY_TYPES.add(type);

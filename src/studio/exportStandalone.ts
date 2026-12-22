@@ -36,12 +36,12 @@ export interface ExportStandaloneOptions {
 
 export const EXPORT_FRAME_SRC = 'https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com';
 
-const TEMPLATE_URL = `${import.meta.env?.BASE_URL || './'}assets/aistudio/presentation-v59_9d3051d9.html`;
+const TEMPLATE_URL = `${import.meta.env?.BASE_URL || './'}assets/aistudio/presentation-v59_9d3051d9.html?v=${import.meta.env?.VITE_TEMPLATE_VERSION}`;
 let cachedTemplate: string | null = null;
 
 async function loadStandaloneTemplate(): Promise<string> {
   if (cachedTemplate) return cachedTemplate;
-  const res = await fetch(TEMPLATE_URL, { cache: 'force-cache' });
+  const res = await fetch(TEMPLATE_URL, { cache: 'no-cache' });
   if (!res.ok) throw new Error(`Could not load export template (${res.status})`);
   cachedTemplate = await res.text();
   return cachedTemplate;
@@ -91,7 +91,7 @@ function sanitizeExportDeclarativeComponents(raw: unknown): DeclarativeComponent
   if (!Array.isArray(raw)) return [];
   const out: DeclarativeComponentRecord[] = [];
   const seen = new Set<string>();
-  for (const item of raw.slice(0, 100)) {
+  for (const item of raw) {
     const res = validateDeclarativeRecord(item);
     if (res.ok && !seen.has(res.value.type)) {
       seen.add(res.value.type);

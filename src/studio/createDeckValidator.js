@@ -1,5 +1,5 @@
 export function createDeckValidator({
-  registerBlocks, BASIC_COMPONENT_TYPES, cleanName, createStarterDeck, declarativeHelpers,
+  prepareBlocks, BASIC_COMPONENT_TYPES, cleanName, createStarterDeck, declarativeHelpers,
   getComponentDefinition, normalizeComponentData, safeImgSrcOrStarter, themeHelpers, uid
 }) {
   const BASIC_TYPES = new Set(BASIC_COMPONENT_TYPES);
@@ -15,21 +15,20 @@ export function createDeckValidator({
 
     const declarativeComponents = Array.isArray(raw.declarativeComponents)
       ? raw.declarativeComponents
-        .slice(0, 100)
         .map(rec => {
           const res = declarativeHelpers?.validateDeclarativeRecord?.(rec);
           return res?.ok ? res.value : null;
         })
         .filter(Boolean)
       : [];
+    const referenced = new Set();
     if (declarativeComponents.length) {
-      const referenced = new Set();
       for (const slide of raw.slides) {
         if (!Array.isArray(slide?.elements)) continue;
         for (const el of slide.elements) referenced.add(el?.type);
       }
-      registerBlocks?.(declarativeComponents.filter(record => referenced.has(record.type)));
     }
+    const prepared = prepareBlocks?.(declarativeComponents, referenced);
 
     const num = (v, fb) => (v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : fb);
 
@@ -82,7 +81,9 @@ export function createDeckValidator({
             .map(st => ({ title: st.title || '', desc: st.desc || '' }));
         }
 
-        if (!getComponentDefinition(type)) {
+        const embedded = prepared?.definitions.get(type);
+        const definition = embedded || (!prepared?.outgoing.has(type) && getComponentDefinition(type));
+        if (!definition) {
           report.dropped += 1;
           return;
         }
@@ -91,7 +92,10 @@ export function createDeckValidator({
 
         let data;
         try {
-          data = normalizeComponentData(type, given, { element: e, slide: sl, import: true });
+          const context = { element: e, slide: sl, import: true };
+          type = definition.type;
+          data = embedded ? embedded.normalizeData({ ...given, type }, context)
+            : normalizeComponentData(type, given, context);
         } catch (err) {
           report.dropped += 1;
           return;
@@ -103,7 +107,7 @@ export function createDeckValidator({
         elements.push({
           ...e,
           type,
-          componentVersion: getComponentDefinition(type)?.version || 1,
+          componentVersion: definition.version || 1,
           id: eid,
           x: num(e.x, 0),
           y: num(e.y, 0),
@@ -149,7 +153,7 @@ export function createDeckValidator({
       currentSlideId: current,
       theme,
       vars,
-      declarativeComponents,
+      declarativeComponents: prepared?.embedded ?? declarativeComponents,
       mediaLibrary: Array.isArray(raw.mediaLibrary) ? raw.mediaLibrary.filter(a => a && typeof a.id === 'string' && typeof a.src === 'string' && safeImgSrcOrStarter(a.src)).map(a => ({ id: a.id, name: String(a.name || 'Image').slice(0, 160), src: safeImgSrcOrStarter(a.src), type: 'image', addedAt: Number(a.addedAt) || 0 })) : [],
       slides
     };
