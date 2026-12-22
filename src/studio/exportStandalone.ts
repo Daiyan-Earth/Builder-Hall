@@ -253,6 +253,8 @@ export async function buildStandaloneHtml(opts: ExportStandaloneOptions): Promis
     ...safePayload,
     currentSlideId: firstSlideId || safePayload.currentSlideId,
   };
+  // The editor library can contain private uploads unused by any slide.
+  delete finalPayload.mediaLibrary;
   if (finalPayload.theme && typeof finalPayload.theme === 'object') {
     const exportedTheme = { ...(finalPayload.theme as Record<string, unknown>) };
     delete exportedTheme.layoutGrid;

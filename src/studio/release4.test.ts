@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadOnce } from './features.ts';
+import { createJsonBackup, deckLimitError, IMPORT_LIMITS } from './deckLimits.js';
 import { EditorHistory } from './history.ts';
 import { openBlockStorage } from './blockStorage.ts';
 import { createRegistry } from './createRegistry.js';
@@ -67,4 +68,23 @@ test('My Blocks refuses malformed, concurrent, oversized and failed writes witho
   raw = '[{"name":"other tab"}]';
   assert.throws(() => library.commit([]), /another tab/);
   assert.equal(JSON.parse(raw)[0].name,'other tab');
+});
+
+
+test('portable limits reject oversized batches instead of dropping elements or actions', () => {
+  const deck = { slides: [{ elements: Array(2000).fill({ actions: Array(20).fill({ type: 'next' }) }) }] };
+  assert.equal(deckLimitError(deck), '');
+  deck.slides[0].elements.push({});
+  assert.match(deckLimitError(deck), /elements/);
+  deck.slides[0].elements = [{ actions: Array(21).fill({ type: 'next' }) }];
+  assert.match(deckLimitError(deck), /actions/);
+});
+
+test('JSON backup checks encoded bytes including non-ASCII data', () => {
+  const model = { slides: [], title: '' };
+  const overhead = createJsonBackup(model).blob!.size;
+  model.title = 'x'.repeat(IMPORT_LIMITS.bytes - overhead);
+  assert.equal(createJsonBackup(model).blob!.size, IMPORT_LIMITS.bytes);
+  model.title += 'é';
+  assert.match(createJsonBackup(model).error!, /40 MiB/);
 });

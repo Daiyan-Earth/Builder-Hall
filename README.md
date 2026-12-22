@@ -55,3 +55,11 @@ If another tab changes the deck library, the editor pauses stale saves to protec
 New JSON backups include the custom block definitions used by the slides. Imported blocks remain available through the deck without being permanently installed by unrelated My Blocks edits. Existing installed definitions take precedence for matching types. For older backups that omit definitions, restore the original My Blocks library before importing.
 
 Theme Studio opens the theme applied to the deck. If My Themes has a different version with the same ID, saving prompts before replacing it. Cancel and choose Duplicate to keep both versions.
+
+### Creating and sharing decks
+
+File → New blank deck, Open file (.json), and Restore demo deck each create a separate library entry. Pending uploads are canceled when you switch decks. An upload to a specific slide also stops if you move to a different slide.
+
+The editor supports 500 slides per deck, 2,000 elements per slide and 20 actions per element. JSON imports above these limits are rejected as a whole. Older local decks can still reopen with all their slides. If a JSON backup exceeds these limits or 40 MiB, the editor offers an editable HTML backup instead. Open that HTML in a browser to continue editing.
+
+Playable, present-only and single-slide HTML omit the media library. Images used on slides stay embedded. Editable HTML and JSON backups retain library assets, including unused uploads. Treat those backups as private working files.

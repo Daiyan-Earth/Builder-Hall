@@ -243,6 +243,16 @@ export function mountDeckLibraryUI({
   lifecycle.add(() => deckLibraryModal?.remove());
 
   return {
+    get busy() { return libraryBusy; },
+    createNewDeckInLibrary,
+    importDeck(model, skipped) {
+      return runLibraryAction(async () => {
+        const record = await library.create(model);
+        activateDeckModel(record);
+        closeDeckLibrary();
+        showToast(skipped ? 'DECK IMPORTED. ' + skipped + ' UNSUPPORTED ELEMENT(S) SKIPPED' : 'DECK IMPORTED', 5000);
+      }, 'COULD NOT IMPORT DECK. CHECK BROWSER STORAGE');
+    },
     handleEscape(event) {
       if (!deckLibraryModal?.classList.contains('open')) return;
       event.stopPropagation();

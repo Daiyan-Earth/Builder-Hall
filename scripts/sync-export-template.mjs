@@ -268,6 +268,13 @@ async function buildStandaloneHtml(opts) {
     ...safePayload,
     currentSlideId: (safePayload.slides && safePayload.slides[0]?.id) || safePayload.currentSlideId,
   };
+  delete finalPayload.mediaLibrary;
+  if (opts.onlySlideId) {
+    const slide = finalPayload.slides.find(s => s.id === opts.onlySlideId);
+    if (!slide) throw new Error('Slide not found');
+    finalPayload.slides = [slide];
+    finalPayload.currentSlideId = slide.id;
+  }
   if (finalPayload.theme && typeof finalPayload.theme === 'object') {
     const exportedTheme = { ...finalPayload.theme };
     delete exportedTheme.layoutGrid;
@@ -280,6 +287,7 @@ async function buildStandaloneHtml(opts) {
   const embedded = document.createElement('script');
   embedded.id = 'kinetic-embedded-deck';
   embedded.type = 'application/json';
+  if (opts.onlySlideId) embedded.dataset.singleSlide = '1';
   if (opts.mode === 'present') embedded.dataset.presentOnly = '1';
   embedded.textContent = JSON.stringify(finalPayload).replace(/</g, '\\\\u003c');
 

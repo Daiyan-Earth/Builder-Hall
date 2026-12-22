@@ -1,4 +1,5 @@
-import { EditorHistory } from './history.ts';
+import { IMPORT_LIMITS, deckLimitError, createJsonBackup } from './deckLimits.js';
+import { EditorHistory, snapshot as copyDeck } from './history.ts';
 import { mountPresenterTools } from './mountPresenterTools.js';
 import { createDefaults } from './createDefaults.js';
 import { createShapeRenderer } from './createShapeRenderer.js';
@@ -776,7 +777,7 @@ export function mountStudioRuntime(deps) {
          DECK VALIDATION / REPAIR (used by Import and by loading the autosave)
          ---------------------------------------------------------------------- */
       let registerDeckBlocks;
-      const { HEX6, IMPORT_LIMITS, normalizeDeck } = createDeckValidator({
+      const { HEX6, normalizeDeck } = createDeckValidator({
         registerBlocks: records => registerDeckBlocks?.(records),
         BASIC_COMPONENT_TYPES, cleanName, createStarterDeck, declarativeHelpers,
         getComponentDefinition, normalizeComponentData, safeImgSrcOrStarter, themeHelpers, uid
@@ -2044,7 +2045,7 @@ export function mountStudioRuntime(deps) {
       const partsEl = () => getCurrentSlide()?.elements.find(x => x.id === partsId);
       const partsRoot = () => getRenderedElementNode(partsId)?.querySelector('.el-fit') || null;
       const current = () => partSel && partsRoot() && partNode(partsRoot(), partSel);
-      function changePart(fn, snap = deepClone(deck)) {
+      function changePart(fn, snap = copyDeck(deck)) {
         const el = partsEl();
         if (!el || !partSel) return;
         const parts = el.data.parts || (el.data.parts = {});
@@ -2101,7 +2102,7 @@ export function mountStudioRuntime(deps) {
         const parts = el.data.parts || (el.data.parts = {});
         const part = parts[partSel] || (parts[partSel] = { dx: 0, dy: 0, s: 1 });
         if (Object.is(part[key], value)) return false;
-        if (!partStyleEdit) partStyleEdit = { snapshot: deepClone(deck), changed: false };
+        if (!partStyleEdit) partStyleEdit = { snapshot: copyDeck(deck), changed: false };
         part[key] = value;
         partStyleEdit.changed = true;
         const root = partsRoot();
@@ -2209,7 +2210,7 @@ export function mountStudioRuntime(deps) {
           const tap = held && n ? partKey(root, n) : null;    // a click without dragging picks what is under the pointer
           if (partSel) {
             const p = partsEl().data.parts?.[partSel] || { dx: 0, dy: 0 };
-            partDrag = { x: e.clientX, y: e.clientY, dx: p.dx, dy: p.dy, c: centerDelta(), snap: deepClone(deck), moved: false, tap };
+            partDrag = { x: e.clientX, y: e.clientY, dx: p.dx, dy: p.dy, c: centerDelta(), snap: copyDeck(deck), moved: false, tap };
           }
           syncParts();
         }, true);
@@ -3314,7 +3315,7 @@ export function mountStudioRuntime(deps) {
 
       function moveSlide(fromIdx, toIdx) {
         if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= deck.slides.length || toIdx >= deck.slides.length) return;
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         const [moved] = deck.slides.splice(fromIdx, 1);
         deck.slides.splice(toIdx, 0, moved);
         recordHistory('Reorder Slides', snap);
@@ -3638,7 +3639,7 @@ export function mountStudioRuntime(deps) {
             mode: 'rotate',
             el,
             cx, cy,
-            snapshot: deepClone(deck),
+            snapshot: copyDeck(deck),
             moved: false
           };
           return;
@@ -3657,7 +3658,7 @@ export function mountStudioRuntime(deps) {
             end: Number(endHandle.dataset.end),
             el,
             pts: { ...pts },
-            snapshot: deepClone(deck),
+            snapshot: copyDeck(deck),
             moved: false
           };
           return;
@@ -3678,7 +3679,7 @@ export function mountStudioRuntime(deps) {
             startY: e.clientY,
             origX: el.x, origY: el.y, origW: el.w, origH: el.h,
             origFs: el.style?.fontSize || 16,
-            snapshot: deepClone(deck),
+            snapshot: copyDeck(deck),
             moved: false
           };
           return;
@@ -3738,7 +3739,8 @@ export function mountStudioRuntime(deps) {
               style: { bg: '', color: deck.theme.orange, border: deck.theme.black, borderWidth: 2.5, radius: 0, opacity: 1, shadow: false },
               data: { fromId: connectModeState.fromId, toId: elId, fromSide: 'auto', toSide: 'auto', curve, lineStyle, headStart: 'none', headEnd: 'arrow', label: autoLabel }
             };
-            const snap = deepClone(deck);
+            const snap = copyDeck(deck);
+            if (!canAddElements(slide)) return;
             slide.elements.push(arrEl);
             updateAnchoredConnectors(slide);
             setSelection([arrEl.id], arrEl.id);
@@ -3803,7 +3805,7 @@ export function mountStudioRuntime(deps) {
           startY: e.clientY,
           origX: primaryEl.x,
           origY: primaryEl.y,
-          snapshot: deepClone(deck),
+          snapshot: copyDeck(deck),
           moved: false
         };
       });
@@ -3833,7 +3835,7 @@ export function mountStudioRuntime(deps) {
         selectedId = el.id;
         editingTextId = el.id;
         suspendInlineBlur = false;
-        inlineBeforeSnap = deepClone(deck);
+        inlineBeforeSnap = copyDeck(deck);
         renderArtboard();
         const node = getRenderedElementNode(el.id);
         const editable = node?.querySelector('[data-inline-text]');
@@ -4131,7 +4133,7 @@ export function mountStudioRuntime(deps) {
         } else if (act === 'align-cx') {
           const list = getSelectedElements().filter(item => !item.locked);
           if (list.length < 2) return;
-          const snap = deepClone(deck);
+          const snap = copyDeck(deck);
           const avgCx = list.reduce((s, x) => s + x.x + x.w / 2, 0) / list.length;
           list.forEach(item => { item.x = Math.round(avgCx - item.w / 2); });
           recordHistory('Align Centers', snap);
@@ -4160,7 +4162,7 @@ export function mountStudioRuntime(deps) {
         } else if (act === 'dup') {
           duplicateSelectedElement();
         } else if (act === 'lock') {
-          const snap = deepClone(deck);
+          const snap = copyDeck(deck);
           el.locked = !el.locked;
           recordHistory(el.locked ? 'Lock Element' : 'Unlock Element', snap);
           renderArtboard();
@@ -4263,7 +4265,7 @@ export function mountStudioRuntime(deps) {
         const slide = getCurrentSlide();
         const list = getSelectedElements();
         if (!slide || list.length < 2) return;
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         const gid = uid('grp');
         list.forEach(item => { item.groupId = gid; });
         recordHistory('Group Elements', snap);
@@ -4275,7 +4277,7 @@ export function mountStudioRuntime(deps) {
         const slide = getCurrentSlide();
         const list = getSelectedElements().filter(x => x.groupId);
         if (!slide || !list.length) return;
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         const gids = new Set(list.map(x => x.groupId));
         slide.elements.forEach(item => { if (item.groupId && gids.has(item.groupId)) delete item.groupId; });
         recordHistory('Ungroup Elements', snap);
@@ -4287,7 +4289,8 @@ export function mountStudioRuntime(deps) {
         const slide = getCurrentSlide();
         const list = getSelectedElements();
         if (!slide || !list.length) return;
-        const snap = deepClone(deck);
+        if (!canAddElements(slide, list.length)) return;
+        const snap = copyDeck(deck);
         let maxZ = Math.max(0, ...slide.elements.map(x => x.z || 1));
         const grpMap = new Map();
         const idMap = new Map();
@@ -4347,7 +4350,8 @@ export function mountStudioRuntime(deps) {
       function pasteClipboardElements() {
         const slide = getCurrentSlide();
         if (!slide || !elementClipboard.length) return false;
-        const snap = deepClone(deck);
+        if (!canAddElements(slide, elementClipboard.length)) return false;
+        const snap = copyDeck(deck);
         let maxZ = Math.max(0, ...slide.elements.map(x => x.z || 1));
         const hasSameIds = elementClipboard.some(c => slide.elements.some(e => e.id === c.id));
         const shift = 24 * (clipboardPasteCount + (hasSameIds ? 1 : 0));
@@ -4397,7 +4401,7 @@ export function mountStudioRuntime(deps) {
         const slide = getCurrentSlide();
         const list = getSelectedElements().filter(x => !x.locked);
         if (!slide || !list.length) return;
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         const delSet = new Set(list.map(x => x.id));
         const removedElements = slide.elements.filter(x => delSet.has(x.id) || (x.data && (delSet.has(x.data.fromId) || delSet.has(x.data.toId))));
         removedElements.forEach(item => disposeComponentRuntime(item.id, 'element-deleted'));
@@ -4461,7 +4465,7 @@ export function mountStudioRuntime(deps) {
         else input.type = 'text';
         input.value = value ?? '';
         let snapBefore = null;
-        input.addEventListener('focus', () => { snapBefore = deepClone(deck); });
+        input.addEventListener('focus', () => { snapBefore = copyDeck(deck); });
         input.addEventListener('input', () => {
           onChange(input.value);
           renderArtboard();
@@ -4483,7 +4487,7 @@ export function mountStudioRuntime(deps) {
         options.forEach(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; sel.appendChild(o); });
         sel.value = value;
         sel.addEventListener('change', () => {
-          const snap = deepClone(deck);
+          const snap = copyDeck(deck);
           onChange(sel.value);
           recordHistory('Edit Block', snap);
           renderArtboard();
@@ -4501,7 +4505,7 @@ export function mountStudioRuntime(deps) {
         cb.checked = !!checked;
         cb.className = 'accent-[#FF5500]';
         cb.addEventListener('change', () => {
-          const snap = deepClone(deck);
+          const snap = copyDeck(deck);
           onChange(cb.checked);
           recordHistory('Edit Block', snap);
           renderArtboard();
@@ -4517,7 +4521,7 @@ export function mountStudioRuntime(deps) {
         const row = document.createElement('span'); row.className = 'flex items-center gap-2';
         const input = document.createElement('input'); input.type = 'color'; input.value = /^#[0-9a-f]{6}$/i.test(String(value || '')) ? value : '#121212';
         input.className = 'swatch-input'; let snapBefore = null;
-        input.addEventListener('focus', () => { snapBefore = deepClone(deck); });
+        input.addEventListener('focus', () => { snapBefore = copyDeck(deck); });
         input.addEventListener('input', () => { onChange(input.value); renderArtboard(); });
         input.addEventListener('change', () => { if (snapBefore) recordHistory('Edit Component Color', snapBefore); snapBefore = null; });
         const hex = document.createElement('code'); hex.className = 'text-[10px] font-mono-code text-muted'; hex.textContent = input.value.toUpperCase();
@@ -4563,7 +4567,7 @@ export function mountStudioRuntime(deps) {
 
         let snapBefore = null;
         sel.addEventListener('change', () => {
-          const snap = deepClone(deck);
+          const snap = copyDeck(deck);
           curMode = sel.value;
           if (curMode === 'custom') curColor = picker.value.toUpperCase();
           else if (curMode === 'auto') curColor = '';
@@ -4572,8 +4576,8 @@ export function mountStudioRuntime(deps) {
           syncUi();
           renderArtboard();
         });
-        picker.addEventListener('pointerdown', () => { if (!snapBefore) snapBefore = deepClone(deck); });
-        picker.addEventListener('focus', () => { if (!snapBefore) snapBefore = deepClone(deck); });
+        picker.addEventListener('pointerdown', () => { if (!snapBefore) snapBefore = copyDeck(deck); });
+        picker.addEventListener('focus', () => { if (!snapBefore) snapBefore = copyDeck(deck); });
         picker.addEventListener('input', () => {
           curColor = picker.value.toUpperCase();
           curMode = 'custom';
@@ -4590,7 +4594,7 @@ export function mountStudioRuntime(deps) {
         });
         resetBtn.addEventListener('click', () => {
           if (curMode === 'auto') return;
-          const snap = deepClone(deck);
+          const snap = copyDeck(deck);
           curColor = '';
           curMode = 'auto';
           onUpdate({ color: '', colorMode: 'auto' });
@@ -4611,14 +4615,14 @@ export function mountStudioRuntime(deps) {
         const output = document.createElement('output'); output.className = 'font-mono-code'; output.textContent = String(value ?? min); head.append(name, output);
         const input = document.createElement('input'); input.type = 'range'; input.min = String(min); input.max = String(max); input.step = String(step); input.value = String(value ?? min); input.className = 'kinetic-range';
         let snapBefore = null;
-        input.addEventListener('focus', () => { snapBefore = deepClone(deck); });
+        input.addEventListener('focus', () => { snapBefore = copyDeck(deck); });
         input.addEventListener('input', () => { const next = Number(input.value); output.textContent = String(next); onChange(next); renderArtboard(); });
         input.addEventListener('change', () => { if (snapBefore) recordHistory('Edit Component Value', snapBefore); snapBefore = null; });
         wrap.append(head, input); parent.appendChild(wrap);
       }
 
       function inspEdit(label, fn) {
-        const snap = deepClone(deck), top = blockInspBody.scrollTop;
+        const snap = copyDeck(deck), top = blockInspBody.scrollTop;
         fn();
         recordHistory(label, snap);
         renderArtboard();
@@ -4644,7 +4648,7 @@ export function mountStudioRuntime(deps) {
         inp.value = value ?? 0;
         inp.className = 'w-full bg-soft border border-obsidian rounded px-2 py-1.5 font-mono-code text-[11px] focus:outline-none focus:border-orange';
         let snapBefore = null;
-        inp.addEventListener('focus', () => { snapBefore = deepClone(deck); });
+        inp.addEventListener('focus', () => { snapBefore = copyDeck(deck); });
         inp.addEventListener('input', () => {
           if (inp.value.trim() === '') return;   // empty while retyping: keep the old value
           const n = Number(inp.value);
@@ -4681,8 +4685,10 @@ export function mountStudioRuntime(deps) {
           const f = fileInp.files && fileInp.files[0];
           if (!f) return;
           try {
+            const original = deck, slideId = deck.currentSlideId;
             const url = await compressImageFile(f);
-            const snap = deepClone(deck);
+            if (!isCurrentDeck(original, slideId)) return;
+            const snap = copyDeck(deck);
             onPick(url);
             recordHistory('Set Image', snap);
             renderArtboard();
@@ -4693,7 +4699,7 @@ export function mountStudioRuntime(deps) {
           }
         });
         clrBtn.addEventListener('click', () => {
-          const snap = deepClone(deck);
+          const snap = copyDeck(deck);
           onPick('');
           recordHistory('Clear Image', snap);
           renderArtboard();
@@ -4721,13 +4727,13 @@ export function mountStudioRuntime(deps) {
           button: (label, action) => inspButton(label, action),
           edit: (label, action) => inspEdit(label, action),
           mutate(label, fn) {
-            const snap = deepClone(deck);
+            const snap = copyDeck(deck);
             fn(el, el.data);
             recordHistory(label || 'Edit Component', snap);
             renderArtboard(); renderRightBlockInspector();
           },
           set(path, value, label = 'Edit Component') {
-            const snap = deepClone(deck);
+            const snap = copyDeck(deck);
             writeComponentField(el.data, path, value);
             recordHistory(label, snap);
             renderArtboard(); renderRightBlockInspector();
@@ -4991,7 +4997,7 @@ export function mountStudioRuntime(deps) {
         wrap.className = (blockInspBody.children.length ? 'pt-3 mt-2 border-t-[1.5px] border-obsidian ' : '') + 'space-y-2.5';
         wrap.dataset.tab = 'Interactions';
         blockInspBody.appendChild(wrap);
-        const edit = (label, fn) => { const snap = deepClone(deck); fn(); recordHistory(label, snap); renderArtboard(); renderRightBlockInspector(); };
+        const edit = (label, fn) => { const snap = copyDeck(deck); fn(); recordHistory(label, snap); renderArtboard(); renderRightBlockInspector(); };
         const fieldCls = 'w-full min-w-0 bg-soft border border-obsidian rounded px-2 py-1.5 text-[11px] focus:outline-none focus:border-orange';
         const makeSelect = (opts, val, onPick) => {
           const sel = document.createElement('select');
@@ -5029,7 +5035,10 @@ export function mountStudioRuntime(deps) {
         const hdr = document.createElement('div');
         hdr.className = 'flex items-center justify-between';
         hdr.innerHTML = '<span class="text-[10px] font-bold text-orange">&#9889; INTERACTIONS</span><button class="brutal-btn-orange px-2 py-0.5 rounded text-[10px] font-bold">+ ADD</button>';
-        hdr.querySelector('button').addEventListener('click', () => edit('Add Action', () => { (el.actions = el.actions || []).push({ on: 'click', type: 'next' }); }));
+        hdr.querySelector('button').addEventListener('click', () => {
+          if (el.actions?.length >= IMPORT_LIMITS.actionsPerElement) return showToast('MAXIMUM 20 ACTIONS PER ELEMENT');
+          edit('Add Action', () => { (el.actions = el.actions || []).push({ on: 'click', type: 'next' }); });
+        });
         wrap.appendChild(hdr);
 
         const stepBox = document.createElement('div');
@@ -5110,10 +5119,23 @@ export function mountStudioRuntime(deps) {
       /* ----------------------------------------------------------------------
          12. ADDING ELEMENTS, INTERACTIVE BLOCKS & SLIDE TEMPLATES
          ---------------------------------------------------------------------- */
+      function canAddSlide() {
+        if (deck.slides.length < IMPORT_LIMITS.slides) return true;
+        showToast('LIMIT REACHED. MAXIMUM 500 SLIDES PER DECK', 4500);
+        return false;
+      }
+
+      function canAddElements(slide, count = 1) {
+        if (slide.elements.length + count <= IMPORT_LIMITS.elementsPerSlide) return true;
+        showToast('LIMIT REACHED. MAXIMUM 2,000 ELEMENTS PER SLIDE', 4500);
+        return false;
+      }
+
       function addElementToCurrentSlide(elObj, label) {
         const slide = getCurrentSlide();
         if (!slide) return;
-        const snap = deepClone(deck);
+        if (!canAddElements(slide)) return;
+        const snap = copyDeck(deck);
         const maxZ = slide.elements.reduce((m, x) => Math.max(m, x.z || 1), 0);
         elObj.id = uid('el');
         elObj.z = maxZ + 1;
@@ -5608,7 +5630,9 @@ export function mountStudioRuntime(deps) {
         const lineStyle = document.getElementById('fc-conn-style')?.value || 'solid';
         const dir = document.getElementById('fc-dir')?.value || 'right';
         let src = getSelectedElement();
-        const snap = deepClone(deck);
+        const needsStart = !src || src.type === 'arrow';
+        if (!canAddElements(slide, (asBranch ? 4 : 2) + Number(needsStart))) return;
+        const snap = copyDeck(deck);
         let maxZ = Math.max(1, ...slide.elements.map(x => x.z || 1));
 
         if (!src || src.type === 'arrow') {
@@ -5663,13 +5687,12 @@ export function mountStudioRuntime(deps) {
       function insertFlowchartTemplate(tplId) {
         const slide = getCurrentSlide();
         if (!slide) return;
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         let z = Math.max(1, ...slide.elements.map(x => x.z || 1));
         const mkNode = (kind, x, y, w, h, text, bg = '#FBF7F0', txt = '#121212', fixedZ = null) => {
           const el = createShapeElement(findShapeMeta(kind), { hollow: false, x, y, w, h, text, bg, noJitter: true });
           el.style.color = txt;
           el.z = fixedZ !== null ? fixedZ : ++z;
-          slide.elements.push(el);
           return el;
         };
         const mkConn = (from, to, opts = {}) => {
@@ -5678,7 +5701,6 @@ export function mountStudioRuntime(deps) {
             style: { color: opts.color || deck.theme.orange, border: deck.theme.black, borderWidth: 2.5, opacity: 1 },
             data: { fromId: from.id, toId: to.id, fromSide: opts.fromSide || 'auto', toSide: opts.toSide || 'auto', curve: opts.curve || 'elbow', lineStyle: opts.lineStyle || 'solid', headStart: opts.headStart || 'none', headEnd: 'arrow', label: opts.label || '' }
           };
-          slide.elements.push(arr);
           return arr;
         };
 
@@ -5727,6 +5749,8 @@ export function mountStudioRuntime(deps) {
           created.push(cl, api, db, ch, mkConn(cl, api, { curve: 'straight', label: 'HTTPS' }), mkConn(api, db, { label: 'SQL' }), mkConn(api, ch, { lineStyle: 'dashed', label: 'CACHE' }));
         }
 
+        if (!canAddElements(slide, created.length)) return;
+        slide.elements.push(...created);
         updateAnchoredConnectors(slide);
         setSelection(created.map(x => x.id), created[0]?.id || null);
         recordHistory(`Insert Flowchart: ${tplId}`, snap);
@@ -5754,7 +5778,7 @@ export function mountStudioRuntime(deps) {
           showToast('CONNECT FLOWCHART NODES FIRST');
           return;
         }
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         const adj = new Map();
         const indeg = new Map();
         const nodeIds = new Set();
@@ -5795,7 +5819,8 @@ export function mountStudioRuntime(deps) {
 
       // Slide Creation from Starter Templates
       function insertSlideFromTemplate(tpl) {
-        const snap = deepClone(deck);
+        if (!canAddSlide()) return;
+        const snap = copyDeck(deck);
         const num = String(deck.slides.length + 1).padStart(2, '0');
         const newId = uid('s');
         let slide = { id: newId, title: `Slide ${num}`, bg: '', script: '', elements: [] };
@@ -5853,7 +5878,8 @@ export function mountStudioRuntime(deps) {
       document.getElementById('btn-quick-add-slide').addEventListener('click', () => insertSlideFromTemplate('blank'));
 
       function duplicateSlide(idx) {
-        const snap = deepClone(deck);
+        if (!canAddSlide()) return;
+        const snap = copyDeck(deck);
         const copy = deepClone(deck.slides[idx]);
         copy.id = uid('s');
         copy.title = `${copy.title} (Copy)`;
@@ -5872,7 +5898,7 @@ export function mountStudioRuntime(deps) {
 
       function deleteSlide(idx) {
         if (deck.slides.length <= 1) return;
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         const removedSlide = deck.slides[idx];
         (removedSlide?.elements || []).forEach(item => disposeComponentRuntime(item.id, 'slide-deleted'));
         deck.slides.splice(idx, 1);
@@ -5964,7 +5990,7 @@ export function mountStudioRuntime(deps) {
         const all = getSelectedElements();
         const targets = filterFn ? all.filter(filterFn) : all;
         if (!targets.length) return;
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         targets.forEach(el => {
           if (!el.style) el.style = {};
           fn(el);
@@ -5991,7 +6017,7 @@ export function mountStudioRuntime(deps) {
               document.addEventListener('pointerdown', ev => { if (ev.target !== ctxTxtColor) suspendInlineBlur = false; }, { capture: true, once: true });
             }
           }
-          styleDraftSnap = deepClone(deck);
+          styleDraftSnap = copyDeck(deck);
         });
         inputEl.addEventListener('input', () => {
           if (inputEl === ctxTxtColor && inlineColorRange && inlineColorEditId === editingTextId) {
@@ -6016,7 +6042,7 @@ export function mountStudioRuntime(deps) {
           }
           const targets = getSelectedElements();
           if (!targets.length) return;
-          if (!styleDraftSnap) styleDraftSnap = deepClone(deck);
+          if (!styleDraftSnap) styleDraftSnap = copyDeck(deck);
           targets.forEach(el => { if (!el.style) el.style = {}; fn(el, inputEl.value); });
           renderArtboard();
         });
@@ -6138,7 +6164,7 @@ export function mountStudioRuntime(deps) {
         }
         const targets = getSelectedElements().filter(el => ['text', 'pill', 'rect', 'circle'].includes(el.type));
         if (!targets.length) return;
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         targets.forEach(el => {
           const curHtml = el.data?.html || '';
           const alreadySame = new RegExp(`^<${tag}\\b`, 'i').test(curHtml.trim());
@@ -6455,7 +6481,7 @@ export function mountStudioRuntime(deps) {
           const slide = getCurrentSlide();
           const list = getSelectedElements().filter(item => !item.locked);
           if (!slide || list.length < 2) return;
-          const snap = deepClone(deck);
+          const snap = copyDeck(deck);
           const minX = Math.min(...list.map(x => x.x));
           const maxX = Math.max(...list.map(x => x.x + x.w));
           const minY = Math.min(...list.map(x => x.y));
@@ -6506,7 +6532,7 @@ export function mountStudioRuntime(deps) {
         const slide = getCurrentSlide();
         const list = getSelectedElements();
         if (!slide || !list.length) return;
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         list.forEach(el => { el.z = (el.z || 1) + 2; });
         slide.elements
           .slice()
@@ -6520,7 +6546,7 @@ export function mountStudioRuntime(deps) {
         const slide = getCurrentSlide();
         const list = getSelectedElements();
         if (!slide || !list.length) return;
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         list.forEach(el => { el.z = Math.max(0, (el.z || 1) - 2); });
         slide.elements
           .slice()
@@ -6535,7 +6561,7 @@ export function mountStudioRuntime(deps) {
 
       // Slide-level & Deck-level inputs
       let titleDraftSnap = null;
-      deckTitleInput.addEventListener('focus', () => { titleDraftSnap = deepClone(deck); });
+      deckTitleInput.addEventListener('focus', () => { titleDraftSnap = copyDeck(deck); });
       deckTitleInput.addEventListener('input', () => { deck.title = deckTitleInput.value; scheduleSave(); });
       deckTitleInput.addEventListener('change', () => {
         if (titleDraftSnap) recordHistory('Rename Deck', titleDraftSnap);
@@ -6543,7 +6569,7 @@ export function mountStudioRuntime(deps) {
       });
 
       let slideTitleSnap = null;
-      ctxSlideTitle.addEventListener('focus', () => { slideTitleSnap = deepClone(deck); });
+      ctxSlideTitle.addEventListener('focus', () => { slideTitleSnap = copyDeck(deck); });
       ctxSlideTitle.addEventListener('input', () => {
         const slide = getCurrentSlide();
         if (!slide) return;
@@ -6558,11 +6584,11 @@ export function mountStudioRuntime(deps) {
       });
 
       let slideBgSnap = null;
-      ctxSlideBg.addEventListener('pointerdown', () => { slideBgSnap = deepClone(deck); });
+      ctxSlideBg.addEventListener('pointerdown', () => { slideBgSnap = copyDeck(deck); });
       ctxSlideBg.addEventListener('input', () => {
         const slide = getCurrentSlide();
         if (!slide) return;
-        if (!slideBgSnap) slideBgSnap = deepClone(deck);
+        if (!slideBgSnap) slideBgSnap = copyDeck(deck);
         slide.bg = ctxSlideBg.value;
         slide.bgRole = 'fixed';
         artboard.style.backgroundColor = slide.bg;
@@ -6575,7 +6601,7 @@ export function mountStudioRuntime(deps) {
       document.getElementById('ctx-slide-bg-clear').addEventListener('click', () => {
         const slide = getCurrentSlide();
         if (!slide || !slide.bg) return;
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         slide.bg = '';
         delete slide.bgRole;
         recordHistory('Reset Slide BG', snap);
@@ -6637,9 +6663,9 @@ export function mountStudioRuntime(deps) {
       // Global Theme Tokens Panel Wiring
       let themeSnap = null;
       function bindThemeControl(el, label, fn) {
-        el.addEventListener('pointerdown', () => { themeSnap = deepClone(deck); });
+        el.addEventListener('pointerdown', () => { themeSnap = copyDeck(deck); });
         el.addEventListener('input', () => {
-          if (!themeSnap) themeSnap = deepClone(deck);
+          if (!themeSnap) themeSnap = copyDeck(deck);
           fn(el.value);
           applyThemeToDOM();
           renderArtboard();
@@ -6692,7 +6718,7 @@ export function mountStudioRuntime(deps) {
       });
 
       document.getElementById('btn-theme-derive-tokens')?.addEventListener('click', () => {
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         const t = deck.theme;
         deck.theme = themeHelpers.resolveThemeConfig({
           id: t.id,
@@ -6715,7 +6741,7 @@ export function mountStudioRuntime(deps) {
 
       document.querySelectorAll('.bg-pat-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-          const snap = deepClone(deck);
+          const snap = copyDeck(deck);
           deck.theme.pattern = btn.dataset.bgPattern;
           applyThemeToDOM();
           recordHistory('Canvas Pattern', snap);
@@ -6776,7 +6802,7 @@ export function mountStudioRuntime(deps) {
             deck.theme.customPattern = normalizeCustomPattern({ color: deck.theme.black });
           }
           if (deck.theme.pattern !== 'custom') {
-            const snap = deepClone(deck);
+            const snap = copyDeck(deck);
             deck.theme.pattern = 'custom';
             recordHistory('Custom Pattern', snap);
           }
@@ -6786,7 +6812,7 @@ export function mountStudioRuntime(deps) {
 
       let cpatDraftSnap = null;
       const updateCustomPatternProp = (mutator, commit = false) => {
-        if (!cpatDraftSnap) cpatDraftSnap = deepClone(deck);
+        if (!cpatDraftSnap) cpatDraftSnap = copyDeck(deck);
         deck.theme.pattern = 'custom';
         deck.theme.customPattern = normalizeCustomPattern(deck.theme.customPattern || { color: deck.theme.black });
         mutator(deck.theme.customPattern);
@@ -6844,7 +6870,7 @@ export function mountStudioRuntime(deps) {
           const sw = btn.querySelector('span:last-child');
           if (sw) { sw.style.backgroundImage = css.backgroundImage; sw.style.backgroundSize = css.backgroundSize; }
           btn.addEventListener('click', () => {
-            const snap = deepClone(deck);
+            const snap = copyDeck(deck);
             deck.theme.pattern = 'custom';
             deck.theme.customPattern = normalizeCustomPattern(item);
             applyThemeToDOM();
@@ -6890,7 +6916,7 @@ export function mountStudioRuntime(deps) {
       const THEME_PRESETS = themeHelpers.BUILTIN_THEME_PRESETS.slice();
 
       function applyThemePreset(preset) {
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         const prev = themeHelpers.resolveThemeConfig(deck.theme);
         const nextCfg = themeHelpers.resolveThemeConfig(preset);
         deck.slides.forEach(sl => {
@@ -7485,7 +7511,7 @@ export function mountStudioRuntime(deps) {
             rm.className = 'text-[10px] font-bold text-[#D92626] hover:underline cursor-pointer';
             rm.textContent = 'DEL';
             rm.addEventListener('click', () => {
-              const snap = deepClone(deck);
+              const snap = copyDeck(deck);
               delete deck.vars[entry.name];
               recordHistory('Delete Variable Default', snap);
               renderVarsPanel();
@@ -7507,7 +7533,7 @@ export function mountStudioRuntime(deps) {
             if (attrName) inp.dataset[attrName] = entry.name;
             inp.className = 'w-full bg-soft border border-obsidian rounded px-1.5 py-1 text-[10px] font-bold focus:outline-none focus:border-orange';
             let snap = null;
-            inp.addEventListener('focus', () => { snap = deepClone(deck); });
+            inp.addEventListener('focus', () => { snap = copyDeck(deck); });
             inp.addEventListener('input', () => onInput(inp.value));
             inp.addEventListener('change', () => { onCommit(inp.value, snap); snap = null; });
             lbl.appendChild(inp);
@@ -7557,7 +7583,7 @@ export function mountStudioRuntime(deps) {
         if (!vName) { showToast('ENTER A VALID VARIABLE NAME'); return; }
         const rawV = String(valInp?.value ?? '0').trim();
         const parsedV = (rawV !== '' && !isNaN(rawV)) ? Number(rawV) : rawV;
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         if (!deck.vars) deck.vars = {};
         deck.vars[vName] = parsedV;
         iRuntime.vars[vName] = parsedV;
@@ -7660,7 +7686,7 @@ export function mountStudioRuntime(deps) {
       document.getElementById('btn-close-script').addEventListener('click', toggleScriptDrawer);
 
       let scriptSnap = null;
-      speakerTextarea.addEventListener('focus', () => { scriptSnap = deepClone(deck); });
+      speakerTextarea.addEventListener('focus', () => { scriptSnap = copyDeck(deck); });
       speakerTextarea.addEventListener('input', () => {
         const slide = getCurrentSlide();
         if (slide) slide.script = speakerTextarea.value;
@@ -7705,7 +7731,9 @@ export function mountStudioRuntime(deps) {
       }
 
       async function exportPlayableHtml(mode, opts = {}) {
+        const original = deck;
         const tools = await exportTools().catch(() => null);
+        if (original !== deck) return;
         if (!tools || __disposed) return showToast("Could not load export tools. Please retry.");
         const onlySlideId = typeof opts?.onlySlideId === 'string' && opts.onlySlideId ? opts.onlySlideId : undefined;
         if (editingTextId) finishInlineTextEdit();
@@ -7721,7 +7749,9 @@ export function mountStudioRuntime(deps) {
         try {
           const usedTypes = new Set();
           targetSlides.forEach(slide => (slide.elements || []).forEach(el => usedTypes.add(el.type)));
-          const payload = deepClone(serializeDeckModel(targetSlides));
+          const model = serializeDeckModel(targetSlides);
+          if (mode !== 'edit') delete model.mediaLibrary;
+          const payload = copyDeck(model);
           const usedDeclarative = payload.declarativeComponents;
           const addedDeclTypes = new Set(usedDeclarative.map(record => record.type));
           if (typeof tools.componentExportHelpers?.resolveDeclarativeRecordForExport === 'function') {
@@ -7755,7 +7785,7 @@ export function mountStudioRuntime(deps) {
           link.remove();
           setTimeout(() => URL.revokeObjectURL(link.href), 1500);
           fileDropdown.classList.add('hidden');
-          if (!onlySlideId && exportMode !== 'present') markBackupDone(exportedRevision);
+          if (!onlySlideId && exportMode === 'edit') markBackupDone(exportedRevision);
           showToast(
             onlySlideId
               ? `EXPORTED SLIDE ${targetIdx + 1} AS HTML`
@@ -7776,7 +7806,13 @@ export function mountStudioRuntime(deps) {
       document.getElementById('file-export-edit-html').addEventListener('click', () => exportPlayableHtml('edit'));
 
       document.getElementById('file-export').addEventListener('click', () => {
-        const blob = new Blob([JSON.stringify(serializeDeckModel(), null, 2)], { type: 'application/json' });
+        if (editingTextId) finishInlineTextEdit();
+        const { blob, error } = createJsonBackup(serializeDeckModel());
+        if (error) {
+          fileDropdown.classList.add('hidden');
+          openConfirm('JSON backup unavailable', error + ' Download an editable HTML backup instead?', () => exportPlayableHtml('edit'));
+          return;
+        }
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         const slug = (deck.title || 'kinetic-deck').toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -7798,10 +7834,13 @@ export function mountStudioRuntime(deps) {
       fileImportInput.addEventListener('change', () => {
         const file = fileImportInput.files && fileImportInput.files[0];
         if (!file) return;
-        if (file.size > IMPORT_LIMITS.bytes) { showToast('FILE TOO LARGE TO IMPORT (40 MB LIMIT). IMPORT CANCELLED', 4500); fileImportInput.value = ''; return; }
+        if (file.size > IMPORT_LIMITS.bytes) { showToast('FILE TOO LARGE TO IMPORT (40 MiB LIMIT). IMPORT CANCELLED', 4500); fileImportInput.value = ''; return; }
+        fileImportInput.value = '';
+        const original = deck;
         const reader = new FileReader();
         reader.onerror = () => showToast('COULD NOT READ THAT FILE');
         reader.onload = () => {
+          if (!isCurrentDeck(original)) return;
           let parsed;
           try {
             parsed = JSON.parse(String(reader.result));
@@ -7809,6 +7848,8 @@ export function mountStudioRuntime(deps) {
             showToast('NOT VALID JSON. IMPORT CANCELLED');
             return;
           }
+          const limit = deckLimitError(parsed);
+          if (limit) return showToast(limit + ' Import cancelled.', 5500);
           const report = {};
           let fixed;
           try {
@@ -7822,67 +7863,21 @@ export function mountStudioRuntime(deps) {
             showToast('NOT A DECK FILE (NO SLIDES). IMPORT CANCELLED');
             return;
           }
-          const snap = deepClone(deck);
-          let recorded = false;
-          try {
-            deck = fixed;
-            setSelection([], null);
-            resetInteractionRuntime();
-            applyThemeToDOM();
-            recordHistory('Import Deck', snap);
-            recorded = true;
-            renderAll();
-            fitArtboard();
-            showToast((report.dropped || report.truncatedSlides)
-              ? `DECK IMPORTED. ${report.dropped} ELEMENT(S) SKIPPED (UNSUPPORTED OR OVER ${IMPORT_LIMITS.elementsPerSlide}/SLIDE)` + (report.truncatedSlides ? `, ${report.truncatedSlides} SLIDE(S) OVER ${IMPORT_LIMITS.slides}` : '')
-              : 'DECK IMPORTED', (report.dropped || report.truncatedSlides) ? 6000 : 1450);
-          } catch (err) {
-            console.error('Import failed, restoring previous deck:', err);
-            deck = snap;
-            if (recorded) { editorHistory.discardLast(); updateHistoryUI(); }
-            applyThemeToDOM();
-            renderAll();
-            showToast('IMPORT FAILED. PREVIOUS DECK KEPT', 4500);
-          }
+          delete fixed._studio;
+          delete fixed.savedAt;
+          libraryUI.importDeck(fixed, report.dropped);
         };
         reader.readAsText(file);
-        fileImportInput.value = '';
       });
 
       document.getElementById('file-new-blank').addEventListener('click', () => {
         fileDropdown.classList.add('hidden');
-        openConfirm('Create New Blank Deck?', 'Your current deck can still be restored with Undo (Ctrl+Z).', () => {
-          const snap = deepClone(deck);
-          const firstId = uid('s');
-          deck = {
-            v: 2,
-            title: 'Untitled Interactive Deck',
-            currentSlideId: firstId,
-            theme: deepClone(deck.theme),
-            slides: [{ id: firstId, title: 'Slide 01', bg: '', script: '', elements: [] }]
-          };
-          setSelection([], null);
-          resetInteractionRuntime();
-          recordHistory('New Blank Deck', snap);
-          renderAll();
-          fitArtboard();
-          showToast('NEW BLANK DECK');
-        });
+        libraryUI.createNewDeckInLibrary('blank');
       });
 
       document.getElementById('file-reset-demo').addEventListener('click', () => {
         fileDropdown.classList.add('hidden');
-        openConfirm('Reset to Starter Deck?', `This loads the ${createStarterDeck().slides.length}-slide showcase deck and resets theme tokens.`, () => {
-          const snap = deepClone(deck);
-          deck = createStarterDeck();
-          setSelection([], null);
-          resetInteractionRuntime();
-          applyThemeToDOM();
-          recordHistory('Reset Starter Deck', snap);
-          renderAll();
-          fitArtboard();
-          showToast('STARTER DECK RESTORED');
-        });
+        libraryUI.createNewDeckInLibrary('starter');
       });
 
       /* ----------------------------------------------------------------------
@@ -8016,7 +8011,7 @@ export function mountStudioRuntime(deps) {
           if (movable.length) {
             e.preventDefault();
             const step = e.shiftKey ? 10 : 1;
-            const snap = deepClone(deck);
+            const snap = copyDeck(deck);
             movable.forEach(el => {
               if (e.key === 'ArrowLeft') { el.x -= step; shiftArrowPts(el, -step, 0); }
               if (e.key === 'ArrowRight') { el.x += step; shiftArrowPts(el, step, 0); }
@@ -8083,13 +8078,24 @@ export function mountStudioRuntime(deps) {
 
       // Direct upload, paste, or drag-and-drop an image/diagram file onto the canvas
       const isImageFile = (file) => !!(file && (file.type.startsWith('image/') || /\.svg$/i.test(file.name || '')));
+      // Replacing the model (including undo/redo) invalidates pending reads.
+      function isCurrentDeck(original, slideId = original.currentSlideId) {
+        if (__disposed) return false;
+        if (deck === original && !libraryUI.busy && deck.currentSlideId === slideId) return true;
+        showToast('IMPORT CANCELLED. THE DESTINATION CHANGED.', 4000);
+        return false;
+      }
+
       async function insertUploadedImageFile(file, asHotspot = false) {
         if (!isImageFile(file)) {
           showToast('SELECT AN IMAGE OR SVG DIAGRAM');
           return;
         }
         try {
+          const original = deck, slideId = deck.currentSlideId;
           const src = await compressImageFile(file);
+          if (!isCurrentDeck(original, slideId)) return;
+          if (!canAddElements(getCurrentSlide())) return;
           const baseName = (file.name || '').replace(/\.[^.]+$/, '') || 'Uploaded Diagram';
           if (asHotspot) {
             addElementToCurrentSlide({
@@ -8262,7 +8268,7 @@ export function mountStudioRuntime(deps) {
       __lc.on(window, 'keydown', e => { if (e.key === 'Escape') closeMenu(); }, true);
 
       function reorder(mode) {
-        const slide = getCurrentSlide(), snap = deepClone(deck);
+        const slide = getCurrentSlide(), snap = copyDeck(deck);
         const list = [...slide.elements].sort((a, b) => (a.z || 0) - (b.z || 0));
         const sel = list.filter(e => selectedIds.has(e.id)), rest = list.filter(e => !selectedIds.has(e.id));
         const at = list.indexOf(sel[0]);
@@ -8290,7 +8296,7 @@ export function mountStudioRuntime(deps) {
           ['Delete', deleteSelectedElement, none || locked]]);
       });
       function mutateLock(v) {
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         getSelectedElements().forEach(x => x.locked = v);
         recordHistory(v ? 'Lock Element' : 'Unlock Element', snap); renderAll();
       }
@@ -8390,7 +8396,8 @@ export function mountStudioRuntime(deps) {
         b.dataset.new = key; b.className = 'w-full brutal-btn bg-cream p-3 rounded-lg text-left';
         b.innerHTML = preview(boxes) + `<div class="font-bold">${name}</div>`;
         b.onclick = () => {
-          const snap = deepClone(deck), id = uid('s');
+          if (!canAddSlide()) return;
+          const snap = copyDeck(deck), id = uid('s');
           const elements = boxes.map(([x, y, w, h, k, s], i) => k === 'bar'
             ? { id: uid('el'), type: 'divider', x, y, w, h, rot: 0, z: i + 1, locked: false, style: { bg: '#FF5500', opacity: 1 }, data: defaultBlockData('divider') }
             : { id: uid('el'), type: 'text', x, y, w, h, rot: 0, z: i + 1, locked: false, style: { bg: '', color: '#121212', borderWidth: 0, opacity: 1, fontFamily: 'Space Grotesk', fontSize: s, fontWeight: s > 40 ? 700 : 500, textAlign: 'left', lineHeight: 1.2, padding: 4 }, data: { text: k } });
@@ -8469,7 +8476,7 @@ export function mountStudioRuntime(deps) {
       tool('Effects', 'Text effects', (x, y) => openMenu(x, y, choices('Text effect', 'effect', [['None', ''], ['Shadow', 'shadow'], ['Lift', 'lift'], ['Outline', 'outline'], ['Glow', 'glow'], ['Highlight', 'highlight']])));
       tool('Animate', 'Entrance animation when presenting', (x, y) => openMenu(x, y, choices('Animation', 'anim', [['None', ''], ['Fade', 'fade'], ['Rise', 'rise'], ['Pop', 'pop'], ['Wipe', 'wipe']])));
       tool('Position', 'Align to slide', (x, y) => openMenu(x, y, [['Left', 'x', 0], ['Centre', 'x', .5], ['Right', 'x', 1], ['Top', 'y', 0], ['Middle', 'y', .5], ['Bottom', 'y', 1]].map(([name, axis, k]) => [name, () => {
-        const snap = deepClone(deck);
+        const snap = copyDeck(deck);
         getSelectedElements().filter(t => !t.locked).forEach(t => { const o = t[axis]; t[axis] = Math.round(((axis === 'x' ? STAGE_W - t.w : STAGE_H - t.h)) * k); const dd = t[axis] - o; shiftArrowPts(t, axis === 'x' ? dd : 0, axis === 'y' ? dd : 0); });
         updateAnchoredConnectors(getCurrentSlide()); recordHistory('Position', snap); renderAll();
       }])));
@@ -8485,7 +8492,8 @@ export function mountStudioRuntime(deps) {
       });
       const pn = document.createElement('button'); pn.className = 'tx-btn tx-add'; pn.textContent = 'Add page numbers to all slides';
       pn.onclick = () => {
-        const snap = deepClone(deck);
+        if (deck.slides.some(s => !s.elements.some(e => e.data?.pageNumber) && !canAddElements(s))) return;
+        const snap = copyDeck(deck);
         deck.slides.forEach(s => {
           if (s.elements.some(e => e.data?.pageNumber)) return;
           s.elements.push({ ...textEl(1180, 664, 70, 36, 18, 500, { pageNumber: true, text: '' }), id: uid('el'), z: Math.max(0, ...s.elements.map(e => e.z || 1)) + 1 });
@@ -8649,7 +8657,7 @@ export function mountStudioRuntime(deps) {
         pick.onchange = () => {
           const slide = getCurrentSlide();
           if (!slide || (slide.transition || 'none') === pick.value) return;
-          const before = deepClone(deck);
+          const before = copyDeck(deck);
           slide.transition = pick.value;
           recordHistory('Change Slide Transition', before);
           play();
@@ -8658,7 +8666,7 @@ export function mountStudioRuntime(deps) {
         dock.appendChild(pick); document.getElementById('ctx-slide-bg-clear').after(dock);
         dock.appendChild(Object.assign(document.createElement('button'), { type: 'button', textContent: 'Apply to all', className: 'ctx-btn text-[10px] font-bold' })).onclick = (() => {
           if (!deck.slides.some(s => (s.transition || 'none') !== pick.value)) return;
-          const before = deepClone(deck);
+          const before = copyDeck(deck);
           deck.slides.forEach(s => s.transition = pick.value);
           invalidateFilmstripThumbs();
           recordHistory('Apply Transition to All Slides', before);
@@ -8953,7 +8961,7 @@ export function mountStudioRuntime(deps) {
           if (!styleClipboard) { showToast('COPY A STYLE FIRST'); return; }
           const targets = getSelectedElements().filter(el => !el.locked);
           if (!targets.length) { showToast('SELECT UNLOCKED ELEMENTS'); return; }
-          const snap = deepClone(deck);
+          const snap = copyDeck(deck);
           targets.forEach(el => {
             el.style = deepClone(styleClipboard);
             if (el.type === 'shape' && el.data) el.data.hollow = !el.style.bg;
@@ -9007,7 +9015,7 @@ export function mountStudioRuntime(deps) {
             });
             const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'brutal-btn bg-cream rounded px-2 py-1 text-[10px] font-bold'; remove.textContent = 'REMOVE';
             remove.addEventListener('click', () => {
-              const snap = deepClone(deck);
+              const snap = copyDeck(deck);
               (deck.slides || []).forEach(slide => (slide.elements || []).forEach(el => {
                 if (el.type === 'media-block' && el.data?.libraryAssetId === asset.id) {
                   el.data.src = asset.src; delete el.data.libraryAssetId;
@@ -9027,21 +9035,24 @@ export function mountStudioRuntime(deps) {
           if (!files.length) return;
           const accepted = files.filter(f => f && f.type.startsWith('image/') && f.type !== 'image/svg+xml');
           if (!accepted.length) { showToast('CHOOSE PNG, JPEG, GIF, OR WEBP IMAGES'); return; }
-          const snap = deepClone(deck);
-          deck.mediaLibrary = Array.isArray(deck.mediaLibrary) ? deck.mediaLibrary : [];
-          let added = 0;
+          const original = deck;
+          const pending = [];
           for (const file of accepted.slice(0, 30)) {
             if (file.size > 20 * 1024 * 1024) { showToast(`${file.name}: FILE OVER 20 MB SKIPPED`, 3000); continue; }
             try {
               const src = await compressImageFile(file);
+              if (!isCurrentDeck(original)) return;
               if (!safeImgSrcOrStarter(src)) continue;
-              deck.mediaLibrary.push({ id: uid('m'), name: (file.name || 'Image').replace(/\.[^.]+$/, '').slice(0, 160), src, type: 'image', addedAt: Date.now() });
-              added++;
-            } catch (_) { /* skip unreadable assets, keep successfully processed files */ }
+              pending.push({ id: uid('m'), name: (file.name || 'Image').replace(/\.[^.]+$/, '').slice(0, 160), src, type: 'image', addedAt: Date.now() });
+            } catch (_) { /* Skip unreadable files. */ }
           }
-          if (added) {
+          if (!isCurrentDeck(original)) return;
+          if (pending.length) {
+            const snap = copyDeck(deck);
+            deck.mediaLibrary = [...(deck.mediaLibrary || []), ...pending];
             recordHistory('Add Media to Library', snap);
-            renderMediaLibrary(); scheduleSave(); showToast(`${added} IMAGE${added === 1 ? '' : 'S'} ADDED TO LIBRARY`);
+            renderMediaLibrary();
+            showToast(`${pending.length} IMAGE${pending.length === 1 ? '' : 'S'} ADDED TO LIBRARY`);
           } else showToast('NO USABLE IMAGES WERE ADDED');
         });
         mediaSearch?.addEventListener('input', renderMediaLibrary);
@@ -9326,6 +9337,7 @@ export function mountStudioRuntime(deps) {
           add(type, overrides = {}) {
             const definition = getComponentDefinition(type);
             if (!definition) throw new Error(`Unknown component: ${type}`);
+            if (!canAddElements(getCurrentSlide())) return null;
             const element = createRegisteredComponentElement(type, overrides);
             addElementToCurrentSlide(element, `Add ${definition.name}`);
             return element.id;
@@ -9335,7 +9347,7 @@ export function mountStudioRuntime(deps) {
             let owner = null;
             for (const slide of deck.slides || []) if ((slide.elements || []).some(el => el.id === id)) { owner = slide; break; }
             if (!owner) return false;
-            const snap = deepClone(deck);
+            const snap = copyDeck(deck);
             const removeIds = new Set([id]);
             const removed = owner.elements.filter(el => removeIds.has(el.id) || (el.type === 'arrow' && (el.data?.fromId === id || el.data?.toId === id)));
             removed.forEach(el => disposeComponentRuntime(el.id, 'api-remove'));

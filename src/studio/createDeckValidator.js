@@ -9,12 +9,8 @@ export function createDeckValidator({
    * Returns a safe, fully-populated deck, or null if the input is not usable.
    * report.dropped counts elements that were skipped (unknown type / not an object).
    */
-  // Import limits: stop hostile or accidental giant decks from freezing/crashing the tab (render cost is ~1.3 ms/element).
-  const IMPORT_LIMITS = Object.freeze({ bytes: 40 * 1024 * 1024, slides: 500, elementsPerSlide: 2000 });
-
   function normalizeDeck(raw, report = {}) {
     report.dropped = 0;
-    report.truncatedSlides = 0;
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.slides) || !raw.slides.length) return null;
 
     const declarativeComponents = Array.isArray(raw.declarativeComponents)
@@ -28,9 +24,9 @@ export function createDeckValidator({
       : [];
     if (declarativeComponents.length) {
       const referenced = new Set();
-      for (const slide of raw.slides.slice(0, IMPORT_LIMITS.slides)) {
+      for (const slide of raw.slides) {
         if (!Array.isArray(slide?.elements)) continue;
-        for (const el of slide.elements.slice(0, IMPORT_LIMITS.elementsPerSlide)) referenced.add(el?.type);
+        for (const el of slide.elements) referenced.add(el?.type);
       }
       registerBlocks?.(declarativeComponents.filter(record => referenced.has(record.type)));
     }
@@ -45,16 +41,14 @@ export function createDeckValidator({
     const elIds = new Set();
     const slides = [];
 
-    report.truncatedSlides = Math.max(0, raw.slides.length - IMPORT_LIMITS.slides);
-    raw.slides.slice(0, IMPORT_LIMITS.slides).forEach((sl, i) => {
+    raw.slides.forEach((sl, i) => {
       if (!sl || typeof sl !== 'object') return;
       const id = (typeof sl.id === 'string' && sl.id && !slideIds.has(sl.id)) ? sl.id : uid('s');
       slideIds.add(id);
 
       const elements = [];
       const rawEls = Array.isArray(sl.elements) ? sl.elements : [];
-      if (rawEls.length > IMPORT_LIMITS.elementsPerSlide) report.dropped += rawEls.length - IMPORT_LIMITS.elementsPerSlide;
-      rawEls.slice(0, IMPORT_LIMITS.elementsPerSlide).forEach(e => {
+      rawEls.forEach(e => {
         if (!e || typeof e !== 'object') { report.dropped += 1; return; }
         let type = e.type;
         let given = (e.data && typeof e.data === 'object' && !Array.isArray(e.data)) ? { ...e.data } : {};
@@ -122,7 +116,7 @@ export function createDeckValidator({
           startHidden: !!e.startHidden,
           step: Math.max(0, Math.round(num(e.step, 0))),
           stepAnim: ['fade-up', 'pop', 'none'].includes(e.stepAnim) ? e.stepAnim : 'fade-up',
-          actions: Array.isArray(e.actions) ? e.actions.filter(a => a && typeof a === 'object' && typeof a.type === 'string').slice(0, 20) : [],
+          actions: Array.isArray(e.actions) ? e.actions.filter(a => a && typeof a === 'object' && typeof a.type === 'string') : [],
           style: (e.style && typeof e.style === 'object') ? { ...e.style } : {},
           data
         });
@@ -160,5 +154,5 @@ export function createDeckValidator({
       slides
     };
   }
-  return { HEX6, IMPORT_LIMITS, normalizeDeck };
+  return { HEX6, normalizeDeck };
 }
