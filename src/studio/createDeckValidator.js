@@ -1,5 +1,5 @@
 export function createDeckValidator({
-  BASIC_COMPONENT_TYPES, cleanName, createStarterDeck, declarativeHelpers,
+  registerBlocks, BASIC_COMPONENT_TYPES, cleanName, createStarterDeck, declarativeHelpers,
   getComponentDefinition, normalizeComponentData, safeImgSrcOrStarter, themeHelpers, uid
 }) {
   const BASIC_TYPES = new Set(BASIC_COMPONENT_TYPES);
@@ -16,6 +16,24 @@ export function createDeckValidator({
     report.dropped = 0;
     report.truncatedSlides = 0;
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.slides) || !raw.slides.length) return null;
+
+    const declarativeComponents = Array.isArray(raw.declarativeComponents)
+      ? raw.declarativeComponents
+        .slice(0, 100)
+        .map(rec => {
+          const res = declarativeHelpers?.validateDeclarativeRecord?.(rec);
+          return res?.ok ? res.value : null;
+        })
+        .filter(Boolean)
+      : [];
+    if (declarativeComponents.length) {
+      const referenced = new Set();
+      for (const slide of raw.slides.slice(0, IMPORT_LIMITS.slides)) {
+        if (!Array.isArray(slide?.elements)) continue;
+        for (const el of slide.elements.slice(0, IMPORT_LIMITS.elementsPerSlide)) referenced.add(el?.type);
+      }
+      registerBlocks?.(declarativeComponents.filter(record => referenced.has(record.type)));
+    }
 
     const num = (v, fb) => (v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : fb);
 
@@ -130,15 +148,6 @@ export function createDeckValidator({
         if (name && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')) vars[name] = v;
       });
     }
-    const declarativeComponents = Array.isArray(raw.declarativeComponents)
-      ? raw.declarativeComponents
-        .slice(0, 100)
-        .map(rec => {
-          const res = declarativeHelpers?.validateDeclarativeRecord?.(rec);
-          return res?.ok ? res.value : null;
-        })
-        .filter(Boolean)
-      : [];
     return {
       ...raw,
       v: 3,

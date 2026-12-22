@@ -5,7 +5,7 @@ export function mountMyBlocks({
   appendRegisteredComponentToCatalog, createDeclarativeRuntime, declarativeHelpers, deepClone,
   disposeComponentRuntime, getComponentDefinition, openConfirm,
   openLibraryComponentExportModal, recordHistory, renderAll, renderDeclarativeVisualBlock,
-  safeImgSrc, showToast, embeddedRecords, state
+  safeImgSrc, showToast, state
 }) {
   const storage = openBlockStorage();
   const listHost = document.getElementById('kds-visual-components-list');
@@ -75,13 +75,16 @@ export function mountMyBlocks({
   }
 
   const initial = readStoredLibrary();
+  // Editing a deck-only block creates a new record, explicitly promoting it
+  // to My Blocks. Unrelated library edits must leave imported records local.
+  const deckOnly = new WeakSet();
   let records = initial.declarative;
   let legacyRecords = initial.legacy;
 
   if (records.length + legacyRecords.length !== storage.items.length) storage.protect();
 
   function commitRecords(next, legacy = legacyRecords) {
-    storage.commit([...next, ...legacy]);
+    storage.commit([...next.filter(record => !deckOnly.has(record)), ...legacy]);
     records = next;
     legacyRecords = legacy;
   }
@@ -505,20 +508,6 @@ export function mountMyBlocks({
         loaded++;
       } catch (error) { failed.push(`${record.name || record.type}: ${error.message}`); }
     });
-    // Also register validated declarative components embedded in a loaded/exported deck.
-    if (Array.isArray(embeddedRecords)) {
-      embeddedRecords.slice(0, 100).forEach(rec => {
-        if (!rec || COMPONENT_REGISTRY.has(rec.type) || isBuiltin(rec.type)) return;
-        const check = declarativeHelpers?.validateDeclarativeRecord?.(rec);
-        if (!check?.ok) return;
-        try {
-          registerDeclarativeModel(check.value.visualModel, { expectedType: check.value.type });
-          if (!records.some(r => r.type === check.value.type)) records.push(check.value);
-          updateEnabledCatalog(check.value.type, check.value.enabled !== false);
-          loaded++;
-        } catch (_) {}
-      });
-    }
     renderComponentList();
     if (storage.locked) setStatus('Some saved records could not be read. My Blocks is read-only to preserve your library.', true);
     else if (failed.length) setStatus(`Loaded ${loaded}; ${failed.length} component(s) failed validation: ${failed.join(' · ')}`, true);
@@ -541,7 +530,7 @@ export function mountMyBlocks({
     refresh: renderComponentList,
     exportPackage: exportLibrary,
     getVisualModel,
-    getDeclarativeRecords: () => records.map(r => deepClone(r)),
+    getDeclarativeRecords: types => records.filter(r => !types || types.has(r.type)).map(r => deepClone(r)),
     getLegacyRecords: () => legacyRecords.map(r => deepClone(r)),
     installVisualModel(visualModel) {
       const { model, definition } = registerDeclarativeModel(visualModel, { beforeRegister: m => upsertDeclarativeRecord(m, true) });
@@ -591,4 +580,19 @@ export function mountMyBlocks({
       return this.updateVisualModel(type, visualModel);
     },
   });
+
+  // The deck validator checks the schema before calling this hook. Never
+  // replace installed definitions or write an import into persistent My Blocks.
+  return function registerDeckBlocks(components) {
+    let changed = false;
+    for (const record of components) {
+      if (COMPONENT_REGISTRY.has(record.type) || isBuiltin(record.type)) continue;
+      registerDeclarativeModel(record.visualModel, { expectedType: record.type });
+      deckOnly.add(record);
+      records.push(record);
+      updateEnabledCatalog(record.type, record.enabled !== false);
+      changed = true;
+    }
+    if (changed) renderComponentList();
+  };
 }

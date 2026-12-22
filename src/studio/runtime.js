@@ -15,7 +15,8 @@ import { createInspectors } from './createInspectors.js';
 import { mountMyBlocks } from './mountMyBlocks.js';
 /* eslint-disable */
 // @ts-nocheck
-import { browserDeckStorage } from './deckStorage.ts';
+import { serializeDeck } from './serializeDeck.js';
+import { browserDeckStorage, StaleLibraryError } from './deckStorage.ts';
 import { mountDeckLibraryUI } from './deckLibraryUI.js';
 import { DeckLibrary } from './deckLibrary.ts';
 
@@ -774,7 +775,9 @@ export function mountStudioRuntime(deps) {
       /* ----------------------------------------------------------------------
          DECK VALIDATION / REPAIR (used by Import and by loading the autosave)
          ---------------------------------------------------------------------- */
+      let registerDeckBlocks;
       const { HEX6, IMPORT_LIMITS, normalizeDeck } = createDeckValidator({
+        registerBlocks: records => registerDeckBlocks?.(records),
         BASIC_COMPONENT_TYPES, cleanName, createStarterDeck, declarativeHelpers,
         getComponentDefinition, normalizeComponentData, safeImgSrcOrStarter, themeHelpers, uid
       });
@@ -899,30 +902,8 @@ export function mountStudioRuntime(deps) {
         el.textContent = `${saved} ${backup}`;
       }
 
-      function serializeDeckModel() {
-        return {
-          ...deck,
-          slides: (deck.slides || []).map(slide => ({
-            ...slide,
-            elements: (slide.elements || []).map(element => {
-              const definition = getComponentDefinition(element.type);
-              if (!definition?.serialize) return element;
-              try {
-                const serialized = definition.serialize(element, { deck, slide, type: element.type });
-                if (!serialized || typeof serialized !== 'object' || Array.isArray(serialized)) return element;
-                return {
-                  ...element, ...serialized,
-                  id: serialized.id || element.id,
-                  type: serialized.type || element.type,
-                  componentVersion: definition.version
-                };
-              } catch (error) {
-                console.warn(`Serialization hook failed for component "${element.type}"; preserving its original data.`, error);
-                return element;
-              }
-            })
-          }))
-        };
+      function serializeDeckModel(targetSlides) {
+        return serializeDeck(deck, getComponentDefinition, window.KineticComponentManager, targetSlides);
       }
       async function saveCurrentDeck(flush = false) {
         if (isPlayerOnly || !libraryReady) return false;
@@ -939,7 +920,9 @@ export function mountStudioRuntime(deps) {
           return true;
         } catch (error) {
           console.warn('Autosave failed', error);
-          if (!saveFailed) showToast('AUTOSAVE FAILED. FILE > SAVE EDITABLE (.JSON) TO KEEP YOUR WORK', 6000);
+          if (error instanceof StaleLibraryError) {
+            showToast('LIBRARY CHANGED IN ANOTHER TAB. SAVE A JSON BACKUP BEFORE RELOADING', 8000);
+          } else if (!saveFailed) showToast('AUTOSAVE FAILED. FILE > SAVE EDITABLE (.JSON) TO KEEP YOUR WORK', 6000);
           saveFailed = true;
           refreshSaveStatus();
           return false;
@@ -7738,25 +7721,15 @@ export function mountStudioRuntime(deps) {
         try {
           const usedTypes = new Set();
           targetSlides.forEach(slide => (slide.elements || []).forEach(el => usedTypes.add(el.type)));
-          const payload = deepClone(serializeDeckModel());
-          const usedDeclarative = [];
-          const records = window.KineticComponentManager?.getDeclarativeRecords?.() || [];
-          const addedDeclTypes = new Set();
-          records.forEach(rec => {
-            if (rec && usedTypes.has(rec.type)) {
-              const check = declarativeHelpers?.validateDeclarativeRecord?.(rec);
-              if (check?.ok && !addedDeclTypes.has(check.value.type)) {
-                addedDeclTypes.add(check.value.type);
-                usedDeclarative.push(check.value);
-              }
-            }
-          });
+          const payload = deepClone(serializeDeckModel(targetSlides));
+          const usedDeclarative = payload.declarativeComponents;
+          const addedDeclTypes = new Set(usedDeclarative.map(record => record.type));
           if (typeof tools.componentExportHelpers?.resolveDeclarativeRecordForExport === 'function') {
             usedTypes.forEach(t => {
               if (BUILTIN_COMPONENT_TYPES.has(t) || addedDeclTypes.has(t)) return;
               const resolved = tools.componentExportHelpers.resolveDeclarativeRecordForExport({
                 type: t,
-                records,
+                records: usedDeclarative,
                 getVisualModel: (typeKey) => window.KineticComponentManager?.getVisualModel?.(typeKey),
               });
               if (resolved.status === 'found' && !addedDeclTypes.has(resolved.record.type)) {
@@ -7765,7 +7738,6 @@ export function mountStudioRuntime(deps) {
               }
             });
           }
-          payload.declarativeComponents = usedDeclarative;
           const exportMode = mode === 'edit' ? 'edit' : mode === 'present' ? 'present' : 'play';
           const exportedRevision = editRevision;
           const out = await tools.buildStandaloneHtml({
@@ -9382,14 +9354,8 @@ export function mountStudioRuntime(deps) {
         /* Shared declarative runtime functions hoisted to mountStudioRuntime scope. */
 
         /* Visual Component Library: strictly declarative JSON models. Legacy JS bundles are quarantined and never executed. */
-        let embeddedRecords;
-        if (embeddedDeckEl || seedEl) {
-          try {
-            embeddedRecords = JSON.parse((embeddedDeckEl || seedEl).textContent)?.declarativeComponents;
-          } catch { /* initStudio handles malformed decks. */ }
-        }
-        mountMyBlocks({
-          embeddedRecords, BLOCK_CATALOG, BUILTIN_COMPONENT_TYPES, COMPONENT_DISABLED_TYPES,
+        registerDeckBlocks = mountMyBlocks({
+          BLOCK_CATALOG, BUILTIN_COMPONENT_TYPES, COMPONENT_DISABLED_TYPES,
           COMPONENT_REGISTRY, INTERACTIVE_TYPES, INTERNAL_DECLARATIVE_TOKEN, LEGACY_TYPES,
           appendRegisteredComponentToCatalog, createDeclarativeRuntime, declarativeHelpers,
           deepClone, disposeComponentRuntime, getComponentDefinition, openConfirm,

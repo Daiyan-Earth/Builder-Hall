@@ -1697,6 +1697,7 @@ export function mountThemeStudioUI(ctx) {
     clearReverseHighlights();
     if (hoverBadge) hoverBadge.hidden = true;
     state.open = false;
+    state.mySlidesSnap = [];
     state.focusedGlow = false;
     if (overflowMenu) overflowMenu.hidden = true;
     if (overflowBtn) overflowBtn.setAttribute('aria-expanded', 'false');
@@ -1731,6 +1732,11 @@ export function mountThemeStudioUI(ctx) {
     }
     const entry = TH.serializeCustomThemeEntry(rawName, d);
     entry.themeStudio = true;
+    if (isUpdate && state.source.diverged && isDraftDirtyVsSaved(state.session) &&
+        !window.confirm('The applied theme differs from the version in My Themes. Replace the saved version with this draft? Cancel to keep both and use Duplicate to save a copy.')) {
+      setStatus('Saved theme unchanged. Load it from My Themes or duplicate this draft.');
+      return false;
+    }
     const intent = isUpdate
       ? { type: 'update', id: d.id, entry, expectedRaw: state.source.raw }
       : { type: 'create', entry, expectedRaw: snap.raw };
@@ -1746,7 +1752,7 @@ export function mountThemeStudioUI(ctx) {
     }
     d.id = result.saved.id;
     markDraftSaved(state.session, d);
-    Object.assign(state.source, { id: d.id, raw: result.raw, saved: state.session.savedSnapshot });
+    Object.assign(state.source, { id: d.id, diverged: false, raw: result.raw, saved: state.session.savedSnapshot });
     refreshSavedThemes();
     renderCustomThemesRail?.();
     const note = result.duplicateNameCount > 0
@@ -1767,7 +1773,14 @@ export function mountThemeStudioUI(ctx) {
     closeNow();
   }
 
+  function loadSlideSnapshot() {
+    if (state.mySlidesSnap.length) return;
+    state.mySlidesSnap = typeof getDeckSlidesSnapshot === 'function' ? getDeckSlidesSnapshot() : [];
+    state.mySlideIdx = typeof getCurrentSlideIndex === 'function' ? Math.max(0, Math.min(state.mySlidesSnap.length - 1, getCurrentSlideIndex())) : 0;
+  }
+
   function openWithTheme(themeInput) {
+    state.mySlidesSnap = [];
     state.openerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     state.open = true;
     const normalized = normalizeDraft(themeInput || getActiveTheme());
@@ -1776,6 +1789,7 @@ export function mountThemeStudioUI(ctx) {
     state.storageError = snap.ok ? null : snap.error;
     state.session = createDraftSession(normalized, matchingSaved ? normalizeDraft(matchingSaved) : null);
     startDraftSource(matchingSaved?.id ?? null, snap.raw);
+    state.source.diverged = Boolean(matchingSaved && isDraftDirtyVsSaved(state.session));
     state.appliedSource = state.source;
     nameStartSnap = null;
     history.undoStack = [];
@@ -1787,8 +1801,7 @@ export function mountThemeStudioUI(ctx) {
     state.focusedGlow = false;
     state.focusedStopIdx = null;
     state.compareView = 'edited';
-    state.mySlidesSnap = typeof getDeckSlidesSnapshot === 'function' ? getDeckSlidesSnapshot() : [];
-    state.mySlideIdx = typeof getCurrentSlideIndex === 'function' ? Math.max(0, Math.min(state.mySlidesSnap.length - 1, getCurrentSlideIndex())) : 0;
+    if (state.previewSource === 'my') loadSlideSnapshot();
     state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
     if (nameInput) nameInput.value = state.session.draft.name || '';
     modal.classList.add('open');
@@ -1801,7 +1814,9 @@ export function mountThemeStudioUI(ctx) {
     if (!snap.ok) {
       setStatus(`${snap.error} Your draft stays available, but saving and deleting are paused.`, true);
     } else {
-      setStatus('Draft changes stay here until applied.');
+      setStatus(state.source.diverged
+        ? 'Showing the applied theme. My Themes contains a different saved version.'
+        : 'Draft changes stay here until applied.');
     }
   }
 
@@ -1844,8 +1859,7 @@ export function mountThemeStudioUI(ctx) {
 
   // Preview source, pager, compare, interact/customize
   listen(document.getElementById('ts-src-my'), 'click', () => {
-    state.mySlidesSnap = typeof getDeckSlidesSnapshot === 'function' ? getDeckSlidesSnapshot() : [];
-    state.mySlideIdx = typeof getCurrentSlideIndex === 'function' ? Math.max(0, Math.min(state.mySlidesSnap.length - 1, getCurrentSlideIndex())) : 0;
+    loadSlideSnapshot();
     state.previewSource = 'my';
     syncPreviewChrome();
     renderPreview();

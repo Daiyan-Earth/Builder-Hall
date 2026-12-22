@@ -20,6 +20,7 @@ export class DeckLibrary<T extends Model> {
   entries: Entry[] = [];
   activeId = '';
   backend = 'Local';
+  private indexSnapshot: string | null = null;
   private clock = 0;
   private tail = Promise.resolve();
 
@@ -61,6 +62,7 @@ export class DeckLibrary<T extends Model> {
 
   async restore(initial: T, seed?: string): Promise<RecordData<T>> {
     const rawIndex = await this.storage.read(this.indexKey);
+    this.indexSnapshot = rawIndex;
     const index = rawIndex ? JSON.parse(rawIndex) : { decks: [] };
     if (!Array.isArray(index.decks)) throw new Error('Unreadable deck library');
     this.entries = index.decks.filter((entry: Entry) => typeof entry?.id === 'string');
@@ -102,8 +104,10 @@ export class DeckLibrary<T extends Model> {
     // Snapshot time can predate an intervening switch. Stamp the index in
     // commit order so a stale mirror cannot win on reload.
     const savedAt = this.stamp();
-    changes.set(this.indexKey, JSON.stringify({ savedAt, activeId, decks: entries }));
-    this.backend = await this.storage.commit(changes);
+    const nextIndex = JSON.stringify({ savedAt, activeId, decks: entries });
+    changes.set(this.indexKey, nextIndex);
+    this.backend = await this.storage.commit(changes, { key: this.indexKey, expected: this.indexSnapshot });
+    this.indexSnapshot = nextIndex;
     this.entries = entries;
     this.activeId = activeId;
     try { localStorage.setItem(this.key + ':active-deck-id', activeId); } catch { /* Legacy only. */ }
@@ -127,7 +131,10 @@ export class DeckLibrary<T extends Model> {
     const json = encode(record, now);
     const entry = metadata(record, now);
     if (flush) {
-      try { localStorage.setItem(this.key, json); } catch { /* Still attempt IndexedDB. */ }
+      try {
+        // A stale pagehide must not shadow a newer active deck on restore.
+        if (localStorage.getItem(this.indexKey) === this.indexSnapshot) localStorage.setItem(this.key, json);
+      } catch { /* Still attempt IndexedDB. */ }
     }
     return this.enqueue(async () => {
       if (!this.entries.some(row => row.id === entry.id) && entry.id !== this.activeId) {

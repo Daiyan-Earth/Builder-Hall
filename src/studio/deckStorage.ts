@@ -1,8 +1,12 @@
 // Each mutation includes the library index. A null value removes the key.
 export type Changes = Map<string, string | null>;
+type Guard = { key: string; expected: string | null };
+export class StaleLibraryError extends Error {
+  constructor() { super('Deck library changed in another tab'); }
+}
 export interface DeckStorage {
   read(key: string): Promise<string | null>;
-  commit(changes: Changes): Promise<'IndexedDB' | 'Local'>;
+  commit(changes: Changes, guard?: Guard): Promise<'IndexedDB' | 'Local'>;
 }
 
 const STORE = 'decks';
@@ -26,21 +30,43 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
-function writeTransaction(db: IDBDatabase, changes: Changes): Promise<void> {
+function localCopy(key: string) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function newest(primary: string | null, fallback: string | null) {
+  if (!primary) return fallback;
+  return fallback && fallback !== primary && timestamp(fallback) > timestamp(primary) ? fallback : primary;
+}
+
+function writeTransaction(db: IDBDatabase, changes: Changes, guard?: Guard): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error || new Error('Deck write aborted'));
-    try {
-      const store = tx.objectStore(STORE);
-      for (const [key, value] of changes) {
-        if (value === null) store.delete(key);
-        else store.put(value, key);
+    const store = tx.objectStore(STORE);
+    function write() {
+      try {
+        for (const [key, value] of changes) {
+          if (value === null) store.delete(key);
+          else store.put(value, key);
+        }
+      } catch (error) {
+        tx.abort();
+        reject(error);
       }
-    } catch (error) {
-      tx.abort();
-      reject(error);
     }
+    if (!guard) return write();
+    // Compare and publish under the same IndexedDB write lock.
+    const request = store.get(guard.key);
+    request.onsuccess = () => {
+      if (newest(request.result ?? null, localCopy(guard.key)) !== guard.expected) {
+        reject(new StaleLibraryError());
+        tx.abort();
+        return;
+      }
+      write();
+    };
   });
 }
 
@@ -97,27 +123,36 @@ export function browserDeckStorage(): DeckStorage {
       } catch { /* Try the local copy. */ }
       try { fallback = localStorage.getItem(key); }
       catch (error) { if (!readOk) throw error; }
-      if (!primary) return fallback;
-      return fallback && fallback !== primary && timestamp(fallback) > timestamp(primary) ? fallback : primary;
+      return newest(primary, fallback);
     },
-    async commit(changes) {
-      try {
-        await writeTransaction(await database(), changes);
-      } catch {
-        commitLocal(changes);
-        return 'Local';
-      }
-      // The primary commit is durable. Mirror small records when possible.
-      for (const [key, value] of changes) {
-        try {
-          if (value && value.length >= 1_200_000) continue;
-          const old = localStorage.getItem(key);
-          // A newer synchronous pagehide snapshot may already be present.
-          if (old && value && timestamp(old) > timestamp(value)) continue;
-          setLocal(key, value);
-        } catch { /* Optional mirror. */ }
-      }
-      return 'IndexedDB';
+    async commit(changes, guard) {
+      // Serialize the fallback and mirror too when the browser supports Web Locks.
+      const persist = () => publish(changes, guard);
+      return guard && globalThis.navigator?.locks
+        ? navigator.locks.request(guard.key, persist)
+        : persist();
     },
   };
+
+  async function publish(changes: Changes, guard?: Guard): Promise<'IndexedDB' | 'Local'> {
+    try {
+      await writeTransaction(await database(), changes, guard);
+    } catch (error) {
+      if (error instanceof StaleLibraryError) throw error;
+      if (guard && localStorage.getItem(guard.key) !== guard.expected) throw new StaleLibraryError();
+      commitLocal(changes);
+      return 'Local';
+    }
+    // The primary commit is durable. Mirror small records when possible.
+    for (const [key, value] of changes) {
+      try {
+        if (value && value.length >= 1_200_000) continue;
+        const old = localStorage.getItem(key);
+        // A newer synchronous pagehide snapshot may already be present.
+        if (old && value && timestamp(old) > timestamp(value)) continue;
+        setLocal(key, value);
+      } catch { /* Optional mirror. */ }
+    }
+    return 'IndexedDB';
+  }
 }

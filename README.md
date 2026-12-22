@@ -38,6 +38,7 @@ React mounts the editor through `src/studio/engine.ts`. The editor and standalon
 | Module under `src/studio/` | Responsibility |
 | --- | --- |
 | `runtime.js` | Owns the live editor model, edit tracking and autosave timer. |
+| `serializeDeck.js` | Serializes slide elements and the custom block definitions they use for autosave and export. |
 | `history.ts` | Keeps bounded snapshots and coordinates undo and redo with template changes. |
 | `deckLibraryUI.js` | Renders the deck manager and waits for outgoing edits to save before changing decks. |
 | `deckLibrary.ts` | Queues snapshots and library mutations, verifies deck identity, and restores backup status. |
@@ -47,4 +48,10 @@ A save captures the deck ID, contents, and backup state before asynchronous work
 
 A hidden page attempts a synchronous localStorage snapshot for pending edits. On reload the editor checks identity and timestamps before choosing between the active snapshot and named record. A storage quota error can prevent recovery. The localStorage fallback attempts to roll back failed writes but cannot guarantee atomicity across a browser crash.
 
-Backup status follows the deck and its edits. Earlier versions used one browser-wide backup time, so old decks need a fresh export to show **Backed up**. The indicator records that the editor requested a download. Verify the file on disk before deleting the original deck. Avoid editing the same library in multiple tabs because the save queue is local to each tab.
+Backup status follows the deck and its edits. Earlier versions used one browser-wide backup time, so old decks need a fresh export to show **Backed up**. The indicator records that the editor requested a download. Verify the file on disk before deleting the original deck.
+
+If another tab changes the deck library, the editor pauses stale saves to protect newer work. Download a JSON backup of the open edits before reloading. The editor does not merge concurrent edits. IndexedDB checks the library index within the write transaction. The localStorage fallback uses Web Locks where available and otherwise checks the index on a best-effort basis.
+
+New JSON backups include the custom block definitions used by the slides. Imported blocks remain available through the deck without being permanently installed by unrelated My Blocks edits. Existing installed definitions take precedence for matching types. For older backups that omit definitions, restore the original My Blocks library before importing.
+
+Theme Studio opens the theme applied to the deck. If My Themes has a different version with the same ID, saving prompts before replacing it. Cancel and choose Duplicate to keep both versions.
