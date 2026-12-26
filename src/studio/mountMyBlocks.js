@@ -512,7 +512,7 @@ export function mountMyBlocks({
       } catch (error) { failed.push(`${record.name || record.type}: ${error.message}`); }
     });
     renderComponentList();
-    if (storage.locked) setStatus('Some saved records could not be read. My Blocks is read-only to preserve your library.', true);
+    if (storage.locked) setStatus('Some saved records could not be read. The component library is read-only to preserve your data.', true);
     else if (failed.length) setStatus(`Loaded ${loaded}; ${failed.length} component(s) failed validation: ${failed.join(' · ')}`, true);
     else if (legacyRecords.length) setStatus(`Loaded ${loaded} declarative component${loaded === 1 ? '' : 's'}. ${legacyRecords.length} legacy JS component${legacyRecords.length === 1 ? ' is' : 's are'} disabled until recovered or rebuilt.`, true);
     else if (loaded) setStatus(`Restored ${loaded} reusable component${loaded === 1 ? '' : 's'} from this browser.`);
@@ -539,7 +539,7 @@ export function mountMyBlocks({
       const { model, definition } = registerDeclarativeModel(visualModel, { beforeRegister: m => upsertDeclarativeRecord(m, true) });
       updateEnabledCatalog(model.type, true);
       renderComponentList();
-      setStatus(`Saved “${definition.name}” to My Blocks and the Blocks catalog.`);
+      setStatus(`Saved “${definition.name}” to your component library and the interactive catalog.`);
       return model.type;
     },
     installVisualSource(_source, visualModel = null) {
@@ -557,7 +557,7 @@ export function mountMyBlocks({
     },
     updateVisualModel(type, visualModel) {
       const existing = records.find(item => item.type === type);
-      if (!existing) throw new Error('This saved visual component could not be found in My Blocks.');
+      if (!existing) throw new Error('This saved visual component could not be found in your library.');
       const previousModel = existing.visualModel ? cloneVisualModel(existing.visualModel) : null;
       const inUse = componentInUse(type);
       const deckBefore = inUse ? deepClone(state.deck) : null;

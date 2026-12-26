@@ -5,7 +5,7 @@ test('deck edits survive a fast switch and backup status follows the saved revis
   const title = page.locator('#deck-title-input');
   const decks = page.locator('#btn-deck-library');
   const backup = page.getByTitle('Autosave stays in this browser only. Click to download a backup.');
-  await expect(backup).toContainText('Saved', { timeout: 30000 });
+  await expect(page.locator('#editor-save-state')).toContainText('Saved', { timeout: 30000 });
   await title.fill('Review deck A');
   await decks.click();
   await page.locator('#btn-deck-new-blank').click();
@@ -15,29 +15,29 @@ test('deck edits survive a fast switch and backup status follows the saved revis
   const download = page.waitForEvent('download');
   await backup.click();
   await download;
-  await expect(backup).toContainText('Backed up');
+  await expect(page.locator('#editor-save-state')).toContainText('Backed up');
 
   await decks.click();
   await page.getByText('Review deck A', { exact: true }).click();
   await expect(title).toHaveValue('Review deck A');
-  await expect(backup).toContainText('Back up');
+  await expect(page.locator('#editor-save-state')).toHaveAttribute('data-backup-due','true');
 
   await decks.click();
   await page.getByText('Review deck B', { exact: true }).click();
   await expect(title).toHaveValue('Review deck B');
-  await expect(backup).toContainText('Backed up');
+  await expect(page.locator('#editor-save-state')).toContainText('Backed up');
   await title.fill('Unexported revision');
-  await expect(backup).toContainText('Back up');
+  await expect(page.locator('#editor-save-state')).toHaveAttribute('data-backup-due','true');
   await page.reload();
   await expect(title).toHaveValue('Unexported revision', { timeout: 30000 });
-  await expect(backup).toContainText('Back up');
+  await expect(page.locator('#editor-save-state')).toHaveAttribute('data-backup-due','true');
 });
 
 test('deleting the active deck stops if the next stored deck is unreadable', async ({ page }) => {
   await page.goto('/');
   const decks = page.locator('#btn-deck-library');
   const title = page.locator('#deck-title-input');
-  await expect(page.getByTitle('Autosave stays in this browser only. Click to download a backup.'))
+  await expect(page.locator('#editor-save-state'))
     .toContainText('Saved', { timeout: 30000 });
   await decks.click();
   const first = await page.locator('.kds-deck-card.active').getAttribute('data-deck-id');
@@ -80,7 +80,7 @@ test('a full localStorage fallback keeps unsaved edits open and allows a retry',
     };
   });
   await page.goto('/');
-  const status = page.getByTitle('Autosave stays in this browser only. Click to download a backup.');
+  const status = page.locator('#editor-save-state');
   const title = page.locator('#deck-title-input');
   await expect(status).toContainText('Saved', { timeout: 30000 });
   await page.evaluate(() => sessionStorage.setItem('simulate-quota', '1'));
@@ -88,7 +88,7 @@ test('a full localStorage fallback keeps unsaved edits open and allows a retry',
   await page.locator('#btn-deck-library').click();
   const create = page.locator('#btn-deck-new-blank');
   await create.click();
-  await expect(status).toContainText('Not saved!');
+  await expect(status).toContainText('Save failed');
   await expect(title).toHaveValue('Keep these changes');
   await expect(page.locator('.kds-deck-card')).toHaveCount(1);
 

@@ -97,3 +97,12 @@ Detailed report: `docs/release-5.1.1.md`
 - [x] Added unit, keyboard, preview and visual regression tests. The final `npm run verify` passed type checking, build, 159 unit tests, CSP checks and 88 Chromium tests.
 - [ ] Follow up on the narrow drawer at high zoom, real browser zoom, screen readers, custom theme contrast, Firefox, Safari and representative large-deck measurements. Mobile and tablet redesign remain deferred.
 - Next planned work is iteration 2, focused on the desktop editor layout and controls. See [measurements and limitations](docs/iteration-1.md), [modal architecture](docs/modal-architecture.md), [preview security](docs/export-preview-security.md) and [accessibility](docs/accessibility.md).
+
+## Desktop UI iteration 2
+
+- [x] Grouped the 13 original desktop panels under seven destinations plus Help. Retained compact navigation and the live panel instances.
+- [x] Separated autosave feedback and backup, reorganized formatting and selection commands, added a thumbnail toggle and restored temporarily collapsed panels.
+- [x] Fixed editable HTML startup when Decks is absent. Exercised offline reload with 101 component definitions and tested the 960 px drawer transition.
+- [x] Recorded Fit geometry, editor contrast samples, browser zoom emulation, switch timings and a 120-slide import in [the iteration report](docs/iteration-2.md).
+- [x] Passed `npm run verify` with 165 unit tests and 99 Chromium tests, including six new unit tests and eleven new editor scenarios.
+- [ ] Profile panel switching and bundle size on larger decks with media. Complete physical zoom, assistive technology and cross-browser checks.

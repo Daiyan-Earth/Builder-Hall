@@ -1,3 +1,4 @@
+import { openMyComponents, exportSelection } from './editor-actions';
 import { test, expect, type Page } from '@playwright/test';
 
 test.use({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
@@ -11,7 +12,7 @@ async function exportText(page: Page) {
   await start(page);
   const text = page.locator('#artboard-elements [data-el-type=text]').first();
   await text.click();
-  await page.click('#sel-pill [data-act=export]');
+  await exportSelection(page);
 }
 
 test('production preview actually mounts the text and validates each target', async ({page}) => {
@@ -38,7 +39,7 @@ for (const [name, opener, selector] of [
   test(name + ' traps keyboard focus and restores the opener', async ({page}) => {
     await start(page);
     if (name === 'Theme Studio') await page.click('[data-rail=theme]');
-    if (name === 'Builder') await page.click('[data-rail=components]');
+    if (name === 'Builder') await openMyComponents(page);
     await page.click(opener);
     const dialog = page.locator(selector);
     await expect(dialog).toBeVisible();
@@ -107,7 +108,7 @@ test('unsaved theme keeps its draft and does not edit the canvas underneath', as
 
 test('builder templates dismiss one layer at a time', async ({page}) => {
   await start(page);
-  await page.click('[data-rail=components]');
+  await openMyComponents(page);
   await page.click('#kds-open-visual-builder');
   await page.click('#vb-templates');
   await expect(page.getByRole('dialog',{name:'Starter templates'})).toBeVisible();
@@ -137,7 +138,7 @@ test('preview times out without a report, keeps download valid, and retries', as
 test('interactive quiz preview works after rapid target changes', async ({page}) => {
   await start(page,3);
   await page.locator('#artboard-elements [data-el-type=quiz-poll]').first().click();
-  await page.click('#sel-pill [data-act=export]');
+  await exportSelection(page);
   await page.locator('#kds-exp-target-controls').evaluate(el => {
     for (const target of ['portable-component','standalone-html','canva-html-import','portable-component'])
       el.querySelector<HTMLButtonElement>('[data-target="'+target+'"]')!.click();
@@ -160,7 +161,7 @@ test('export radios follow arrows and Escape works inside a sandboxed preview', 
   await expect(frame.locator('body')).toHaveAttribute('data-kds-target','standalone-html');
   await frame.locator('#kds-component-reset').press('Escape');
   await expect(page.locator('#component-export-modal')).toBeHidden();
-  await expect(page.locator('#sel-pill [data-act=export]')).toBeFocused();
+  await expect(page.locator('#sel-pill [data-act=more]')).toBeFocused();
 });
 
 test('sample tabs have one keyboard stop, visible keyboard focus and working navigation', async ({page}) => {

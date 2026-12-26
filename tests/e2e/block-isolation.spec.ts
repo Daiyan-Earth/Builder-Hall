@@ -27,7 +27,7 @@ function block(name: string, parts: number, type = shared) {
 
 async function start(page: Page) {
   await page.goto('/');
-  await expect(page.getByTitle(backup)).toContainText('Saved', { timeout: 15000 });
+  await expect(page.locator('#editor-save-state')).toContainText('Saved', { timeout: 15000 });
 }
 
 async function load(page: Page, title: string, blocks: ReturnType<typeof block>[]) {
@@ -119,6 +119,10 @@ test('editable fallback uses the current template and restores all 101 definitio
   try {
     await fresh.goto(pathToFileURL(path).href);
     await checkCount(fresh);
+    await expect(fresh.locator('#editor-backup')).toBeVisible();
+    await fresh.setViewportSize({width: 1024, height: 720});
+    await expect(fresh.locator('.rail-tab[data-rail=text]')).toBeVisible();
+    await expect(fresh.locator('#editor-backup')).toBeVisible();
     await fresh.reload();
     await checkCount(fresh);
   } finally {

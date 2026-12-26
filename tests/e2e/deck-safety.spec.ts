@@ -17,7 +17,7 @@ const importFile = (page: Page, count: number, name = 'Imported') => page.setInp
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByTitle('Autosave stays in this browser only. Click to download a backup.')).toContainText('Saved');
+  await expect(page.locator('#editor-save-state')).toContainText('Saved');
 });
 
 test('File New, JSON Open and Restore demo each preserve the previous presentation', async ({ page }) => {
@@ -68,9 +68,8 @@ test('shared HTML omits unused media bytes while editable HTML retains them', as
     const download = page.waitForEvent('download');
     await page.locator(selector).first().evaluate((button: HTMLElement) => button.click());
     const html = await readFile(await (await download).path(), 'utf8');
-    const backup = page.getByTitle('Autosave stays in this browser only. Click to download a backup.');
-    if (selector === '#file-export-edit-html') await expect(backup).toContainText('Backed up');
-    else await expect(backup).not.toContainText('Backed up');
+    if (selector === '#file-export-edit-html') await expect(page.locator('#editor-save-state')).toContainText('Backed up');
+    else await expect(page.locator('#editor-save-state')).not.toContainText('Backed up');
     expect(html.includes('private-unused')).toBe(selector === '#file-export-edit-html');
     expect(html.includes(image.buffer.toString('base64'))).toBe(selector === '#file-export-edit-html');
   }
@@ -123,7 +122,7 @@ test('a failed import commit leaves the saved presentation active', async ({ bro
       };
     });
     await page.goto(baseURL!);
-    await expect(page.getByTitle('Autosave stays in this browser only. Click to download a backup.')).toContainText('Saved');
+    await expect(page.locator('#editor-save-state')).toContainText('Saved');
     await importFile(page, 1, 'Reject me');
     await expect(page.locator('#studio-toast')).toContainText(/could not import/i);
     await expect(page.locator(title)).toHaveValue('Interactive Deck Studio');

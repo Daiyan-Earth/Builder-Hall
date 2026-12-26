@@ -1,3 +1,4 @@
+import { openMyComponents, exportSelection } from './editor-actions';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,9 +36,7 @@ async function selectElementByType(page: Page, type: string): Promise<void> {
 }
 
 async function openExportModal(page: Page): Promise<string> {
-  const exportBtn = page.locator('#sel-pill button[data-act="export"]');
-  await expect(exportBtn).toBeVisible();
-  await exportBtn.click();
+  await exportSelection(page);
   const modal = page.locator('#component-export-modal');
   await expect(modal).toHaveClass(/open/);
   return (await modal.innerText()).trim();
@@ -50,9 +49,7 @@ async function waitForMeasuredSize(page: Page): Promise<string> {
 }
 
 async function exportSelectedComponent(page: Page): Promise<ExportResult> {
-  const exportBtn = page.locator('#sel-pill button[data-act="export"]');
-  await expect(exportBtn).toBeVisible();
-  await exportBtn.click();
+  await exportSelection(page);
 
   const modal = page.locator('#component-export-modal');
   await expect(modal).toHaveClass(/open/);
@@ -455,7 +452,7 @@ test.describe('Release 2 standalone component export suite', () => {
 
     // Escape closes modal & returns focus to EXPORT.
     await selectElementByType(page, 'diff-slider');
-    const exportBtn = page.locator('#sel-pill button[data-act="export"]');
+    const exportBtn = page.locator('#sel-pill button[data-act=more]');
     await openExportModal(page);
     await waitForMeasuredSize(page);
     const bd = await page.locator('#kds-export-breakdown').innerText();
@@ -986,9 +983,7 @@ async function exportWithTarget(
   target: 'standalone-html' | 'portable-component' | 'canva-html-import',
   opts: { includeReset?: boolean; outerBackground?: 'theme' | 'transparent' } = {},
 ): Promise<ExportResult> {
-  const exportBtn = page.locator('#sel-pill button[data-act="export"]');
-  await expect(exportBtn).toBeVisible();
-  await exportBtn.click();
+  await exportSelection(page);
 
   const modal = page.locator('#component-export-modal');
   await expect(modal).toHaveClass(/open/);
@@ -1096,8 +1091,7 @@ test.describe('Release 3 portability & live preview suite', () => {
     await page.waitForSelector('#artboard-elements .el-node[data-el-type="quiz-poll"]');
     await selectElementByType(page, 'quiz-poll');
 
-    const exportBtn = page.locator('#sel-pill button[data-act="export"]');
-    await exportBtn.click();
+    await exportSelection(page);
     const modal = page.locator('#component-export-modal');
     await expect(modal).toHaveClass(/open/);
     await modal.locator('.kds-exp-target-btn[data-target="canva-html-import"]').click();
@@ -1339,9 +1333,7 @@ test.describe('Single-slide HTML export', () => {
 });
 
 async function openMyBlocksTab(page: Page): Promise<void> {
-  const tab = page.locator('.rail-tab[data-rail="components"]');
-  await expect(tab).toBeVisible();
-  await tab.click();
+  await openMyComponents(page);
   await expect(page.locator('#kds-visual-components-list')).toBeVisible();
 }
 

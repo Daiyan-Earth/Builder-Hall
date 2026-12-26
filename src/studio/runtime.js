@@ -1,3 +1,5 @@
+import { mountNavigation, mountSelection, mountWorkspace } from './ui/desktopEditor.js';
+import { overflowIndex, panelTransition, saveLabel } from './ui/editorLayout.ts';
 import { observeThumbnails } from './ui/thumbnailLayout.ts';
 import { openDialog, closeDialog, activeDialog, disposeDialogs } from './ui/modalManager.ts';
 import { IMPORT_LIMITS, deckLimitError, createJsonBackup } from './deckLimits.js';
@@ -709,6 +711,7 @@ export function mountStudioRuntime(deps) {
       const hudMeasure = document.getElementById('hud-measure');
       const selOverlay = document.getElementById('selection-overlay');
       const selPill = document.getElementById('sel-pill');
+      let desktopActions;
       const selRotHandle = document.getElementById('sel-rot-handle');
 
       const progressBar = document.getElementById('progress-bar');
@@ -867,10 +870,10 @@ export function mountStudioRuntime(deps) {
         if (edited) {
           editRevision++;
           editsSinceBackup++;
-          if (editsSinceBackup === 1) refreshSaveStatus();
         }
         clearTimeout(saveTimer);
         saveTimer = setTimeout(saveCurrentDeck, 350);
+        refreshSaveStatus();
       }
 
       const fmtClock = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -894,6 +897,11 @@ export function mountStudioRuntime(deps) {
         if (warn) warn.classList.toggle('hidden', !saveFailed);
         if (typeof window.__kdsSyncHeaderSaveStatus === 'function') window.__kdsSyncHeaderSaveStatus();
         if (!el) return;
+        if (!saveFailed && (saveTimer || pendingSaves)) {
+          el.style.color = '';
+          el.textContent = saveTimer ? 'Unsaved changes' : 'Saving…';
+          return;
+        }
         if (saveFailed) {
           el.textContent = 'AUTOSAVE FAILED. Export a backup now.';
           el.style.color = '#D92626';
@@ -913,6 +921,7 @@ export function mountStudioRuntime(deps) {
         clearTimeout(saveTimer);
         saveTimer = null;
         pendingSaves++;
+        refreshSaveStatus();
         try {
           await library.save(serializeDeckModel(), { lastBackupAt, editsSinceBackup }, flush);
           try { window.__deckBC?.postMessage(1); } catch (_) {}
@@ -931,6 +940,7 @@ export function mountStudioRuntime(deps) {
           return false;
         } finally {
           pendingSaves--;
+          refreshSaveStatus();
         }
       }
 
@@ -1045,8 +1055,11 @@ export function mountStudioRuntime(deps) {
       function fitArtboard() {
         if (!artboardWrapper || !artboardScaleBox) return;
         const W = artboardWrapper.clientWidth, H = artboardWrapper.clientHeight;
+        const desktop = window.innerWidth > 1050;
+        const tight = W <= (desktop ? 680 : 600);
+        artboardWrapper.classList.toggle('editor-tight', tight);
         const topPad = 10;
-        const bottomPad = isEditMode ? (W <= 600 ? 96 : 54) : 10;
+        const bottomPad = isEditMode ? (tight ? 96 : desktop ? 48 : 54) : 10;
         const availH = Math.max(120, H - topPad - bottomPad);
         stageScale = Math.max(.1, Math.min((W - 20) / STAGE_W, availH / STAGE_H)) * (isEditMode ? zoom : 1);
         artboardScaleBox.style.transform = `scale(${stageScale})`;
@@ -3089,6 +3102,7 @@ export function mountStudioRuntime(deps) {
         const list = getSelectedElements();
         if (!list.length || !isEditMode || isFullView) {
           selOverlay.classList.add('hidden');
+          desktopActions?.([]);
           return;
         }
         selOverlay.classList.remove('hidden');
@@ -3112,6 +3126,7 @@ export function mountStudioRuntime(deps) {
           selOverlay.querySelectorAll('.sel-handle, .sel-rot-handle, .sel-rot-stem').forEach(h => {
             h.style.display = 'none';
           });
+          if (desktopActions?.(list, editingTextId, false, false)) return;
           selPill.style.top = minY < 46 ? '8px' : '-42px';
           selPill.style.transformOrigin = minY < 46 ? '50% 0' : '50% 100%';
           selPill.style.transform = `translateX(-50%) scale(${(1 / (stageScale || 1)).toFixed(3)})`;
@@ -3154,6 +3169,7 @@ export function mountStudioRuntime(deps) {
         }
 
         // Floating Mini Action Pill above bounding box
+        if (desktopActions?.(list, editingTextId, INTERACTIVE_TYPES.has(el.type), testingId === el.id)) return;
         selPill.style.top = el.y < 46 ? '8px' : '-42px';
         selPill.style.transformOrigin = el.y < 46 ? '50% 0' : '50% 100%';
         selPill.style.transform = `translateX(-50%) scale(${(1 / (stageScale || 1)).toFixed(3)})`;
@@ -3271,8 +3287,8 @@ export function mountStudioRuntime(deps) {
 
         const isWidget = INTERACTIVE_TYPES.has(el.type);
         ctxCustomizeBtn.classList.toggle('hidden', !isWidget);
-        fitContextBar();
         syncTextRailContext?.();
+        fitContextBar();
       }
 
       // Move toolbar groups that do not fit into a MORE menu
@@ -3296,17 +3312,32 @@ export function mountStudioRuntime(deps) {
           __lc.on(window, 'resize', () => fitContextBar());
         }
         // Only move nodes when the set of controls changes, so a focused input or dragged slider is left alone
-        const shown = ['ctx-el-controls', 'ctx-typo-group', 'ctx-arrow-controls', 'ctx-arrow-bend-controls', 'ctx-corner-controls', 'ctx-multi-align-group', 'ctx-ungroup-btn']
+        const shown = ['quick-type', 'ctx-el-controls', 'ctx-typo-group', 'ctx-arrow-controls', 'ctx-arrow-bend-controls', 'ctx-corner-controls', 'ctx-multi-align-group', 'ctx-ungroup-btn']
           .map(id => document.getElementById(id)?.classList.contains('hidden') ? 0 : 1).join('');
         const key = shown + bar.clientWidth;
         if (!force && bar.dataset.fit === key) return;
         bar.dataset.fit = key;
         bar._items = bar._items || [...wrap.children];
-        bar._items.forEach(n => wrap.appendChild(n));
-        more.classList.add('hidden'); panel.classList.add('hidden'); bar.classList.remove('more-open');
-        if (wrap.classList.contains('hidden') || bar.scrollWidth <= bar.clientWidth + 1) return;
-        more.classList.remove('hidden');
-        while (wrap.children.length > 1 && bar.scrollWidth > bar.clientWidth + 1) panel.prepend(wrap.lastElementChild);
+        const active = document.activeElement;
+        const editing = wrap.contains(active) || panel.contains(active);
+        // Overflow always contains a suffix in toolbar order. Leave the rest in place.
+        const move = (parent, el, before = null) => {
+          if (parent.moveBefore) parent.moveBefore(el, before);
+          else parent.insertBefore(el, before);
+        };
+        while (panel.firstElementChild) move(wrap, panel.firstElementChild);
+        more.classList.add('hidden');
+        panel.classList.add('hidden');
+        bar.classList.remove('more-open');
+        if (!wrap.classList.contains('hidden') && (wrap.scrollWidth > wrap.clientWidth + 1 || bar.scrollWidth > bar.clientWidth + 1)) {
+          more.classList.remove('hidden');
+          const edges = bar._items.map(item => item.getBoundingClientRect().right);
+          const first = overflowIndex(edges, more.getBoundingClientRect().left - 8);
+          if (first >= 0) for (const item of bar._items.slice(first)) move(panel, item);
+          else more.classList.add('hidden');
+          if (editing && panel.contains(active)) more.click();
+        }
+        if (editing && active.offsetWidth && active !== document.activeElement) active.focus({ preventScroll: true });
       }
 
       function updateSlideCounters() {
@@ -4135,6 +4166,9 @@ export function mountStudioRuntime(deps) {
         const el = getSelectedElement();
         if (!slide || !el) return;
 
+        if (act === 'edit') return startInlineTextEdit(el);
+        if (['front', 'up', 'down', 'back'].includes(act)) return reorder(act);
+        if (act === 'lock' && selectedIds.size > 1) return mutateLock(!getSelectedElements().every(item => item.locked));
         if (act === 'test') {
           testingId = testingId === el.id ? null : el.id;
           renderArtboard();
@@ -4204,7 +4238,7 @@ export function mountStudioRuntime(deps) {
         if (dialog) document.getElementById('component-export-modal')?.remove();
       });
       function openComponentExportModal(el) {
-        return useFeature('Export', exportDialog, api => api.openComponentExportModal(el));
+        return useFeature('Export', exportDialog, api => api.openComponentExportModal(el, { triggerEl: selPill.querySelector('[data-act=more]') }));
       }
       function openLibraryComponentExportModal(type, trigger) {
         return useFeature('Export', exportDialog, api => api.openLibraryComponentExportModal(type, trigger));
@@ -4472,8 +4506,6 @@ export function mountStudioRuntime(deps) {
 
       document.getElementById('btn-close-right-insp').addEventListener('click', () => {
         rightInspector.classList.add('hidden');
-        if (railAutoCollapsed && window.innerWidth > 960) { railAutoCollapsed = false; btnCollapseRail.click(); }
-        else railAutoCollapsed = false;
         syncDrawerBackdrop();
         fitArtboard();
       });
@@ -6649,32 +6681,33 @@ export function mountStudioRuntime(deps) {
       const railDrawer = document.getElementById('rail-drawer');
       const btnCollapseRail = document.getElementById('btn-collapse-rail');
 
-      document.querySelectorAll('.rail-tab').forEach(tab => {
-        tab.addEventListener('click', () => {
-          const target = tab.dataset.rail;
-          if (window.innerWidth <= 960 && !rightInspector.classList.contains('hidden')) {
-            railAutoCollapsed = false;
-            rightInspector.classList.add('hidden');
-          }
+      function activateRail(target, open) {
+        if (open && window.innerWidth <= 960 && !rightInspector.classList.contains('hidden')) {
+          railAutoCollapsed = false;
+          rightInspector.classList.add('hidden');
+        }
+        if (open) {
+          railAutoCollapsed = false;
           railDrawer.classList.remove('hidden');
           btnCollapseRail.innerHTML = '&laquo;';
-          document.querySelectorAll('.rail-tab').forEach(t => {
-            const active = t === tab;
-            t.classList.toggle('bg-obsidian', active);
-            t.classList.toggle('text-cream', active);
-            t.classList.toggle('hover:bg-cream', !active);
-          });
-          document.querySelectorAll('[data-rail-panel]').forEach(panel => {
-            panel.classList.toggle('hidden', panel.dataset.railPanel !== target);
-          });
-          if (target === 'vars' && typeof renderVarsPanel === 'function') renderVarsPanel();
-          if (target === 'layers' && layersDirty) renderLayers();
-          syncDrawerBackdrop();
-          fitArtboard();
+        }
+        document.querySelectorAll('.rail-tab').forEach(t => {
+          const active = t.dataset.rail === target;
+          t.classList.toggle('bg-obsidian', active);
+          t.classList.toggle('text-cream', active);
+          t.classList.toggle('hover:bg-cream', !active);
         });
-      });
+        document.querySelectorAll('[data-rail-panel]').forEach(panel => {
+          panel.classList.toggle('hidden', panel.dataset.railPanel !== target);
+        });
+        if (target === 'vars') renderVarsPanel();
+        if (target === 'layers' && layersDirty) renderLayers();
+        syncDrawerBackdrop();
+        fitArtboard();
+      }
 
       btnCollapseRail.addEventListener('click', () => {
+        railAutoCollapsed = false;
         const collapsed = railDrawer.classList.toggle('hidden');
         btnCollapseRail.innerHTML = collapsed ? '&raquo;' : '&laquo;';
         if (!collapsed && window.innerWidth <= 960 && !rightInspector.classList.contains('hidden')) {
@@ -7983,6 +8016,8 @@ export function mountStudioRuntime(deps) {
       __lc.on(document, 'keydown', (e) => {
         if (isStudioModalOpen()) return;
         const active = document.activeElement;
+        if (active?.closest('#sel-pill, #left-studio, #ctx-toolbar, #app-header, #canvas-nav, #zoom-ctl') &&
+            active.matches('button') && (e.key === 'Enter' || e.key === ' ')) return;
         const tag = active?.tagName;
         const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active?.isContentEditable;
 
@@ -8273,12 +8308,26 @@ export function mountStudioRuntime(deps) {
         // Narrow screens: start with the drawer closed, and keep side panels below the toolbar
         if (window.innerWidth <= 960 && !railDrawer.classList.contains('hidden')) btnCollapseRail.click();
         syncDrawerBackdrop();
+        let previousWidth = window.innerWidth;
         const placePanels = () => {
+          const action = panelTransition(previousWidth, window.innerWidth, !rightInspector.classList.contains('hidden'), railAutoCollapsed);
+          previousWidth = window.innerWidth;
+          if (action === 'collapse' && !railDrawer.classList.contains('hidden')) {
+            if (railDrawer.contains(document.activeElement)) btnCollapseRail.focus();
+            btnCollapseRail.click();
+            railAutoCollapsed = true;
+          } else if (action === 'restore') {
+            if (railDrawer.classList.contains('hidden')) btnCollapseRail.click();
+            railAutoCollapsed = false;
+          }
           const b = document.getElementById('ctx-toolbar').getBoundingClientRect().bottom;
           if (b > 0) document.documentElement.style.setProperty('--studio-top', b + 'px');
           syncDrawerBackdrop();
           fitArtboard();
         };
+        __lc.on(window, 'resize', placePanels);
+        const inspectorObserver = __lc.observe(new MutationObserver(placePanels));
+        inspectorObserver.observe(rightInspector, { attributes: true, attributeFilter: ['class'] });
         if (window.ResizeObserver) {
           const ro = __lc.observe(new ResizeObserver(placePanels));
           ['app-header', 'ctx-toolbar'].forEach(id => ro.observe(document.getElementById(id)));
@@ -8330,7 +8379,9 @@ export function mountStudioRuntime(deps) {
       function reorder(mode) {
         const slide = getCurrentSlide(), snap = copyDeck(deck);
         const list = [...slide.elements].sort((a, b) => (a.z || 0) - (b.z || 0));
-        const sel = list.filter(e => selectedIds.has(e.id)), rest = list.filter(e => !selectedIds.has(e.id));
+        const moving = item => selectedIds.has(item.id) && !item.locked;
+        const sel = list.filter(moving), rest = list.filter(item => !moving(item));
+        if (!sel.length) return;
         const at = list.indexOf(sel[0]);
         const pos = { front: rest.length, back: 0, up: Math.min(rest.length, at + 1), down: Math.max(0, at - 1) }[mode];
         rest.splice(pos, 0, ...sel);
@@ -8352,7 +8403,7 @@ export function mountStudioRuntime(deps) {
           ['Send backward', () => reorder('down'), none], ['Send to back', () => reorder('back'), none],
           [!none && locked ? 'Unlock' : 'Lock', () => mutateLock(!locked), none],
           ['Settings', openRightBlockInspector, none],
-          ['Save as Block', () => handlePillAction('save-block'), none],
+          ['Save as component', () => handlePillAction('save-block'), none],
           ['Delete', deleteSelectedElement, none || locked]]);
       });
       function mutateLock(v) {
@@ -8486,7 +8537,7 @@ export function mountStudioRuntime(deps) {
       /* Pan interactions update the core viewport state and call core fitArtboard(). */
       const cursor = () => artboardWrapper.classList.toggle('can-pan', spaceDown || handOn);
       artboardWrapper.addEventListener('pointerdown', e => {
-        if (!isEditMode) return;
+        if (!isEditMode || e.target.closest('#sel-pill,#canvas-nav,#zoom-ctl')) return;
         const grey = e.target === artboardWrapper || e.target === artboardScaleBox;
         if (!(e.button === 1 || (e.button === 0 && (grey || spaceDown || handOn)))) return;
         e.preventDefault(); e.stopPropagation(); closeMenu();
@@ -8591,18 +8642,6 @@ export function mountStudioRuntime(deps) {
         tab.classList.remove('bg-obsidian', 'text-cream'); tab.classList.add('hover:bg-cream');
         tab.innerHTML = '<b style="font-size:18px;line-height:16px">T</b><span>Text</span>';
         blocksTab.before(tab);
-        tab.addEventListener('click', () => {
-          if (window.innerWidth <= 960 && !rightInspector.classList.contains('hidden')) {
-            railAutoCollapsed = false;
-            rightInspector.classList.add('hidden');
-          }
-          railDrawer.classList.remove('hidden'); btnCollapseRail.innerHTML = '&laquo;';
-          document.querySelectorAll('.rail-tab').forEach(t => { const on = t === tab; t.classList.toggle('bg-obsidian', on); t.classList.toggle('text-cream', on); t.classList.toggle('hover:bg-cream', !on); });
-          document.querySelectorAll('[data-rail-panel]').forEach(p => p.classList.toggle('hidden', p !== panel));
-          syncDrawerBackdrop();
-          fitArtboard();
-        });
-
         let lastText = null;
         syncTextRailContext = () => {
           const list = getSelectedElements();
@@ -8610,7 +8649,8 @@ export function mountStudioRuntime(deps) {
           group.classList.toggle('hidden', !textual); group.classList.toggle('flex', textual);
           colour.style.display = textual ? '' : 'none';
           const id = list.find(t => t.type === 'text' || t.type === 'pill')?.id || null;
-          if (id && id !== lastText && !railDrawer.classList.contains('hidden')) tab.click();
+          document.getElementById('quick-type')?.classList.toggle('hidden', !textual);
+          if (window.innerWidth <= 1050 && id && id !== lastText && !railDrawer.classList.contains('hidden')) tab.click();
           lastText = id;
         };
       }
@@ -8858,10 +8898,25 @@ export function mountStudioRuntime(deps) {
         /* saved indicator and backup reminder */
         const save = Object.assign(document.createElement('button'), { type: 'button', className: 'brutal-btn bg-cream text-obsidian px-2 py-1 rounded-md text-[11px] font-bold', title: 'Autosave stays in this browser only. Click to download a backup.' });
         save.onclick = () => document.getElementById('file-export').click();
-        document.getElementById('btn-file-menu').parentElement.before(save);
+        save.id = 'editor-backup';
+        const stateLabel = document.createElement('span');
+        stateLabel.id = 'editor-save-state';
+        stateLabel.setAttribute('role', 'status');
+        document.getElementById('btn-file-menu').parentElement.before(stateLabel, save);
         const status = () => {
-          if (isPlayerOnly) return save.remove();
+          if (isPlayerOnly) { stateLabel.remove(); save.remove(); return; }
           const due = saveFailed || !lastBackupAt || editsSinceBackup > 0;
+          const label = saveLabel(saveFailed, pendingSaves, saveTimer, lastSaveAt);
+          const stateText = label + (!due && !saveTimer && !pendingSaves ? ' · Backed up' : '');
+          if (stateLabel.textContent !== stateText) stateLabel.textContent = stateText;
+          stateLabel.dataset.failed = String(saveFailed);
+          stateLabel.dataset.backupDue = String(due);
+          stateLabel.dataset.saved = String(label === 'Saved locally');
+          if (window.innerWidth > 1050) {
+            if (save.textContent !== 'Download backup') save.textContent = 'Download backup';
+            save.style.fontStyle = '';
+            return;
+          }
           const text = saveFailed ? '⚠ Not saved! Back up' : (lastSaveAt ? `✓ Saved ${fmtClock(lastSaveAt)}` : '✓ Ready') + (due ? ' · Back up' : ' · Backed up');
           if (save.textContent !== text) { save.textContent = text; save.style.color = ''; save.style.fontStyle = due ? 'italic' : ''; }
         };
@@ -9465,11 +9520,22 @@ export function mountStudioRuntime(deps) {
           const activePanel = drawer.querySelector('[data-rail-panel]:not(.hidden)')?.dataset.railPanel;
           // Keep My Blocks open after inserting a reusable component so the library remains in reach.
           if (activePanel === 'components') return;
+          if (drawer.contains(document.activeElement)) btnCollapseRail.focus();
           drawer.classList.add('hidden');
+          syncDrawerBackdrop();
           document.getElementById('btn-collapse-rail').innerHTML = '&raquo;';
           fitArtboard();
         });
       })();
+
+      if (!isPlayerOnly) {
+        mountNavigation({ lifecycle: __lc, activate: activateRail, fit: fitArtboard });
+        desktopActions = mountSelection({ lifecycle: __lc, run: handlePillAction, refresh: updateSelectionOverlay });
+        mountWorkspace({
+          lifecycle: __lc, fit: fitArtboard, updateStatus: refreshSaveStatus,
+          context: () => { syncTextRailContext?.(); fitContextBar(true); },
+        });
+      }
 
       // Prepare embedded definitions on read and publish only for the active deck.
       initStudio();

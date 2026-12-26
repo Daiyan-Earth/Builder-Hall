@@ -100,7 +100,7 @@ test.describe('Release 5 Theme Studio Scenarios', () => {
   test('Scenario D: My Slides isolated preview never mutates deck when closed without applying', async ({ page }) => {
     await page.goto('/#1');
     await page.waitForSelector('#artboard');
-    await page.getByTitle('Autosave stays in this browser only. Click to download a backup.').filter({ hasText: 'Saved' }).waitFor();
+    await expect(page.locator('#editor-save-state')).toContainText('Saved locally');
     const beforeCounter = await page.locator('#slide-counter').textContent();
     const beforeAccent = await page.locator('#artboard').evaluate((el) => getComputedStyle(el).getPropertyValue('--theme-accent').trim());
 

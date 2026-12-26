@@ -1,3 +1,4 @@
+import { openMyComponents } from './editor-actions';
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
@@ -7,7 +8,7 @@ for (const localOnly of [false, true]) {
   test(`stale autosave and pagehide preserve the library (${localOnly ? 'Local' : 'IndexedDB'})`, async ({ context, page }) => {
     if (localOnly) await context.addInitScript(() => Object.defineProperty(window, 'indexedDB', { value: undefined }));
     await page.goto('/');
-    await expect(page.getByTitle(backupTitle)).toContainText('Saved');
+    await expect(page.locator('#editor-save-state')).toContainText('Saved');
     const stale = await context.newPage();
     await stale.goto('/');
     await expect(stale.locator('#artboard-elements .el-node').first()).toBeVisible();
@@ -17,7 +18,7 @@ for (const localOnly of [false, true]) {
     const title = stale.locator('#deck-title-input');
     await title.fill('Unsaved in second tab');
     await title.blur();
-    await expect(stale.getByTitle(backupTitle)).toContainText('Not saved!');
+    await expect(stale.locator('#editor-save-state')).toContainText('Save failed');
     await expect(title).toHaveValue('Unsaved in second tab');
     await stale.close();
     await page.reload();
@@ -30,7 +31,7 @@ for (const localOnly of [false, true]) {
 
 test('JSON backup restores a custom counter in a fresh profile and after reload', async ({ page, browser }) => {
   await page.goto('/');
-  await page.click('.rail-tab[data-rail="components"]');
+  await openMyComponents(page);
   await page.click('#kds-open-visual-builder');
   await page.click('#vb-templates');
   await page.locator('.vb-tpl-bar .vb-tpl-card', { hasText: 'Score Counter' }).click();
@@ -49,10 +50,10 @@ test('JSON backup restores a custom counter in a fresh profile and after reload'
   const fresh = await browser.newPage();
   try {
     await fresh.goto(page.url());
-    await expect(fresh.getByTitle(backupTitle)).toContainText('Saved');
+    await expect(fresh.locator('#editor-save-state')).toContainText('Saved');
     await fresh.setInputFiles('#file-import-input', { name: 'deck.json', mimeType: 'application/json', buffer });
     await expect(fresh.locator(counter)).toBeVisible();
-    await fresh.click('.rail-tab[data-rail="components"]');
+    await openMyComponents(fresh);
     await fresh.click('#kds-open-visual-builder');
     await fresh.click('#vb-templates');
     await fresh.locator('.vb-tpl-bar .vb-tpl-card', { hasText: 'Score Counter' }).click();
