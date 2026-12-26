@@ -1,3 +1,4 @@
+import { openDialog, closeDialog } from './ui/modalManager.ts';
 // Deck manager interactions. Only the editor owns the live deck and undo stack.
 export function mountDeckLibraryUI({
   library, lifecycle, playerOnly, ready, getDeck, saveCurrent, activateDeckModel,
@@ -24,7 +25,10 @@ export function mountDeckLibraryUI({
     } finally {
       document.body.inert = wasInert;
       libraryBusy = false;
-      if (deckLibraryModal?.classList.contains('open')) renderDeckLibrary();
+      if (deckLibraryModal?.classList.contains('open')) {
+        renderDeckLibrary();
+        if (!deckLibraryModal.contains(document.activeElement)) deckLibraryModal.querySelector('#deck-library-search').focus();
+      }
     }
   }
 
@@ -112,20 +116,6 @@ export function mountDeckLibraryUI({
     });
     modal.querySelector('#btn-deck-new-blank').addEventListener('click', () => createNewDeckInLibrary('blank'));
     modal.querySelector('#btn-deck-new-starter').addEventListener('click', () => createNewDeckInLibrary('starter'));
-    modal.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        if (renamingDeckId) {
-          e.preventDefault();
-          e.stopPropagation();
-          renamingDeckId = null;
-          renderDeckLibrary();
-          return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        closeDeckLibrary();
-      }
-    });
     deckLibraryModal = modal;
     return modal;
   }
@@ -153,6 +143,8 @@ export function mountDeckLibraryUI({
       const card = document.createElement('div');
       card.className = 'kds-deck-card' + (isActive ? ' active' : '');
       card.dataset.deckId = entry.id;
+      card.setAttribute('role', 'group');
+      card.setAttribute('aria-label', entry.title || 'Untitled Deck');
 
       const meta = document.createElement('div');
       meta.className = 'kds-deck-meta';
@@ -177,7 +169,6 @@ export function mountDeckLibraryUI({
         input.addEventListener('keydown', (e) => {
           e.stopPropagation();
           if (e.key === 'Enter') { e.preventDefault(); commitDeckRename(entry.id, input.value); }
-          else if (e.key === 'Escape') { e.preventDefault(); renamingDeckId = null; renderDeckLibrary(); }
         });
         card.appendChild(input);
         const actions = document.createElement('div');
@@ -231,11 +222,20 @@ export function mountDeckLibraryUI({
     if (searchEl) searchEl.value = '';
     renderDeckLibrary();
     modal.classList.add('open');
-    lifecycle.setTimeout(() => { modal.querySelector('[data-decks-close]')?.focus(); }, 0);
+    openDialog(modal, {
+      initial: modal.querySelector('[data-decks-close]'),
+      escape() {
+        if (!renamingDeckId) return closeDeckLibrary();
+        renamingDeckId = null;
+        renderDeckLibrary();
+        modal.querySelector('#deck-library-search').focus();
+      },
+    });
   }
   function closeDeckLibrary() {
     renamingDeckId = null;
     deckLibraryModal?.classList.remove('open');
+    if (deckLibraryModal) closeDialog(deckLibraryModal);
   }
   lifecycle.on(document.getElementById('btn-deck-library'), 'click', openDeckLibrary);
   lifecycle.on(document.getElementById('file-deck-library'), 'click', openDeckLibrary);
@@ -253,13 +253,6 @@ export function mountDeckLibraryUI({
         showToast(skipped ? 'DECK IMPORTED. ' + skipped + ' UNSUPPORTED ELEMENT(S) SKIPPED' : 'DECK IMPORTED', 5000);
       }, 'COULD NOT IMPORT DECK. CHECK BROWSER STORAGE');
     },
-    handleEscape(event) {
-      if (!deckLibraryModal?.classList.contains('open')) return;
-      event.stopPropagation();
-      if (renamingDeckId) {
-        renamingDeckId = null;
-        renderDeckLibrary();
-      } else closeDeckLibrary();
-    },
+
   };
 }

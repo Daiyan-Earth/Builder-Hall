@@ -1,3 +1,4 @@
+import { previewProbe } from './previewProbe.js';
 /**
  * Secure, nonce-gated live preview controller and diagnostics probe for
  * Builder Hall Release 3 (Milestone 3.3).
@@ -104,7 +105,7 @@ export function isValidLayoutReport(data: unknown, expectedNonce: string): data 
     !isFiniteNonNeg(data.scrollW) ||
     !isFiniteNonNeg(data.scrollH) ||
     !isFiniteNonNeg(data.clientW) ||
-    !isFiniteNonNeg(data.clientH)
+    !isFiniteNonNeg(data.clientH) || !data.clientW || !data.clientH
   ) {
     return false;
   }
@@ -119,8 +120,7 @@ export function buildPreviewProbeScript(nonce: string): string {
   if (!/^[a-f0-9]{16,64}$/i.test(nonce)) {
     throw new Error('Invalid preview nonce.');
   }
-  const safeNonce = JSON.stringify(nonce);
-  return `(function(){var N=${safeNonce};document.documentElement.setAttribute('data-kds-fill','1');window.addEventListener('message',function(e){if(!e||e.source!==window.parent)return;var d=e.data;if(!d||typeof d!=='object'||Array.isArray(d))return;var ks=Object.keys(d);if(ks.length!==2||d.type!=='${PREVIEW_MSG_REQ}'||d.nonce!==N)return;var f=document.getElementById('kds-component-frame')||document.body;var r=f.getBoundingClientRect();var sw=Math.max(0,Math.round(f.scrollWidth||0));var sh=Math.max(0,Math.round(f.scrollHeight||0));var cw=Math.max(0,Math.round(f.clientWidth||r.width||0));var ch=Math.max(0,Math.round(f.clientHeight||r.height||0));var ox=sw>cw+2;var oy=sh>ch+2;var clipped=0;var kids=f.querySelectorAll('*');for(var i=0;i<Math.min(kids.length,120);i++){var kr=kids[i].getBoundingClientRect();if(kr.width>0&&kr.height>0){if(kr.right>r.right+3||kr.bottom>r.bottom+3)clipped++;}}try{window.parent.postMessage({type:'${PREVIEW_MSG_REPORT}',nonce:N,overflowX:ox,overflowY:oy,clippedCount:clipped,scrollW:sw,scrollH:sh,clientW:cw,clientH:ch},'*');}catch(_){}});})();`;
+  return previewProbe;
 }
 
 export interface PreviewBuildArtifact {
@@ -150,6 +150,8 @@ export interface PreviewControllerOptions {
   initialOptions?: Partial<ExportTargetOptions>;
   buildCleanHtml: (opts: ExportTargetOptions) => Promise<PreviewBuildArtifact>;
   buildPreviewSrcdoc: (cleanHtml: string, nonce: string) => Promise<string>;
+  onEscape?: () => void;
+  onBuildStart?: () => void;
   onBuildReady: (build: PreviewBuildArtifact, options: ExportTargetOptions) => void;
   onBuildError: (err: unknown) => void;
   formatBytes: (n: number) => string;
@@ -245,8 +247,8 @@ export function mountComponentExportPreviewController(
     ...presets.map(p => `<button type="button" class="kds-exp-pill-btn" data-preset="${p.id}" data-w="${p.width}" data-h="${p.height}">${escapeHtml(p.label)}</button>`),
     '  </div>',
     '  <div class="kds-exp-dims">',
-    '    <label>W <input id="kds-exp-prev-w" type="number" min="48" max="1600" step="1"></label>',
-    '    <label>H <input id="kds-exp-prev-h" type="number" min="48" max="1200" step="1"></label>',
+    '    <label>W <input id="kds-exp-prev-w" aria-label="Preview width" type="number" min="48" max="1600" step="1"></label>',
+    '    <label>H <input id="kds-exp-prev-h" aria-label="Preview height" type="number" min="48" max="1200" step="1"></label>',
     '    <button type="button" id="kds-exp-lock-ratio" class="kds-exp-pill-btn is-active" aria-pressed="true" title="Lock aspect ratio">Lock</button>',
     '  </div>',
     '  <div class="kds-exp-backdrops" role="group" aria-label="Preview backdrop">',
@@ -260,6 +262,7 @@ export function mountComponentExportPreviewController(
     '    <iframe id="kds-exp-prev-iframe" class="kds-exp-prev-iframe" title="Exported component live preview" sandbox="allow-scripts"></iframe>',
     '  </div>',
     '</div>',
+    '<button type="button" class="kds-exp-pill-btn" data-preview-retry hidden>Retry preview</button>',
     '<div id="kds-exp-prev-warnings" class="kds-exp-prev-warnings" role="status" aria-live="polite"></div>',
   ].join('');
 
@@ -276,7 +279,37 @@ export function mountComponentExportPreviewController(
   const lockBtn = previewHost.querySelector('#kds-exp-lock-ratio') as HTMLButtonElement;
   const warnEl = previewHost.querySelector('#kds-exp-prev-warnings') as HTMLElement;
 
+  const retry = previewHost.querySelector<HTMLButtonElement>('[data-preview-retry]')!;
+  let deadline = 0;
+  function status(state: string, message: string) {
+    warnEl.dataset.state = state;
+    warnEl.classList.toggle('is-ok', state === 'ready');
+    warnEl.classList.toggle('is-warn', state === 'failed' || state === 'warning');
+    warnEl.textContent = message;
+    retry.hidden = state !== 'failed';
+    stageEl.setAttribute('aria-busy', String(!['failed', 'ready', 'warning'].includes(state)));
+  }
+
+  function failPreview() {
+    window.clearTimeout(deadline);
+    currentNonce = '';
+    iframeEl.hidden = true;
+    iframeEl.removeAttribute('srcdoc');
+    status('failed', latestBuild
+      ? 'Preview unavailable. The HTML download is still available.'
+      : 'Could not prepare the export. Please retry.');
+  }
+
+  function awaitReport() {
+    lastReport = null;
+    status('validating', 'Checking preview…');
+    window.clearTimeout(deadline);
+    deadline = window.setTimeout(failPreview, 8000);
+    scheduleDiagnostics();
+  }
+
   function updateWarnings() {
+    if (!lastReport) return;
     const dimWarnings = evaluateDimensionWarnings(opts.elementType, previewW, previewH, {
       isDeclarative: opts.isDeclarative,
       authoredWidth: opts.intrinsic.rawWidth,
@@ -284,24 +317,20 @@ export function mountComponentExportPreviewController(
     });
     const msgs: string[] = [];
     for (const w of dimWarnings) msgs.push(w.message);
-    if (lastReport) {
-      if (lastReport.overflowX && lastReport.overflowY) {
-        msgs.push(`Overflow detected (${lastReport.scrollW}×${lastReport.scrollH}px inside ${lastReport.clientW}×${lastReport.clientH}px).`);
-      } else if (lastReport.overflowX) {
-        msgs.push(`Horizontal overflow detected (${lastReport.scrollW}px inside ${lastReport.clientW}px).`);
-      } else if (lastReport.overflowY) {
-        msgs.push(`Vertical overflow detected (${lastReport.scrollH}px inside ${lastReport.clientH}px).`);
-      }
-      if (lastReport.clippedCount > 0) {
-        msgs.push(`${lastReport.clippedCount} child element${lastReport.clippedCount === 1 ? '' : 's'} extend past component bounds.`);
-      }
+    if (lastReport.overflowX && lastReport.overflowY) {
+      msgs.push(`Overflow detected (${lastReport.scrollW}×${lastReport.scrollH}px inside ${lastReport.clientW}×${lastReport.clientH}px).`);
+    } else if (lastReport.overflowX) {
+      msgs.push(`Horizontal overflow detected (${lastReport.scrollW}px inside ${lastReport.clientW}px).`);
+    } else if (lastReport.overflowY) {
+      msgs.push(`Vertical overflow detected (${lastReport.scrollH}px inside ${lastReport.clientH}px).`);
+    }
+    if (lastReport.clippedCount > 0) {
+      msgs.push(`${lastReport.clippedCount} child element${lastReport.clippedCount === 1 ? '' : 's'} extend past component bounds.`);
     }
     if (!msgs.length) {
-      warnEl.className = 'kds-exp-prev-warnings is-ok';
-      warnEl.textContent = `Preview ${Math.round(previewW)}×${Math.round(previewH)}px — fits within bounds.`;
+      status('ready', `Preview ${previewW}×${previewH}px — fits within bounds.`);
     } else {
-      warnEl.className = 'kds-exp-prev-warnings is-warn';
-      warnEl.innerHTML = msgs.map(m => `<div>${escapeHtml(m)}</div>`).join('');
+      status('warning', msgs.join(' '));
     }
   }
 
@@ -319,6 +348,7 @@ export function mountComponentExportPreviewController(
     diagTimer = window.setTimeout(() => {
       diagTimer = null;
       requestDiagnostics();
+      if (currentNonce && !lastReport) scheduleDiagnostics();
     }, 160);
   }
 
@@ -333,9 +363,9 @@ export function mountComponentExportPreviewController(
     boxEl.style.height = `${safeH}px`;
     previewHost.querySelectorAll('[data-preset]').forEach(btn => {
       btn.classList.toggle('is-active', btn.getAttribute('data-preset') === activePreset);
+      btn.setAttribute('aria-pressed', String(btn.classList.contains('is-active')));
     });
-    updateWarnings();
-    scheduleDiagnostics();
+    if (currentNonce) awaitReport();
   }
 
   function syncTargetUi() {
@@ -344,6 +374,7 @@ export function mountComponentExportPreviewController(
       const active = btn.getAttribute('data-target') === currentOpts.target;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-checked', active ? 'true' : 'false');
+      (btn as HTMLElement).tabIndex = active ? 0 : -1;
     });
     noticeEl.textContent = profile.notice;
     noticeEl.className = `kds-exp-notice ${profile.compatibilityStatus === 'experimental' ? 'is-exp' : ''}`;
@@ -363,6 +394,7 @@ export function mountComponentExportPreviewController(
     stageEl.classList.toggle('bg-dark', backdrop === 'dark');
     previewHost.querySelectorAll('[data-backdrop]').forEach(btn => {
       btn.classList.toggle('is-active', btn.getAttribute('data-backdrop') === backdrop);
+      btn.setAttribute('aria-pressed', String(btn.classList.contains('is-active')));
     });
   }
 
@@ -370,7 +402,18 @@ export function mountComponentExportPreviewController(
     const seq = ++buildSeq;
     const key = cacheKeyForOptions(currentOpts);
     lastReport = null;
-    updateWarnings();
+    latestBuild = null;
+    currentNonce = '';
+    opts.onBuildStart?.();
+    iframeEl.hidden = true;
+    iframeEl.removeAttribute('srcdoc');
+    status('building', 'Preparing preview…');
+    window.clearTimeout(deadline);
+    deadline = window.setTimeout(() => {
+      buildSeq++;
+      if (!latestBuild) opts.onBuildError(new Error('Export timed out'));
+      failPreview();
+    }, 15000);
 
     try {
       let build = cache.get(key);
@@ -383,27 +426,38 @@ export function mountComponentExportPreviewController(
       latestBuild = build;
       opts.onBuildReady(build, { ...currentOpts });
 
+      status('loading', 'Loading component…');
       const nonce = generatePreviewNonce();
       const srcdoc = await opts.buildPreviewSrcdoc(build.html, nonce);
       if (disposed || seq !== buildSeq) return;
       currentNonce = nonce;
+      iframeEl.hidden = false;
+      status('rendering', 'Rendering component…');
       iframeEl.srcdoc = srcdoc;
+      scheduleDiagnostics();
     } catch (err) {
-      if (!disposed && seq === buildSeq) opts.onBuildError(err);
+      if (disposed || seq !== buildSeq) return;
+      if (!latestBuild) opts.onBuildError(err);
+      failPreview();
     }
   }
 
   const onMessage = (e: MessageEvent) => {
     if (disposed) return;
     if (!iframeEl.contentWindow || e.source !== iframeEl.contentWindow) return;
+    if (currentNonce && isPlainObject(e.data) && e.data.type === 'kds-preview-escape' &&
+        e.data.nonce === currentNonce && Object.keys(e.data).length === 2 && document.activeElement === iframeEl) {
+      opts.onEscape?.();
+      return;
+    }
     if (!isValidLayoutReport(e.data, currentNonce)) return;
+    window.clearTimeout(deadline);
     lastReport = e.data;
     updateWarnings();
   };
 
   const onIframeLoad = () => {
-    if (disposed) return;
-    scheduleDiagnostics();
+    if (!disposed && currentNonce && !lastReport) awaitReport();
   };
 
   const onControlsClick = (e: Event) => {
@@ -439,6 +493,7 @@ export function mountComponentExportPreviewController(
 
   const onPreviewClick = (e: Event) => {
     const target = e.target as HTMLElement | null;
+    if (target === retry) { void refreshBuildAndPreview(); return; }
     const presetBtn = target?.closest('[data-preset]') as HTMLElement | null;
     if (presetBtn) {
       activePreset = presetBtn.getAttribute('data-preset') || '';
@@ -499,6 +554,7 @@ export function mountComponentExportPreviewController(
     getOptions: () => ({ ...currentOpts }),
     dispose: () => {
       disposed = true;
+      window.clearTimeout(deadline);
       buildSeq++;
       if (diagTimer !== null) {
         window.clearTimeout(diagTimer);

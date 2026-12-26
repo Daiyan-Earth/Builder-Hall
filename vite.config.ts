@@ -1,3 +1,4 @@
+import { previewProbe } from './src/studio/previewProbe.js';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
@@ -23,9 +24,17 @@ export default defineConfig(() => {
         name: 'inject-production-csp',
         apply: 'build',
         transformIndexHtml(html: string): string {
+          // A sandboxed srcdoc inherits the editor policy as well as its own.
+          // Permit only the two immutable preview scripts in addition to self.
+          const template = fs.readFileSync(path.join(ROOT_DIR, 'public/assets/aistudio/presentation-v59_9d3051d9.html'), 'utf8');
+          const engine = template.match(/<script id="studio-engine-script">([\s\S]*?)<\/script>/)?.[1];
+          if (!engine) throw new Error('Missing synchronized preview engine');
+          const pins = [engine, previewProbe].map(source =>
+            "'sha256-" + createHash('sha256').update(source.replace(/\r\n?/g, '\n')).digest('base64') + "'"
+          );
           const csp = [
             "default-src 'self'",
-            "script-src 'self'",
+            "script-src 'self' " + pins.join(" "),
             "style-src 'self' 'unsafe-inline'",
             "font-src 'self' data:",
             "img-src 'self' data: blob: https: http:",

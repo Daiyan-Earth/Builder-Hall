@@ -88,3 +88,12 @@ Detailed report: `docs/release-5.1.1.md`
 - Splitting editor-only Theme Studio presets (e.g., `DECOR_COMPOSITIONS`) out of `index-*.js` if returning to the Release 4 initial JS byte budget.
 
 
+## Desktop UI iteration 1
+
+- [x] Recorded a production baseline at `6e91315` and reproduced the desktop defects.
+- [x] Added CSP-pinned preview scripts, mounted-content diagnostics, timeout and retry, and independent download readiness in the export controller and dialog.
+- [x] Integrated shared modal behavior in the editor, Theme Studio, Deck Library, Component Builder and export dialog. Added keyboard navigation, status announcements and shared focus styles.
+- [x] Replaced fixed thumbnail scaling with container measurements and removed redundant overview renders.
+- [x] Added unit, keyboard, preview and visual regression tests. The final `npm run verify` passed type checking, build, 159 unit tests, CSP checks and 88 Chromium tests.
+- [ ] Follow up on the narrow drawer at high zoom, real browser zoom, screen readers, custom theme contrast, Firefox, Safari and representative large-deck measurements. Mobile and tablet redesign remain deferred.
+- Next planned work is iteration 2, focused on the desktop editor layout and controls. See [measurements and limitations](docs/iteration-1.md), [modal architecture](docs/modal-architecture.md), [preview security](docs/export-preview-security.md) and [accessibility](docs/accessibility.md).

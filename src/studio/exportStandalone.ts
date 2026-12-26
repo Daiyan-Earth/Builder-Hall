@@ -345,7 +345,8 @@ export async function buildPreviewHtmlWithProbe(cleanHtml: string, nonce: string
   const probe = doc.createElement('script');
   probe.id = 'kds-preview-probe';
   probe.textContent = buildPreviewProbeScript(nonce);
-  doc.body.appendChild(probe);
+  probe.dataset.channel = nonce;
+  doc.getElementById('studio-engine-script')!.before(probe);
   await applyHashLockedCsp(doc);
   return '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
 }

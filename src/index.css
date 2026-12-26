@@ -1034,7 +1034,7 @@ body.kds-component-only{margin:0;min-height:100vh;min-height:100svh;width:100%;d
 .kds-overview-card{border:1.5px solid var(--ink-black);border-radius:9px;padding:8px;background:var(--surface-soft);cursor:pointer;min-width:0}
 .kds-overview-card.active{border:2px solid var(--accent-orange);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent-orange) 25%,transparent)}
 .kds-overview-preview{width:100%;aspect-ratio:16/9;overflow:hidden;position:relative;background:var(--bg-cream);border:1px solid var(--surface-border);margin-bottom:8px}
-.kds-overview-preview .thumb{transform:scale(.2);transform-origin:top left}
+.kds-overview-preview .thumb{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--overview-scale,0));transform-origin:center}
 .kds-overview-actions{display:flex;gap:5px;align-items:center}
 .kds-overview-actions button,.kds-modal-head button{border:1px solid var(--ink-black);border-radius:6px;padding:5px 9px;font-size:11px;font-weight:700;background:var(--bg-cream)}
 .kds-overview-actions button:hover,.kds-modal-head button:hover{background:var(--accent-orange);color:#fff}
@@ -3446,3 +3446,33 @@ body.edit-mode .ts-preview-stage.is-interact-mode .ts-myslide-canvas .el-node .e
   .ts-preview-stage.is-customize-mode [data-bind-kind] { transition: none; }
 }
 
+
+/* Shared editor dialog surfaces. Keep authored slides and animations independent. */
+body.studio-dialog-open {
+  overflow: hidden;
+  --dialog-space: 16px;
+  --dialog-motion: 120ms;
+  --dialog-header-layer: 1;
+  --dialog-alert-layer: 12110;
+  --dialog-disabled-opacity: .56;
+}
+.studio-dialog-open #studio-toast { z-index: var(--dialog-alert-layer); pointer-events: none; }
+.studio-dialog-open .kds-modal-head { flex-shrink: 0; z-index: var(--dialog-header-layer); }
+.studio-dialog-open .kds-modal-body { min-height: 0; padding: var(--dialog-space); overscroll-behavior: contain; }
+.studio-dialog-open [aria-modal=true] button:disabled { opacity: var(--dialog-disabled-opacity); }
+:is([aria-modal=true],#app-header,#ctx-toolbar,#left-studio,#filmstrip-bar,#right-inspector,#keys-dlg) :focus-visible {
+  --focus-ring: #151515;
+  outline: 2px solid var(--focus-ring) !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px white !important;
+}
+#kds-exp-prev-stage[aria-busy=true] { opacity:.75; transition:opacity var(--dialog-motion); }
+#kds-exp-prev-warnings[data-state=failed] { font-weight:700; }
+.kds-exp-prev-iframe[hidden], [data-preview-retry][hidden] { display:none; }
+@media (forced-colors: active) {
+  :is([aria-modal=true],#app-header,#ctx-toolbar,#left-studio,#filmstrip-bar,#right-inspector,#keys-dlg) :focus-visible { --focus-ring: Highlight; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.studio-dialog-open { --dialog-motion: 0ms; }
+  #studio-toast { transition: none; }
+}

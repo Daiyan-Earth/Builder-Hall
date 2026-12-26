@@ -1,3 +1,5 @@
+import { observeThumbnails } from './ui/thumbnailLayout.ts';
+import { openDialog, closeDialog, activeDialog, disposeDialogs } from './ui/modalManager.ts';
 import { IMPORT_LIMITS, deckLimitError, createJsonBackup } from './deckLimits.js';
 import { EditorHistory, snapshot as copyDeck } from './history.ts';
 import { mountPresenterTools } from './mountPresenterTools.js';
@@ -106,12 +108,8 @@ export function mountStudioRuntime(deps) {
     if (__componentToastTimer) __lc.clearTimeout(__componentToastTimer);
     __componentToastTimer = __lc.setTimeout(() => el?.classList.remove('show'), ms);
   }
-  const isStudioModalOpen = () => !!(
-    document.getElementById('kds-visual-builder-modal')?.classList.contains('open') ||
-    document.getElementById('kds-theme-studio-modal')?.classList.contains('open') ||
-    document.getElementById('deck-library-modal')?.classList.contains('open') ||
-    document.getElementById('component-export-modal')?.classList.contains('open')
-  );
+  const isStudioModalOpen = () => !!activeDialog() || !!document.getElementById('keys-dlg')?.open;
+  __lc.add(disposeDialogs);
   let filmstripThumbsDirty = true;
   let layersDirty = true;
   const invalidateFilmstripThumbs = () => { filmstripThumbsDirty = true; };
@@ -819,6 +817,8 @@ export function mountStudioRuntime(deps) {
         return slide.elements.find(el => el.id === selectedId) || null;
       }
 
+      studioToast?.setAttribute('role', 'status');
+      studioToast?.setAttribute('aria-atomic', 'true');
       function showToast(msg, ms = 1450) {
         studioToastText.textContent = msg;
         studioToast.classList.remove('toast-hidden');
@@ -1017,17 +1017,24 @@ export function mountStudioRuntime(deps) {
         document.getElementById('confirm-modal-msg').textContent = msg;
         confirmCallback = onOk;
         confirmModal.classList.remove('hidden');
+        confirmModal.setAttribute('role', 'alertdialog');
+        confirmModal.setAttribute('aria-labelledby', 'confirm-modal-title');
+        confirmModal.setAttribute('aria-describedby', 'confirm-modal-msg');
+        openDialog(confirmModal, {
+          initial: document.getElementById('confirm-modal-cancel'),
+          escape: () => finishConfirm(false),
+        });
+      }
+      function finishConfirm(accepted) {
+        const callback = confirmCallback;
+        confirmCallback = null;
+        confirmModal.classList.add('hidden');
+        closeDialog(confirmModal);
+        if (accepted) callback?.();
       }
       if (!isComponentOnly) {
-        document.getElementById('confirm-modal-cancel')?.addEventListener('click', () => {
-          confirmModal?.classList.add('hidden');
-          confirmCallback = null;
-        });
-        document.getElementById('confirm-modal-ok')?.addEventListener('click', () => {
-          confirmModal?.classList.add('hidden');
-          if (confirmCallback) confirmCallback();
-          confirmCallback = null;
-        });
+        document.getElementById('confirm-modal-cancel')?.addEventListener('click', () => finishConfirm(false));
+        document.getElementById('confirm-modal-ok')?.addEventListener('click', () => finishConfirm(true));
       }
 
       /* ----------------------------------------------------------------------
@@ -3029,6 +3036,7 @@ export function mountStudioRuntime(deps) {
           lastObsW = 0;
           lastObsH = 0;
           fitComponentToViewport();
+          if (def || isKnownStatic) node.dataset.mounted = "true";
         };
 
         // 8-step isolated Reset: disposes ONLY component runtime + mountScope (never app __lc).
@@ -3277,6 +3285,7 @@ export function mountStudioRuntime(deps) {
           panel = document.createElement('div');
           panel.id = 'ctx-more-panel'; panel.className = 'hidden';
           bar.append(more, panel);
+          describePopover(more, panel);
           more.addEventListener('click', () => {
             panel.style.top = bar.getBoundingClientRect().bottom + 4 + 'px';
             bar.classList.toggle('more-open', !panel.classList.toggle('hidden'));
@@ -5922,6 +5931,7 @@ export function mountStudioRuntime(deps) {
         rightInspector.classList.add('hidden');
         recordHistory('Delete Slide', snap);
         renderAll();
+        showToast('SLIDE DELETED');
       }
 
       function goToSlideIndex(idx, landAtEnd = false) {
@@ -6233,6 +6243,7 @@ export function mountStudioRuntime(deps) {
 
       function closeLinkModal(restoreSelection = true) {
         linkModal?.classList.add('hidden');
+        closeDialog(linkModal);
         suspendInlineBlur = false;
         if (restoreSelection && savedLinkEditId === editingTextId) {
           const node = getRenderedElementNode(editingTextId);
@@ -6269,7 +6280,8 @@ export function mountStudioRuntime(deps) {
         suspendInlineBlur = true;
         if (linkUrlInput) linkUrlInput.value = existingA ? existingA.getAttribute('href') || '' : 'https://';
         linkModal?.classList.remove('hidden');
-        setTimeout(() => linkUrlInput?.focus(), 0);
+        linkUrlInput?.setAttribute('aria-label', 'Link URL');
+        openDialog(linkModal, { initial: linkUrlInput, label: 'Edit link', escape: () => closeLinkModal(true) });
       });
 
       document.getElementById('link-cancel-btn')?.addEventListener('click', () => closeLinkModal(true));
@@ -6324,7 +6336,6 @@ export function mountStudioRuntime(deps) {
       document.getElementById('link-apply-btn')?.addEventListener('click', applyLinkModalValue);
       linkUrlInput?.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); applyLinkModalValue(); }
-        if (e.key === 'Escape') { e.preventDefault(); closeLinkModal(true); }
       });
 
       // Touch swipe left/right navigation on stage during Present Mode
@@ -7716,6 +7727,17 @@ export function mountStudioRuntime(deps) {
       const timerPopover = document.getElementById('timer-popover');
       const fileImportInput = document.getElementById('file-import-input');
 
+      function describePopover(button, panel) {
+        button.setAttribute('aria-controls', panel.id);
+        const sync = () => button.setAttribute('aria-expanded', String(!panel.hidden && !panel.classList.contains('hidden')));
+        const observer = new MutationObserver(sync);
+        observer.observe(panel, { attributes: true, attributeFilter: ['class', 'hidden'] });
+        __lc.add(() => observer.disconnect());
+        sync();
+      }
+      describePopover(document.getElementById('btn-file-menu'), fileDropdown);
+      describePopover(document.getElementById('btn-timer'), timerPopover);
+
       function closePopovers() {
         fileDropdown.classList.add('hidden');
         timerPopover.classList.add('hidden');
@@ -8000,7 +8022,6 @@ export function mountStudioRuntime(deps) {
         }
 
         if (e.key === 'Escape') {
-          if (!confirmModal.classList.contains('hidden')) { confirmModal.classList.add('hidden'); return; }
           if (connectModeState.active) { toggleConnectMode(false); return; }
           if (presenter.laserActive) { presenter.setLaser(false); return; }
           if (editingTextId) { finishInlineTextEdit(); return; }
@@ -8163,7 +8184,7 @@ export function mountStudioRuntime(deps) {
       }
 
       __lc.on(document, 'paste', (e) => {
-        if (!isEditMode || isFullView) return;
+        if (!isEditMode || isFullView || isStudioModalOpen()) return;
         const active = document.activeElement;
         if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
         const items = e.clipboardData?.items;
@@ -8283,7 +8304,28 @@ export function mountStudioRuntime(deps) {
         menuEl.style.top = Math.max(8, Math.min(y, innerHeight - menuEl.offsetHeight - 8)) + 'px';
       }
       __lc.on(window, 'pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
-      __lc.on(window, 'keydown', e => { if (e.key === 'Escape') closeMenu(); }, true);
+      __lc.on(window, 'keydown', e => {
+        if (e.key !== 'Escape' || isStudioModalOpen()) return;
+        const tools = document.getElementById('more-menu');
+        const panel = document.getElementById('ctx-more-panel');
+        if (menuEl) closeMenu();
+        else if (!timerPopover.classList.contains('hidden')) {
+          timerPopover.classList.add('hidden');
+          document.getElementById('btn-timer').focus();
+        } else if (!fileDropdown.classList.contains('hidden')) {
+          fileDropdown.classList.add('hidden');
+          document.getElementById('btn-file-menu').focus();
+        } else if (tools && !tools.hidden) {
+          tools.hidden = true;
+          tools.previousElementSibling.focus();
+        } else if (panel && !panel.classList.contains('hidden')) {
+          panel.classList.add('hidden');
+          document.getElementById('ctx-toolbar').classList.remove('more-open');
+          document.getElementById('ctx-more-btn').focus();
+        } else return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }, true);
 
       function reorder(mode) {
         const slide = getCurrentSlide(), snap = copyDeck(deck);
@@ -8783,6 +8825,7 @@ export function mountStudioRuntime(deps) {
         dlg.setAttribute('aria-label', 'Keyboard shortcuts');
         dlg.innerHTML = `<form method="dialog"><b>Keyboard shortcuts</b> <button autofocus style="float:right;font-weight:700">Close</button></form><table><tr><th><kbd>?</kbd></th><td>This list</td></tr><tr><th><kbd>E</kbd></th><td>Preview or edit</td></tr><tr><th><kbd>F</kbd></th><td>Full-screen present</td></tr><tr><th><kbd>Esc</kbd></th><td>Exit or deselect</td></tr><tr><th><kbd>→ / ←</kbd></th><td>Next / back (Space and Page keys when presenting)</td></tr><tr><th><kbd>Home / End</kbd></th><td>First / last slide</td></tr><tr><th><kbd>Arrows</kbd></th><td>Nudge a selected item (Shift: bigger)</td></tr><tr><th><kbd>Ctrl+Z / Ctrl+Y</kbd></th><td>Undo / redo</td></tr><tr><th><kbd>Ctrl+C, X, V</kbd></th><td>Copy, cut, paste</td></tr><tr><th><kbd>Ctrl+D</kbd></th><td>Duplicate</td></tr><tr><th><kbd>Ctrl+A</kbd></th><td>Select all</td></tr><tr><th><kbd>Ctrl+G / Ctrl+Shift+G</kbd></th><td>Group / ungroup</td></tr><tr><th><kbd>Ctrl++ / - / 0</kbd></th><td>Zoom in, out, or reset (Component Builder)</td></tr><tr><th><kbd>Delete</kbd></th><td>Delete selected</td></tr><tr><th><kbd>S</kbd></th><td>Speaker notes</td></tr><tr><th><kbd>T</kbd></th><td>Timer</td></tr><tr><th><kbd>L / D</kbd></th><td>Laser / whiteboard (presenting)</td></tr><tr><th><kbd>B / W</kbd></th><td>Black / white screen (presenting)</td></tr><tr><th><kbd>V</kbd></th><td>Change view in tabbed blocks</td></tr><tr><th><kbd>P, H, E, T, C, G</kbd></th><td>Whiteboard: pen, highlighter, eraser, text, clear, grid</td></tr></table><p>On a Mac, use ⌘ for Ctrl.</p>`;
         document.body.appendChild(dlg);
+        dlg.setAttribute('aria-label', 'Keyboard shortcuts');
         const openKeys = () => { if (!dlg.open) dlg.showModal(); };
         document.getElementById('btn-keys').onclick = openKeys;
         __lc.on(window, 'keydown', e => {
@@ -8959,6 +9002,7 @@ export function mountStudioRuntime(deps) {
         __lc.on(document, 'pointerdown', e => { if (!wrap.contains(e.target)) menu.hidden = true; }, true);
         notes.addEventListener('click', () => { menu.hidden = true; });
         wrap.append(btn, menu);
+        describePopover(btn, menu);
         document.getElementById('btn-full-view').before(wrap);
         menu.append(notes, timer);
 
@@ -9082,15 +9126,23 @@ export function mountStudioRuntime(deps) {
         document.body.appendChild(overviewModal);
         const overviewGrid = overviewModal.querySelector('#slide-overview-grid');
         let overviewDragIndex = null;
-        function closeSlideOverview() { overviewModal.classList.remove('open'); }
+        const thumbnailObserver = observeThumbnails();
+        __lc.add(() => thumbnailObserver.disconnect());
+        function closeSlideOverview() {
+          thumbnailObserver.disconnect();
+          overviewModal.classList.remove('open');
+          closeDialog(overviewModal);
+        }
         function renderSlideOverview() {
+          thumbnailObserver.disconnect();
           overviewGrid.replaceChildren();
           const current = getSlideIndex();
           overviewModal.querySelector('#overview-subtitle').textContent = `${deck.slides.length} slides · Drag cards to reorder`;
           deck.slides.forEach((slide, idx) => {
             const card = document.createElement('div'); card.className = 'kds-overview-card' + (idx === current ? ' active' : ''); card.draggable = true;
             const preview = document.createElement('div'); preview.className = 'kds-overview-preview';
-            const thumb = thumbOf(slide); thumb.style.transform = 'scale(.2)'; preview.appendChild(thumb);
+            preview.appendChild(thumbOf(slide));
+            thumbnailObserver.observe(preview);
             const meta = document.createElement('div'); meta.className = 'flex items-center justify-between gap-2 mb-1.5';
             const number = document.createElement('span'); number.className = 'font-mono-code text-[10px] font-bold text-orange'; number.textContent = String(idx + 1).padStart(2, '0');
             const title = document.createElement('span'); title.className = 'text-xs font-bold truncate flex-1'; title.textContent = slide.title || `Slide ${idx + 1}`;
@@ -9099,22 +9151,29 @@ export function mountStudioRuntime(deps) {
             const open = document.createElement('button'); open.type = 'button'; open.textContent = 'OPEN'; open.dataset.action = 'open';
             const duplicate = document.createElement('button'); duplicate.type = 'button'; duplicate.textContent = 'DUPLICATE'; duplicate.dataset.action = 'duplicate';
             const del = document.createElement('button'); del.type = 'button'; del.textContent = 'DELETE'; del.dataset.action = 'delete'; del.disabled = deck.slides.length < 2;
+            for (const button of [open, duplicate, del]) {
+              button.setAttribute('aria-label', button.textContent + ' slide ' + (idx + 1) + ' ' + title.textContent);
+            }
             actions.append(open, duplicate, del); card.append(preview, meta, actions);
             card.addEventListener('click', e => {
               const action = e.target.closest('button')?.dataset.action;
-              if (action === 'duplicate') { duplicateSlide(idx); renderSlideOverview(); return; }
-              if (action === 'delete') { deleteSlide(idx); renderSlideOverview(); return; }
+              if (action === 'duplicate' || action === 'delete') {
+                if (action === 'duplicate') duplicateSlide(idx);
+                else deleteSlide(idx);
+                overviewGrid.children[Math.min(idx, deck.slides.length - 1)]?.querySelector('[data-action=open]')?.focus();
+                return;
+              }
               if (action === 'open' || !action) { goToSlideById(slide.id); closeSlideOverview(); }
             });
             card.addEventListener('dragstart', e => { overviewDragIndex = idx; card.classList.add('opacity-50'); e.dataTransfer?.setData('text/plain', String(idx)); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; });
             card.addEventListener('dragover', e => { if (overviewDragIndex !== null && overviewDragIndex !== idx) { e.preventDefault(); card.style.outline = '2px dashed var(--accent-orange)'; } });
             card.addEventListener('dragleave', () => { card.style.outline = ''; });
-            card.addEventListener('drop', e => { e.preventDefault(); card.style.outline = ''; if (overviewDragIndex !== null && overviewDragIndex !== idx) moveSlide(overviewDragIndex, idx); overviewDragIndex = null; renderSlideOverview(); });
+            card.addEventListener('drop', e => { e.preventDefault(); card.style.outline = ''; if (overviewDragIndex !== null && overviewDragIndex !== idx) moveSlide(overviewDragIndex, idx); overviewDragIndex = null; });
             card.addEventListener('dragend', () => { overviewDragIndex = null; card.classList.remove('opacity-50'); card.style.outline = ''; });
             overviewGrid.appendChild(card);
           });
         }
-        function openSlideOverview() { renderSlideOverview(); overviewModal.classList.add('open'); overviewModal.querySelector('[data-overview-close]').focus(); }
+        function openSlideOverview() { renderSlideOverview(); overviewModal.classList.add('open'); openDialog(overviewModal, { escape: closeSlideOverview }); }
         overviewModal.querySelector('[data-overview-close]').addEventListener('click', closeSlideOverview);
         overviewModal.addEventListener('click', e => { if (e.target === overviewModal) closeSlideOverview(); });
         document.getElementById('btn-slide-overview')?.addEventListener('click', openSlideOverview);
@@ -9208,24 +9267,12 @@ export function mountStudioRuntime(deps) {
             diagnosticsResults.appendChild(row);
           });
         }
-        function closeDiagnostics() { diagnosticsModal.classList.remove('open'); }
-        function openDiagnostics() { renderDiagnostics(); diagnosticsModal.classList.add('open'); diagnosticsModal.querySelector('[data-diagnostics-close]').focus(); }
+        function closeDiagnostics() { diagnosticsModal.classList.remove('open'); closeDialog(diagnosticsModal); }
+        function openDiagnostics() { renderDiagnostics(); diagnosticsModal.classList.add('open'); openDialog(diagnosticsModal, { escape: closeDiagnostics }); }
         diagnosticsModal.querySelector('[data-diagnostics-close]').addEventListener('click', closeDiagnostics);
         diagnosticsModal.querySelector('#diagnostics-rescan').addEventListener('click', renderDiagnostics);
         diagnosticsModal.addEventListener('click', e => { if (e.target === diagnosticsModal) closeDiagnostics(); });
         document.getElementById('btn-slide-diagnostics')?.addEventListener('click', openDiagnostics);
-        __lc.on(document, 'keydown', e => {
-          if (e.key !== 'Escape') return;
-          if (overviewModal.classList.contains('open')) closeSlideOverview();
-          if (diagnosticsModal.classList.contains('open')) closeDiagnostics();
-          const compExportModal = document.getElementById('component-export-modal');
-          if (compExportModal?.classList.contains('open')) {
-            e.stopPropagation();
-            closeComponentExportModal();
-          }
-          if (confirmModal.classList.contains('hidden')) libraryUI.handleEscape(e);
-        }, true);
-
         // Register UI synchronization with the core render lifecycle instead of wrapping renderAll.
         renderAllHooks.add(() => {
           syncStyleButtons();

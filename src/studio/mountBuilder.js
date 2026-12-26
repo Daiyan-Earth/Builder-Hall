@@ -1,3 +1,4 @@
+import { openDialog, closeDialog, activeDialog } from './ui/modalManager.ts';
 export function mountBuilder({
   __lc, createDeclarativeRuntime, declarativeHelpers, escHtml, openConfirm,
   renderDeclarativeVisualBlock, safeImgSrc, visualBuilderHelpers, state
@@ -226,7 +227,7 @@ export function mountBuilder({
       </aside>
     </main>
     <footer class="vb-footer">
-      <span id="vb-status">Ready.</span>
+      <span id="vb-status" role="status">Ready.</span>
       <span id="vb-count-info" style="font-variant-numeric:tabular-nums">0 parts</span>
     </footer>
     <input id="vb-img-upload" type="file" accept="image/*" class="vb-hidden" />
@@ -521,6 +522,7 @@ export function mountBuilder({
     redoStack = [];
     syncHistoryBtns();
     modal.classList.remove('open');
+    closeDialog(modal);
     editingType = null;
   };
   const syncHistoryBtns = () => {
@@ -788,7 +790,7 @@ export function mountBuilder({
   }
 
   function closeTemplateModal() {
-    if (templateModal) { templateModal.remove(); templateModal = null; }
+    if (templateModal) { closeDialog(templateModal); templateModal.remove(); templateModal = null; }
   }
 
   function openTemplateModal() {
@@ -814,6 +816,7 @@ export function mountBuilder({
     templateModal.appendChild(dialog);
     templateModal.addEventListener('click', e => { if (e.target === templateModal) closeTemplateModal(); });
     modal.appendChild(templateModal);
+    openDialog(templateModal, { label: 'Starter templates', initial: closeBtn, escape: closeTemplateModal });
   }
 
   function drawLayers() {
@@ -1552,6 +1555,13 @@ export function mountBuilder({
     $('#vb-preview').textContent = 'Preview';
     $('#vb-save').textContent = editingType ? 'Save changes' : 'Save component';
     syncVariables(); draw(); modal.classList.add('open');
+    openDialog(modal, {
+      initial: $('#vb-close'),
+      escape() {
+        if (selectedIds.size) { setSelection([]); status('Deselected.'); return; }
+        closeBuilder();
+      },
+    });
     requestAnimationFrame(() => fitZoom());
   }
 
@@ -1995,15 +2005,8 @@ export function mountBuilder({
   $('#vb-name').addEventListener('input', () => { model.name = $('#vb-name').value; if (!editingType) syncUniqueSlug(); });
   modal.addEventListener('click', event => { if (event.target === modal) closeBuilder(); });
   __lc.on(document, 'keydown', event => {
-    if (!modal.classList.contains('open')) return;
+    if (activeDialog() !== modal) return;
     const k = event.key.toLowerCase();
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      if (templateModal) { closeTemplateModal(); return; }
-      if (selectedIds.size) { setSelection([]); status('Deselected.'); return; }
-      closeBuilder(); return;
-    }
     const tag = document.activeElement?.tagName;
     const inInput = !!(tag && /^(INPUT|TEXTAREA|SELECT)$/.test(tag));
     const mod = event.ctrlKey || event.metaKey;

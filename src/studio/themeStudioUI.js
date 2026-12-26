@@ -1,3 +1,4 @@
+import { openDialog, closeDialog, activeDialog } from './ui/modalManager.ts';
 /**
  * Builder Hall Theme Studio (Release 5)
  * Modular 3-panel theme editor powered by pure modules under ./theme-studio/.
@@ -387,7 +388,7 @@ export function mountThemeStudioUI(ctx) {
               </div>
             </div>
             <div id="ts-fixed-note" class="ts-fixed-note" hidden></div>
-            <div id="ts-stage-status" class="ts-stage-note">Draft changes stay here until applied.</div>
+            <div id="ts-stage-status" role="status" class="ts-stage-note">Draft changes stay here until applied.</div>
           </main>
           <aside class="ts-inspector" id="ts-inspector-pane" aria-label="Theme controls">
             <button type="button" id="ts-sheet-handle" class="ts-sheet-handle" aria-label="Toggle controls sheet"><span></span></button>
@@ -481,7 +482,6 @@ export function mountThemeStudioUI(ctx) {
     conflicts: [],
     session: null,
     mySlidesSnap: [],
-    openerEl: null,
     source: null,
     appliedSource: null,
     sidebarSnapshotRaw: null,
@@ -631,6 +631,12 @@ export function mountThemeStudioUI(ctx) {
 
     document.getElementById('ts-src-my')?.classList.toggle('is-active', state.previewSource === 'my');
     document.getElementById('ts-src-sample')?.classList.toggle('is-active', state.previewSource === 'sample');
+    for (const id of ['ts-src-my', 'ts-src-sample']) {
+      const tab = document.getElementById(id);
+      const selected = id === 'ts-src-' + state.previewSource;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    }
     if (slideTabsHost) slideTabsHost.hidden = state.previewSource === 'my';
 
     document.getElementById('ts-pv-customize')?.classList.toggle('is-active', !state.interactMode);
@@ -652,9 +658,12 @@ export function mountThemeStudioUI(ctx) {
     modal?.querySelectorAll('[data-compare-view]').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.compareView === state.compareView);
     });
+    modal.querySelectorAll('[data-compare-view], #ts-pv-customize, #ts-pv-interact, #ts-mode-anim, #ts-mode-static, #ts-btn-grid-toggle, #ts-btn-preview-expand')
+      .forEach(button => button.setAttribute('aria-pressed', String(button.classList.contains('is-active'))));
     slideTabsHost?.querySelectorAll('button').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.slideTab === state.previewSlide);
       b.setAttribute('aria-selected', String(b.dataset.slideTab === state.previewSlide));
+      b.tabIndex = b.dataset.slideTab === state.previewSlide ? 0 : -1;
     });
     navList?.querySelectorAll('button').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.section === state.section);
@@ -1702,12 +1711,9 @@ export function mountThemeStudioUI(ctx) {
     if (overflowMenu) overflowMenu.hidden = true;
     if (overflowBtn) overflowBtn.setAttribute('aria-expanded', 'false');
     if (layerChooser) layerChooser.hidden = true;
-    if (unsavedDialog) unsavedDialog.hidden = true;
+    hideUnsaved();
     modal.classList.remove('open', 'is-expanded-preview');
-    if (state.openerEl && typeof state.openerEl.focus === 'function') {
-      try { state.openerEl.focus(); } catch {}
-    }
-    state.openerEl = null;
+    closeDialog(modal);
   }
 
   function saveCurrentTheme() {
@@ -1763,11 +1769,29 @@ export function mountThemeStudioUI(ctx) {
     return true;
   }
 
+  function hideUnsaved() {
+    if (!unsavedDialog) return;
+    unsavedDialog.hidden = true;
+    closeDialog(unsavedDialog);
+  }
+
+  function escapeStudio() {
+    if (layerChooser && !layerChooser.hidden) { layerChooser.hidden = true; return; }
+    if (overflowMenu && !overflowMenu.hidden) {
+      overflowMenu.hidden = true;
+      overflowBtn?.setAttribute('aria-expanded', 'false');
+      overflowBtn?.focus();
+      return;
+    }
+    if (state.focusedGlow) { state.focusedGlow = false; renderInspector(); return; }
+    requestClose();
+  }
+
   function requestClose() {
     if (!state.session) return closeNow();
     if (isDraftDirtyVsSaved(state.session) && isDraftDirtyVsApplied(state.session) && unsavedDialog) {
       unsavedDialog.hidden = false;
-      document.getElementById('ts-unsaved-keep')?.focus();
+      openDialog(unsavedDialog, { initial: document.getElementById('ts-unsaved-keep'), escape: hideUnsaved });
       return;
     }
     closeNow();
@@ -1781,7 +1805,6 @@ export function mountThemeStudioUI(ctx) {
 
   function openWithTheme(themeInput) {
     state.mySlidesSnap = [];
-    state.openerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     state.open = true;
     const normalized = normalizeDraft(themeInput || getActiveTheme());
     const snap = readSavedSnap();
@@ -1805,6 +1828,7 @@ export function mountThemeStudioUI(ctx) {
     state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
     if (nameInput) nameInput.value = state.session.draft.name || '';
     modal.classList.add('open');
+    openDialog(modal, { initial: document.getElementById('ts-btn-close'), escape: escapeStudio });
     renderNavAndTabs();
     renderSavedThemesList();
     syncUndoButtons();
@@ -1909,10 +1933,10 @@ export function mountThemeStudioUI(ctx) {
 
   // Unsaved dialog buttons
   listen(document.getElementById('ts-unsaved-discard'), 'click', closeNow);
-  listen(document.getElementById('ts-unsaved-keep'), 'click', () => { if (unsavedDialog) unsavedDialog.hidden = true; });
+  listen(document.getElementById('ts-unsaved-keep'), 'click', () => { hideUnsaved(); });
   listen(document.getElementById('ts-unsaved-save'), 'click', () => {
     if (saveCurrentTheme()) closeNow();
-    else if (unsavedDialog) unsavedDialog.hidden = true;
+    else hideUnsaved();
   });
 
   // Header & overflow actions
@@ -2047,16 +2071,7 @@ export function mountThemeStudioUI(ctx) {
   listen(document.getElementById('ts-btn-close'), 'click', requestClose);
 
   listen(document, 'keydown', (e) => {
-    if (!state.open) return;
-    if (e.key === 'Escape') {
-      e.preventDefault(); e.stopPropagation();
-      if (unsavedDialog && !unsavedDialog.hidden) { unsavedDialog.hidden = true; return; }
-      if (layerChooser && !layerChooser.hidden) { layerChooser.hidden = true; return; }
-      if (overflowMenu && !overflowMenu.hidden) { overflowMenu.hidden = true; overflowBtn?.setAttribute('aria-expanded', 'false'); return; }
-      if (state.focusedGlow) { state.focusedGlow = false; renderInspector(); return; }
-      requestClose();
-      return;
-    }
+    if (activeDialog() !== modal) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.target.matches?.('input,textarea,select')) {
       e.preventDefault(); e.stopPropagation();
       if (e.shiftKey) btnRedo?.click();

@@ -1,3 +1,4 @@
+import { openDialog, closeDialog } from './ui/modalManager.ts';
 export function createExportDialog({
   COMPONENT_REGISTRY, escHtml, finishInlineTextEdit, getComponentDefinition, getCurrentSlide,
   iRuntime, resolveConnectorPts, showToast, state, tools
@@ -23,16 +24,13 @@ export function createExportDialog({
     const modal = document.getElementById('component-export-modal');
     if (modal) {
       modal.classList.remove('open');
+      closeDialog(modal);
       modal.querySelector('.kds-modal-card')?.classList.remove('has-preview');
     }
     activeComponentExportAnalysis = null;
     activeComponentExportBuild = null;
     activeComponentExportSeq++;
-    const trigger = activeComponentExportTriggerEl;
     activeComponentExportTriggerEl = null;
-    if (trigger && trigger.isConnected && typeof trigger.focus === 'function') {
-      requestAnimationFrame(() => { try { trigger.focus(); } catch {} });
-    }
   }
 
   function ensureComponentExportModal() {
@@ -57,17 +55,6 @@ export function createExportDialog({
     document.body.appendChild(modal);
     modal.addEventListener('click', (e) => { if (e.target === modal) closeComponentExportModal(); });
     modal.querySelector('[data-cexp-close]')?.addEventListener('click', closeComponentExportModal);
-    modal.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.stopPropagation(); closeComponentExportModal(); return; }
-      if (e.key === 'Tab') {
-        const focusables = Array.from(modal.querySelectorAll('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')).filter(el => el.offsetParent !== null);
-        if (!focusables.length) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-      }
-    });
     return modal;
   }
 
@@ -297,8 +284,11 @@ export function createExportDialog({
     const dlBtn = body.querySelector('#btn-component-export-download');
     dlBtn?.addEventListener('click', downloadActiveComponentExport);
     modal.classList.add('open');
-    if (analysis.blocked) modal.querySelector('[data-cexp-close]')?.focus();
-    else dlBtn?.focus();
+    openDialog(modal, {
+      opener: activeComponentExportTriggerEl,
+      initial: modal.querySelector('[data-cexp-close]'),
+      escape: closeComponentExportModal,
+    });
 
     const renderBuildSummary = (built, targetOpts) => {
       activeComponentExportBuild = built;
@@ -369,6 +359,11 @@ export function createExportDialog({
             assetDecodedBytes: as.embeddedDecodedBytes || 0,
           }),
           buildPreviewSrcdoc: (cleanHtml, nonce) => tools.buildPreviewHtmlWithProbe(cleanHtml, nonce),
+          onEscape: closeComponentExportModal,
+          onBuildStart: () => {
+            activeComponentExportBuild = null;
+            if (dlBtn) { dlBtn.disabled = true; dlBtn.textContent = 'Preparing…'; }
+          },
           onBuildReady: (built, targetOpts) => {
             if (seq !== activeComponentExportSeq || !modal.classList.contains('open')) return;
             renderBuildSummary(built, targetOpts);

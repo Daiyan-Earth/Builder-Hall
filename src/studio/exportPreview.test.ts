@@ -42,6 +42,8 @@ test('isValidLayoutReport strictly validates numeric/boolean fields and rejects 
     clientH: 300,
   };
   assert.equal(isValidLayoutReport(good, nonce), true);
+  assert.equal(isValidLayoutReport({ ...good, clientW: 0 }, nonce), false);
+  assert.equal(isValidLayoutReport({ ...good, clientH: 0 }, nonce), false);
   assert.equal(isValidLayoutReport({ ...good, nonce: '0000000000000000' }, nonce), false);
   assert.equal(isValidLayoutReport({ ...good, extra: true }, nonce), false);
   assert.equal(isValidLayoutReport({ ...good, scrollW: Number.NaN }, nonce), false);
@@ -52,11 +54,13 @@ test('isValidLayoutReport strictly validates numeric/boolean fields and rejects 
   assert.equal(isValidLayoutReport(missing, nonce), false);
 });
 
-test('buildPreviewProbeScript embeds exact nonce and checks e.source === window.parent', () => {
+test('buildPreviewProbeScript keeps nonce out of pinned code and checks e.source === window.parent', () => {
   const nonce = generatePreviewNonce();
   const script = buildPreviewProbeScript(nonce);
-  assert.match(script, new RegExp(nonce));
-  assert.match(script, /e\.source!==window\.parent/);
+  assert.doesNotMatch(script, new RegExp(nonce));
+  assert.equal(script, buildPreviewProbeScript(generatePreviewNonce()));
+  assert.match(script, /dataset.channel/);
+  assert.match(script, /e\.source !== window\.parent/);
   assert.match(script, /kds-layout-req/);
   assert.match(script, /kds-layout-report/);
   assert.throws(() => buildPreviewProbeScript('bad-nonce!'), /Invalid preview nonce/);
