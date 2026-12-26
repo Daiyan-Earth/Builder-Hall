@@ -1,3 +1,4 @@
+import { exportFileState } from './ui/workspaceState.ts';
 import { openDialog, closeDialog } from './ui/modalManager.ts';
 export function createExportDialog({
   COMPONENT_REGISTRY, escHtml, finishInlineTextEdit, getComponentDefinition, getCurrentSlide,
@@ -26,6 +27,7 @@ export function createExportDialog({
       modal.classList.remove('open');
       closeDialog(modal);
       modal.querySelector('.kds-modal-card')?.classList.remove('has-preview');
+      modal.querySelector('.kds-export-content').replaceChildren();
     }
     activeComponentExportAnalysis = null;
     activeComponentExportBuild = null;
@@ -44,36 +46,38 @@ export function createExportDialog({
     modal.innerHTML = `
       <div class="kds-modal-card">
         <div class="kds-modal-head">
-          <span id="component-export-title">EXPORT COMPONENT</span>
+          <span id="component-export-title">Export component</span>
           <button type="button" data-cexp-close aria-label="Close export dialog">Close</button>
         </div>
         <div class="kds-modal-body">
-          <div id="component-export-body"></div>
+          <div id="component-export-body">
+            <div class="kds-export-content" style="display:contents"></div>
+            <div class="kds-export-actions">
+              <div class="kds-export-output">
+                <span class="kds-export-filename" id="kds-export-filename"></span>
+                <span id="kds-export-format-detail"></span>
+              </div>
+              <strong role="status" id="kds-export-size-val"></strong>
+              <button type="button" id="btn-component-export-download" class="brutal-btn-orange px-4 py-2 rounded-lg font-mono-code text-xs font-bold" disabled>Download HTML</button>
+            </div>
+          </div>
         </div>
       </div>
     `;
     document.body.appendChild(modal);
-    modal.addEventListener('click', (e) => { if (e.target === modal) closeComponentExportModal(); });
+    modal.addEventListener('click', (event) => { if (event.target === modal) closeComponentExportModal(); });
+    modal.querySelector('#btn-component-export-download').addEventListener('click', downloadActiveComponentExport);
     modal.querySelector('[data-cexp-close]')?.addEventListener('click', closeComponentExportModal);
     return modal;
   }
 
-  async function downloadActiveComponentExport() {
+  function downloadActiveComponentExport() {
     const analysis = activeComponentExportAnalysis;
-    if (!analysis || analysis.blocked || !analysis.payload || typeof tools.buildStandaloneComponentHtml !== 'function') return;
+    if (!activeComponentExportBuild || !analysis || analysis.blocked) return;
     const btn = document.getElementById('btn-component-export-download');
     if (btn) { btn.disabled = true; btn.textContent = 'Exporting...'; }
     try {
-      const opts = activeComponentExportController?.getOptions?.() || {};
-      const out = activeComponentExportBuild || activeComponentExportController?.getCachedBuild?.() || (await tools.buildStandaloneComponentHtml({
-        filename: analysis.filename,
-        title: analysis.componentName,
-        payload: analysis.payload,
-        target: opts.target,
-        outerBackground: opts.outerBackground,
-        includeReset: opts.includeReset,
-        assetDecodedBytes: analysis.assetSummary?.embeddedDecodedBytes || 0,
-      }));
+      const out = activeComponentExportBuild;
       const link = document.createElement('a');
       link.href = URL.createObjectURL(new Blob([out.html], { type: 'text/html;charset=utf-8' }));
       link.download = out.filename;
@@ -240,49 +244,43 @@ export function createExportDialog({
           <div style="font-size:18px;font-weight:800;line-height:1.2;overflow-wrap:anywhere">${escHtml(analysis.componentName)}</div>
           <div style="font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);margin-top:3px">${escHtml(analysis.componentType)} · ${analysis.dimensions.width} × ${analysis.dimensions.height}px</div>
         </div>
-        <span class="kds-export-badge ${escHtml(badgeCode)}">${escHtml(analysis.interactionStatus.label)}</span>
       </div>
       <div id="kds-exp-target-controls"></div>
-      <div class="kds-export-meta-grid">
-        <div class="kds-export-stat">
-          <div class="kds-export-stat-label">Format &amp; File Size</div>
-          <div class="kds-export-stat-val" id="kds-export-size-val">${analysis.blocked ? 'Blocked' : 'Measuring...'}</div>
-          <div class="kds-export-stat-detail" id="kds-export-format-detail">Standalone ${escHtml(analysis.format)} · Reset included</div>
-        </div>
-        <div class="kds-export-stat">
-          <div class="kds-export-stat-label">Compatibility</div>
-          <div class="kds-export-stat-val">${escHtml(analysis.interactionStatus.label)}</div>
-          <div class="kds-export-stat-detail">${escHtml(analysis.interactionStatus.detail)}</div>
-        </div>
-        <div class="kds-export-stat">
-          <div class="kds-export-stat-label">Assets</div>
-          <div class="kds-export-stat-val">${escHtml(analysis.assetStatus.label)}</div>
-          <div class="kds-export-stat-detail">${escHtml(assetCountsLine)}</div>
-        </div>
-        <div class="kds-export-stat">
-          <div class="kds-export-stat-label">External Dependencies</div>
-          <div class="kds-export-stat-val">${escHtml(analysis.externalDependencies.label)}</div>
-          <div class="kds-export-stat-detail">${analysis.externalDependencies.hasExternal ? 'Internet needed when opened' : 'Fully offline-capable'}</div>
-        </div>
+      <div class="kds-export-summary">
+        <strong class="kds-export-badge ${escHtml(badgeCode)}">${escHtml(analysis.interactionStatus.label)}</strong>
+        <p>${escHtml(analysis.interactionStatus.detail)}</p>
+        <p>${analysis.externalDependencies.hasExternal ? 'External content requires internet access' : 'Works offline'}</p>
       </div>
-      <div class="kds-export-breakdown" id="kds-export-breakdown" style="display:none"></div>
       ${unavailableHtml}
       ${warningsHtml}
+      <p class="kds-export-asset-summary">${escHtml(analysis.assetStatus.label)} · ${assetCountsLine}</p>
+      <details class="kds-export-details">
+        <summary>File size and dependencies</summary>
+        <p>External dependencies · ${escHtml(analysis.externalDependencies.label)}</p>
+        <div class="kds-export-breakdown" id="kds-export-breakdown" style="display:none"></div>
+      </details>
     `;
 
-    const actionsBlock = `
-      <div class="kds-export-actions">
-        <span class="kds-export-filename" id="kds-export-filename" title="${escHtml(analysis.filename)}">${escHtml(analysis.filename)}</span>
-        <button type="button" id="btn-component-export-download" class="brutal-btn-orange px-4 py-2 rounded-lg font-mono-code text-xs font-bold" ${analysis.blocked ? 'disabled aria-disabled="true"' : ''}>${analysis.blocked ? 'Export Blocked' : 'Download HTML'}</button>
-      </div>
-    `;
-
-    body.innerHTML = canPreview
-      ? `<div class="kds-exp-layout"><div class="kds-exp-col-controls">${controlsBlock}</div><div class="kds-exp-col-preview" id="kds-exp-preview-host"></div></div>${actionsBlock}`
-      : `${controlsBlock}${actionsBlock}`;
+    body.querySelector('.kds-export-content').innerHTML = canPreview
+      ? `<div class="kds-exp-layout"><div class="kds-exp-col-controls">${controlsBlock}</div><div class="kds-exp-col-preview" id="kds-exp-preview-host"></div></div>`
+      : controlsBlock;
 
     const dlBtn = body.querySelector('#btn-component-export-download');
-    dlBtn?.addEventListener('click', downloadActiveComponentExport);
+    const setFileState = (state, built = null) => {
+      const result = exportFileState(state, built?.filename, built ? fmtExportKb(built.sizeBreakdown.totalBytes) : '');
+      const file = body.querySelector('#kds-export-filename');
+      file.textContent = file.title = result.filename;
+      body.querySelector('#kds-export-size-val').textContent = result.size;
+      dlBtn.textContent = result.label;
+      dlBtn.disabled = result.disabled;
+      dlBtn.setAttribute('aria-disabled', String(result.disabled));
+      activeComponentExportBuild = result.disabled ? null : built;
+      if (result.disabled) {
+        body.querySelector('#kds-export-format-detail').textContent = '';
+        body.querySelector('#kds-export-breakdown').replaceChildren();
+      }
+    };
+    setFileState(analysis.blocked ? 'blocked' : 'building');
     modal.classList.add('open');
     openDialog(modal, {
       opener: activeComponentExportTriggerEl,
@@ -291,17 +289,10 @@ export function createExportDialog({
     });
 
     const renderBuildSummary = (built, targetOpts) => {
-      activeComponentExportBuild = built;
-      const sizeVal = body.querySelector('#kds-export-size-val');
+      setFileState('ready',built);
       const fmtDetail = body.querySelector('#kds-export-format-detail');
-      const fileEl = body.querySelector('#kds-export-filename');
       const bdEl = body.querySelector('#kds-export-breakdown');
       const b = built.sizeBreakdown;
-      if (sizeVal) sizeVal.textContent = fmtExportKb(b.totalBytes);
-      if (fileEl) {
-        fileEl.textContent = built.filename;
-        fileEl.title = built.filename;
-      }
       if (fmtDetail && targetOpts) {
         const prof = tools.exportTargetsHelpers?.getExportTargetProfile?.(targetOpts.target);
         fmtDetail.textContent = `${prof ? prof.label : 'Standalone HTML'} · Reset ${targetOpts.includeReset ? 'included' : 'omitted'}`;
@@ -321,13 +312,13 @@ export function createExportDialog({
           savedBytes > 0 ? `<span>Saved <strong>${fmtExportKb(savedBytes)}</strong></span>` : '',
         ].filter(Boolean).join('');
       }
-      if (dlBtn) { dlBtn.disabled = false; dlBtn.textContent = 'Download HTML'; }
+
     };
 
     const handleBuildError = (err) => {
-      const sizeVal = body.querySelector('#kds-export-size-val');
-      if (sizeVal) sizeVal.textContent = 'Unavailable';
-      if (dlBtn) { dlBtn.disabled = true; dlBtn.textContent = 'Export Blocked'; }
+      setFileState('failed');
+      body.querySelector('#kds-export-format-detail').textContent = err?.message || 'The current file could not be built.';
+
       showToast('EXPORT PRECHECK FAILED: ' + (err?.message || 'Unable to build HTML'), 4000);
     };
 
@@ -361,8 +352,8 @@ export function createExportDialog({
           buildPreviewSrcdoc: (cleanHtml, nonce) => tools.buildPreviewHtmlWithProbe(cleanHtml, nonce),
           onEscape: closeComponentExportModal,
           onBuildStart: () => {
-            activeComponentExportBuild = null;
-            if (dlBtn) { dlBtn.disabled = true; dlBtn.textContent = 'Preparing…'; }
+            if (seq !== activeComponentExportSeq || !modal.classList.contains('open')) return;
+            setFileState('building');
           },
           onBuildReady: (built, targetOpts) => {
             if (seq !== activeComponentExportSeq || !modal.classList.contains('open')) return;

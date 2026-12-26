@@ -224,7 +224,7 @@ export function mountComponentExportPreviewController(
       const p = EXPORT_TARGETS[id];
       return `<button type="button" class="kds-exp-target-btn" data-target="${id}" role="radio" aria-checked="false">
         <span class="kds-exp-target-name">${escapeHtml(p.shortLabel)}</span>
-        <span class="kds-exp-target-badge ${p.compatibilityStatus === 'experimental' ? 'is-exp' : 'is-ver'}">${escapeHtml(p.statusBadge)}</span>
+        <span class="kds-exp-target-badge ${p.compatibilityStatus === 'experimental' ? 'is-exp' : 'is-ver'}">${p.compatibilityStatus === 'experimental' ? 'Experimental' : escapeHtml(p.statusBadge)}</span>
       </button>`;
     }),
     '  </div>',
@@ -234,14 +234,16 @@ export function mountComponentExportPreviewController(
     '    <ol id="kds-exp-canva-steps"></ol>',
     '  </details>',
     '</div>',
+    '<details class="kds-export-details" id="kds-file-options"><summary>File options</summary>',
     '<div class="kds-exp-toggles">',
     '  <label class="kds-exp-check"><input id="kds-exp-bg-transparent" type="checkbox"> <span>Transparent outer background</span></label>',
     '  <label class="kds-exp-check"><input id="kds-exp-include-reset" type="checkbox"> <span>Include Reset button</span></label>',
-    '</div>',
+    '</div></details>',
   ].join('');
 
   // Build preview stage DOM.
   previewHost.innerHTML = [
+    '<details class="kds-export-details" id="kds-preview-options"><summary>Preview size and backdrop</summary>',
     '<div class="kds-exp-prev-toolbar">',
     '  <div class="kds-exp-presets" role="group" aria-label="Preview size presets">',
     ...presets.map(p => `<button type="button" class="kds-exp-pill-btn" data-preset="${p.id}" data-w="${p.width}" data-h="${p.height}">${escapeHtml(p.label)}</button>`),
@@ -256,7 +258,7 @@ export function mountComponentExportPreviewController(
     '    <button type="button" class="kds-exp-pill-btn" data-backdrop="light">Light</button>',
     '    <button type="button" class="kds-exp-pill-btn" data-backdrop="dark">Dark</button>',
     '  </div>',
-    '</div>',
+    '</div></details>',
     '<div id="kds-exp-prev-stage" class="kds-exp-prev-stage bg-checker">',
     '  <div id="kds-exp-prev-box" class="kds-exp-prev-box">',
     '    <iframe id="kds-exp-prev-iframe" class="kds-exp-prev-iframe" title="Exported component live preview" sandbox="allow-scripts"></iframe>',
@@ -352,6 +354,14 @@ export function mountComponentExportPreviewController(
     }, 160);
   }
 
+  // Fit the frame visually without altering its viewport or diagnostic dimensions.
+  function fitStage() {
+    const scale = Math.min(1, (stageEl.clientWidth - 20) / previewW, (stageEl.clientHeight - 20) / previewH);
+    if (scale > 0) boxEl.style.transform = `translate(-50%,-50%) scale(${scale})`;
+  }
+  const sizing = new ResizeObserver(fitStage);
+  sizing.observe(stageEl);
+
   function applyPreviewFrameSize() {
     const safeW = Math.max(48, Math.min(1600, Math.round(previewW)));
     const safeH = Math.max(48, Math.min(1200, Math.round(previewH)));
@@ -361,6 +371,7 @@ export function mountComponentExportPreviewController(
     hInput.value = String(safeH);
     boxEl.style.width = `${safeW}px`;
     boxEl.style.height = `${safeH}px`;
+    fitStage();
     previewHost.querySelectorAll('[data-preset]').forEach(btn => {
       btn.classList.toggle('is-active', btn.getAttribute('data-preset') === activePreset);
       btn.setAttribute('aria-pressed', String(btn.classList.contains('is-active')));
@@ -554,6 +565,7 @@ export function mountComponentExportPreviewController(
     getOptions: () => ({ ...currentOpts }),
     dispose: () => {
       disposed = true;
+      sizing.disconnect();
       window.clearTimeout(deadline);
       buildSeq++;
       if (diagTimer !== null) {

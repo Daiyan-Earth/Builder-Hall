@@ -1,3 +1,4 @@
+import { themeDestinations } from './ui/workspaceState.ts';
 import { openDialog, closeDialog, activeDialog } from './ui/modalManager.ts';
 /**
  * Builder Hall Theme Studio (Release 5)
@@ -305,7 +306,9 @@ export function mountThemeStudioUI(ctx) {
       <div class="ts-window">
         <header class="ts-header">
           <div class="ts-brand">
-            <span class="ts-brand-title">Theme Studio</span>
+            <div class="ts-identity"><span class="ts-brand-title">Theme Studio</span>
+              <span id="ts-destinations" role="status"></span>
+            </div>
             <input id="ts-theme-name" type="text" maxlength="80" class="ts-name-input" aria-label="Theme name" placeholder="Untitled Theme" />
             <span id="ts-dirty-dot" class="ts-dirty-dot" hidden title="Unsaved changes"></span>
           </div>
@@ -313,8 +316,8 @@ export function mountThemeStudioUI(ctx) {
             <button type="button" id="ts-btn-undo" class="ts-btn" title="Undo (Ctrl+Z)">Undo</button>
             <button type="button" id="ts-btn-redo" class="ts-btn" title="Redo (Ctrl+Shift+Z)">Redo</button>
             <button type="button" id="ts-btn-preview-expand" class="ts-btn ts-hide-sm" title="Expand preview">Preview</button>
-            <button type="button" id="ts-btn-save" class="ts-btn" title="Save to My Themes">Save</button>
-            <button type="button" id="ts-btn-apply" class="ts-btn ts-btn-primary" title="Apply theme to presentation">Apply Theme</button>
+            <button type="button" id="ts-btn-save" class="ts-btn" title="Save to My Themes">Save<span class="ts-hide-sm"> to My themes</span></button>
+            <button type="button" id="ts-btn-apply" class="ts-btn ts-btn-primary" title="Apply theme to presentation">Apply<span class="ts-hide-sm"> to deck</span></button>
             <div class="ts-overflow-wrap">
               <button type="button" id="ts-btn-overflow" class="ts-btn" aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="More actions">⋯</button>
               <div id="ts-overflow-menu" class="ts-overflow-menu" role="menu" hidden>
@@ -354,7 +357,7 @@ export function mountThemeStudioUI(ctx) {
                   <button type="button" data-compare-view="original" class="ts-seg-btn">Original</button>
                   <button type="button" data-compare-view="compare" class="ts-seg-btn">Compare</button>
                 </div>
-                <button type="button" id="ts-btn-grid-toggle" class="ts-btn ts-btn-sm">Grid</button>
+
               </div>
             </div>
             <div class="ts-stage-wrap">
@@ -381,11 +384,15 @@ export function mountThemeStudioUI(ctx) {
                 <button type="button" id="ts-pv-customize" class="ts-seg-btn is-active">Customize</button>
                 <button type="button" id="ts-pv-interact" class="ts-seg-btn">Interact</button>
               </div>
-              <div class="ts-seg ts-hide-sm">
+              <details class="ts-playback">
+                <summary class="ts-btn">Preview options</summary>
+                <div class="ts-seg">
+                <button type="button" id="ts-btn-grid-toggle" class="ts-btn ts-btn-sm" title="Toggle the theme layout grid">Grid</button>
                 <button type="button" id="ts-mode-static" class="ts-seg-btn">Static</button>
-                <button type="button" id="ts-mode-anim" class="ts-seg-btn is-active">Anim</button>
+                <button type="button" id="ts-mode-anim" class="ts-seg-btn is-active">Animated</button>
                 <button type="button" id="ts-btn-play-pause" class="ts-seg-btn">Pause</button>
-              </div>
+                </div>
+              </details>
             </div>
             <div id="ts-fixed-note" class="ts-fixed-note" hidden></div>
             <div id="ts-stage-status" role="status" class="ts-stage-note">Draft changes stay here until applied.</div>
@@ -578,11 +585,14 @@ export function mountThemeStudioUI(ctx) {
     if (dirtyDot) dirtyDot.hidden = !unsaved && !unapplied;
     const snap = readSavedSnap();
     state.storageError = snap.ok ? null : snap.error;
-    const hasSavedMatch = Boolean(
-      state.source.id === state.session.draft.id &&
-      state.session.draft.id &&
-      snap.list.some((x) => x.id === state.session.draft.id),
-    );
+    const record = state.source.id && state.source.id === state.session.draft.id
+      ? snap.list.find((x) => x.id === state.source.id) : null;
+    const hasSavedMatch = Boolean(record);
+    const saved = hasSavedMatch && !unsaved && (snap.raw === state.source.raw ||
+      themeSnapshotKey(normalizeDraft(record)) === state.session.savedKey);
+    const destination = document.getElementById('ts-destinations');
+    const message = themeDestinations(saved, !unapplied, snap.ok);
+    if (destination.textContent !== message) destination.textContent = message;
     if (btnDeleteSaved) {
       btnDeleteSaved.hidden = !hasSavedMatch;
       btnDeleteSaved.disabled = !snap.ok;
@@ -878,16 +888,25 @@ export function mountThemeStudioUI(ctx) {
     }
   }
 
+  const bindingHint = document.createElement('span');
+  bindingHint.id = 'ts-color-hint';
+  bindingHint.hidden = true;
+  bindingHint.setAttribute('role','status');
+  previewStage.parentElement.append(bindingHint);
   function clearReverseHighlights() {
+    bindingHint.hidden = true;
     previewStage?.querySelectorAll('.ts-reverse-hl').forEach((el) => el.classList.remove('ts-reverse-hl'));
   }
 
-  function applyReverseHighlight(role) {
+  function applyReverseHighlight(role, label) {
     clearReverseHighlights();
-    if (!previewStage || !role) return;
+    if (!previewStage || !role || state.interactMode || state.compareView === 'original') return;
     for (const sel of getRoleBindingSelectors(role)) {
       previewStage.querySelectorAll(sel).forEach((el) => el.classList.add('ts-reverse-hl'));
     }
+    const linked = previewStage.querySelector('.ts-reverse-hl');
+    bindingHint.textContent = linked ? label : `${label} · No linked region in this view`;
+    bindingHint.hidden = false;
   }
 
   function activatePreviewBinding(kind, opts = {}) {
@@ -926,6 +945,24 @@ export function mountThemeStudioUI(ctx) {
     }
     syncPreviewChrome();
     renderInspector();
+    if (window.innerWidth > 1050 && opts.role && state.section !== 'colors') {
+      const roles = { ink:'mainText', muted:'secondaryText', accent:'primary', surface:'background', surfaceSoft:'cards' };
+      const key = roles[opts.role];
+      if (key) {
+        const shortcut = document.createElement('button');
+        shortcut.className = 'ts-btn ts-link-color';
+        shortcut.textContent = `Edit linked color · ${opts.label || kind}`;
+        shortcut.onclick = () => {
+          state.section = 'colors';
+          syncPreviewChrome();
+          renderInspector();
+          const control = document.getElementById('ts-simple-' + key) || document.getElementById('ts-tok-' + opts.role);
+          control?.focus();
+        };
+        inspectorBody.prepend(shortcut);
+        inspectorBody.scrollTop = 0;
+      }
+    }
     if (window.innerWidth < 768) {
       state.sheetExpanded = true;
       inspectorPane?.classList.add('is-sheet-open');
@@ -933,6 +970,7 @@ export function mountThemeStudioUI(ctx) {
   }
 
   function renderInspector() {
+    clearReverseHighlights();
     const d = getDraft();
     if (!inspectorBody || !d) return;
     if (state.section === 'styles') inspectorBody.innerHTML = renderStylesPanel(d, state.styleFilter, state.styleCategory, state.partialScope);
@@ -1010,8 +1048,9 @@ export function mountThemeStudioUI(ctx) {
     // Reverse highlighting on hover/focus of token controls
     inspectorBody.querySelectorAll('[data-bind-hover]').forEach((el) => {
       const role = el.dataset.bindHover;
-      el.addEventListener('mouseenter', () => applyReverseHighlight(role));
-      el.addEventListener('focusin', () => applyReverseHighlight(role));
+      const label = el.querySelector('input')?.getAttribute('aria-label') || el.querySelector('.ts-token-name')?.textContent || role;
+      el.addEventListener('mouseenter', () => applyReverseHighlight(role, label));
+      el.addEventListener('focusin', () => applyReverseHighlight(role, label));
       el.addEventListener('mouseleave', clearReverseHighlights);
       el.addEventListener('focusout', clearReverseHighlights);
     });
@@ -1619,7 +1658,7 @@ export function mountThemeStudioUI(ctx) {
     if (hit && previewStage.contains(hit)) {
       e.preventDefault();
       e.stopPropagation();
-      activatePreviewBinding(hit.dataset.bindKind, { layerId: hit.dataset.bindLayerId });
+      activatePreviewBinding(hit.dataset.bindKind, { layerId: hit.dataset.bindLayerId, role: hit.dataset.bindRole, label: hit.dataset.bindLabel });
       return;
     }
 
@@ -1697,10 +1736,11 @@ export function mountThemeStudioUI(ctx) {
     if (!hit || !previewStage.contains(hit)) return;
     e.preventDefault();
     e.stopPropagation();
-    activatePreviewBinding(hit.dataset.bindKind, { layerId: hit.dataset.bindLayerId });
+    activatePreviewBinding(hit.dataset.bindKind, { layerId: hit.dataset.bindLayerId, role: hit.dataset.bindRole, label: hit.dataset.bindLabel });
   });
 
   function closeNow() {
+    options.open = false;
     if (previewRaf) { cancelAnimationFrame(previewRaf); previewRaf = 0; }
     cleanupMySlides();
     clearReverseHighlights();
@@ -1733,10 +1773,9 @@ export function mountThemeStudioUI(ctx) {
       state.source.id === state.session.draft.id &&
       Boolean(d.id) &&
       !TH.RESERVED_BUILTIN_THEME_IDS?.has(String(d.id).toLowerCase());
-    if (!isUpdate && (!d.id || TH.RESERVED_BUILTIN_THEME_IDS?.has(String(d.id).toLowerCase()))) {
-      d.id = TH.generateUniqueThemeId(snap.list.map((x) => String(x?.id || '')));
-    }
-    const entry = TH.serializeCustomThemeEntry(rawName, d);
+    const needsId = !isUpdate && (!d.id || TH.RESERVED_BUILTIN_THEME_IDS?.has(String(d.id).toLowerCase()));
+    const id = needsId ? TH.generateUniqueThemeId(snap.list.map((x) => String(x?.id || ''))) : d.id;
+    const entry = TH.serializeCustomThemeEntry(rawName, { ...d, id });
     entry.themeStudio = true;
     if (isUpdate && state.source.diverged && isDraftDirtyVsSaved(state.session) &&
         !window.confirm('The applied theme differs from the version in My Themes. Replace the saved version with this draft? Cancel to keep both and use Duplicate to save a copy.')) {
@@ -1756,7 +1795,10 @@ export function mountThemeStudioUI(ctx) {
       setStatus(msg, true);
       return false;
     }
+    // A library-assigned ID alone does not change the applied design.
+    const alreadyApplied = !isDraftDirtyVsApplied(state.session);
     d.id = result.saved.id;
+    if (alreadyApplied) markDraftApplied(state.session, d);
     markDraftSaved(state.session, d);
     Object.assign(state.source, { id: d.id, diverged: false, raw: result.raw, saved: state.session.savedSnapshot });
     refreshSavedThemes();
@@ -1775,7 +1817,15 @@ export function mountThemeStudioUI(ctx) {
     closeDialog(unsavedDialog);
   }
 
+  const options = modal.querySelector('.ts-playback');
+  listen(modal, 'pointerdown', e => { if (!options.contains(e.target)) options.open = false; });
+  listen(modal, 'focusin', e => { if (!options.contains(e.target)) options.open = false; });
   function escapeStudio() {
+    if (options.open) {
+      options.open = false;
+      options.querySelector('summary').focus();
+      return;
+    }
     if (layerChooser && !layerChooser.hidden) { layerChooser.hidden = true; return; }
     if (overflowMenu && !overflowMenu.hidden) {
       overflowMenu.hidden = true;
@@ -1824,7 +1874,10 @@ export function mountThemeStudioUI(ctx) {
     state.focusedGlow = false;
     state.focusedStopIdx = null;
     state.compareView = 'edited';
-    if (state.previewSource === 'my') loadSlideSnapshot();
+    if (state.previewSource === 'my') {
+      loadSlideSnapshot();
+      if (!state.mySlidesSnap[state.mySlideIdx] || typeof renderSlideSnapshot !== 'function') state.previewSource = 'sample';
+    }
     state.selectedDecorId = state.session.draft.decorations[0]?.id || null;
     if (nameInput) nameInput.value = state.session.draft.name || '';
     modal.classList.add('open');
@@ -1884,6 +1937,12 @@ export function mountThemeStudioUI(ctx) {
   // Preview source, pager, compare, interact/customize
   listen(document.getElementById('ts-src-my'), 'click', () => {
     loadSlideSnapshot();
+    if (!state.mySlidesSnap[state.mySlideIdx] || typeof renderSlideSnapshot !== 'function') {
+      state.previewSource = 'sample';
+      syncPreviewChrome();
+      renderPreview();
+      return setStatus('This slide is unavailable. Showing a sample instead.');
+    }
     state.previewSource = 'my';
     syncPreviewChrome();
     renderPreview();

@@ -1,3 +1,4 @@
+import { showWelcome } from './workspaceState.ts';
 import { destinationFor, destinations, selectionActions, selectionPlacement } from './editorLayout.ts';
 
 const byId = id => document.getElementById(id);
@@ -56,6 +57,7 @@ export function mountNavigation({ lifecycle, activate, fit }) {
     }
   }
   function select(key, open = true) {
+    if (open) byId("studio-welcome")?.remove();
     const group = destinationFor(key);
     if (!group) return;
     if (!drawer.classList.contains('hidden')) scroll.set(current, drawer.scrollTop);
@@ -97,6 +99,7 @@ export function mountNavigation({ lifecycle, activate, fit }) {
     Charts: 'Data → Charts', Graphs: 'Data → Graphs', Theme: 'Design', Vars: 'Variables',
     Hand: 'Pan', Check: 'Check slides', '▶ TRY': 'Test', DONE: 'Stop testing', 'Saved / Back up': 'Download backup',
   };
+  mountGuide(drawer, tabFor);
   const help = new Map([...drawer.querySelectorAll('[data-rail-panel=help] b')].map(b => [b, b.textContent]));
   const search = drawer.querySelector('[data-rail-panel=blocks] .find');
   const compactSearch = search.placeholder;
@@ -311,8 +314,10 @@ export function mountWorkspace({ lifecycle, fit, context, updateStatus }) {
   })) byId(id).setAttribute('aria-label', label);
   for (const node of zoom.querySelectorAll('button[title^=Zoom]')) node.setAttribute('aria-label', node.title);
   const hand = zoom.querySelector('[title^="Drag anywhere"]');
+  const fileMenu = prepareFileMenu();
   function layout() {
     const wide = desktop.matches;
+    fileMenu(wide);
     if (bar._items) {
       byId('ctx-el-controls').append(...bar._items);
       delete bar._items;
@@ -385,4 +390,110 @@ export function mountWorkspace({ lifecycle, fit, context, updateStatus }) {
   for (const type of ['resize','scroll','pointerdown']) lifecycle.on(window, type, hide, true);
   lifecycle.on(window, 'keydown', e => { if (e.key === 'Escape') hide(); }, true);
   lifecycle.add(() => { hide(); tip.remove(); });
+}
+
+const welcomeKey = 'builder-hall:welcome-dismissed:v1';
+
+export function mountWelcome(fresh) {
+  let dismissed = false;
+  try { dismissed = localStorage.getItem(welcomeKey) === '1'; } catch { /* Optional preference. */ }
+  if (!showWelcome(fresh, matchMedia('(min-width:1051px)').matches, !!location.hash, dismissed)) return;
+  const drawer = byId('rail-drawer');
+  if (!drawer || drawer.classList.contains('hidden') || byId('studio-welcome')) return;
+  const card = document.createElement('section');
+  card.id = 'studio-welcome';
+  card.className = 'studio-guide';
+  card.setAttribute('aria-label','Getting started');
+  card.innerHTML = '<h3>Start a presentation</h3><p>This example is yours to explore. Decks save in this browser.</p>';
+  const dismiss = () => {
+    card.remove();
+    try { localStorage.setItem(welcomeKey,'1'); } catch { /* Closing still works. */ }
+  };
+  for (const [name,id] of [['Start blank','file-new-blank'],['Explore the example','btn-slide-overview'],['Open a file','file-import'],['Dismiss','']]) {
+    const choice = button(name);
+    choice.onclick = () => {
+      dismiss();
+      const target = byId(id);
+      // Supply a visible focus return target for Overview and native file pickers.
+      (id === 'btn-slide-overview' ? target : byId('btn-file-menu')).focus({preventScroll:true});
+      target?.click();
+    };
+    card.append(choice);
+  }
+  drawer.prepend(card);
+}
+
+function mountGuide(drawer, tabFor) {
+  const guide = document.createElement('details');
+  guide.className = 'studio-guide';
+  guide.innerHTML = '<summary>Make your first presentation</summary><p>Choose a step to find the control. You decide when to make a change.</p>';
+  for (const [label, panel, selector] of [
+    ['Add a heading', 'text', '#tx-panel .tx-add'],
+    ['Try an activity', 'blocks', '#blocks-catalog button'],
+    ['Change the design', 'theme', '#btn-open-theme-studio'],
+    ['Present your slides', '', '#btn-full-view'],
+  ]) {
+    const step = button(label);
+    step.onclick = () => {
+      if (panel) tabFor(panel).click();
+      const target = [...document.querySelectorAll(selector)].find(el => el.offsetWidth && !el.disabled);
+      (target || drawer.querySelector('[data-rail-panel=blocks] .find'))?.focus();
+    };
+    guide.append(step);
+  }
+  guide.insertAdjacentHTML('beforeend', '<p>Use Download backup to keep a copy outside this browser. Open a JSON backup from File.</p><p>In Theme Studio, Save to My themes keeps a reusable copy. Apply to deck changes your slides.</p><p>Find saved activities in Components → My components. Choose Insert or Export, or select an activity on a slide and choose More → Export component.</p>');
+  drawer.querySelector('[data-rail-panel=help]').prepend(guide);
+}
+
+// Move existing buttons so both the application and editable HTML retain their handlers.
+function prepareFileMenu() {
+  const menu = byId('file-dropdown');
+  const original = [...menu.childNodes];
+  const labels = new Map([...menu.querySelectorAll('button')].map(el => [el,[...el.childNodes]]));
+  const groups = [
+    ['Decks', [
+      ['#file-deck-library','All saved decks'],
+      ['#file-new-blank','New blank deck'],
+      ['#file-reset-demo','New example deck'],
+      ['#file-presenter','Open presenter window (notes)'],
+    ]],
+    ['Backup and restore', [
+      ['#file-export','Download backup','Reopen JSON here. Large decks may need editable HTML.'],
+      ['#file-import','Open a JSON backup'],
+    ]],
+    ['Share or print', [
+      ['[data-export=present]','Present only','HTML without speaker notes'],
+      ['#file-export-html','Playable deck','HTML with speaker notes'],
+      ['#file-export-slide-html','Current slide','Playable HTML for one slide'],
+      ['#file-export-edit-html','Editable deck','HTML with editor, components and notes'],
+      ['#file-export-png','Export slide as PNG'],
+      ['#file-print','Print or save as PDF'],
+    ]],
+  ];
+  return wide => {
+    if (!wide) {
+      for (const [el,nodes] of labels) el.replaceChildren(...nodes);
+      menu.replaceChildren(...original);
+      return;
+    }
+    for (const [name,items] of groups) {
+      const title = document.createElement('h3');
+      title.className = 'file-heading';
+      title.textContent = name;
+      menu.append(title);
+      for (const [selector,label,hint] of items) {
+        const el = menu.querySelector(selector);
+        if (!el) continue;
+        el.textContent = label;
+        if (hint) {
+          const detail = document.createElement('small');
+          detail.textContent = hint;
+          el.append(detail);
+        }
+        menu.append(el);
+      }
+    }
+    // Legacy alias invokes the same editable HTML export handler.
+    menu.querySelector('[data-export=edit]')?.remove();
+  };
 }

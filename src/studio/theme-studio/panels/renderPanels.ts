@@ -158,7 +158,7 @@ export function renderColorsPanel(t: ThemeConfig, opts: ColorsPanelOptions): str
   const styleKeys = Object.keys(PALETTE_STYLE_LABELS) as Array<keyof typeof PALETTE_STYLE_LABELS>;
   const swatchKeys: SemanticTokenKey[] = ['surface', 'ink', 'muted', 'accent', 'surfaceSoft', 'selection'];
 
-  const reviewHtml = (opts.showReview || report.failingCount > 0 || opts.conflicts.length > 0)
+  const reviewHtml = (opts.showReview || opts.conflicts.length > 0)
     ? `<div class="ts-contrast-list" style="margin-top:6px">
         ${opts.conflicts.map((c) => `<div class="ts-contrast-row is-fail"><div class="ts-contrast-top"><span>Locked conflict</span><b class="ts-mono">${esc(c.fgKey)} / ${esc(c.bgKey)}</b></div><div class="ts-contrast-tip">${esc(c.message)}</div></div>`).join('')}
         ${report.items.filter((i) => opts.showReview || i.severity === 'fail').map((c) => `
@@ -184,7 +184,7 @@ export function renderColorsPanel(t: ThemeConfig, opts: ColorsPanelOptions): str
         return `<div class="ts-token-row${isLocked ? ' is-locked' : ''}" data-bind-hover="${esc(ctrl.primaryRole)}">
           <label class="ts-token-info" for="ts-simple-${ctrl.id}">
             <span class="ts-token-name">${esc(ctrl.label)}${isMixed ? ' <em class="ts-mixed-tag">Mixed</em>' : isLocked ? ' <em class="ts-lock-tag">Locked</em>' : ''}</span>
-            <span class="ts-token-desc">${esc(ctrl.desc)}</span>
+            <span class="ts-token-desc">${esc(ctrl.desc)}${isLocked ? ' · Unlock to edit' : isMixed ? ' · Some colors protected' : ''}</span>
           </label>
           <div class="ts-token-ctrl">
             <span class="ts-mono ts-hex-sm">${esc(val)}</span>
@@ -237,14 +237,16 @@ export function renderColorsPanel(t: ThemeConfig, opts: ColorsPanelOptions): str
         </div>
       </div>
 
+      <button type="button" id="ts-btn-browse-pal" class="ts-btn ts-choose" title="Browse curated styles">Choose a palette</button>
+      <div class="ts-sec-label ts-generator-heading">Generate from one color</div>
       <div class="ts-palette-strip" aria-label="Active palette swatches">
         ${swatchKeys.map((k) => `<span class="ts-pal-dot" data-bind-hover="${k}" title="${k}: ${esc(t.tokens[k])}" style="background:${esc(t.tokens[k])}"></span>`).join('')}
       </div>
 
       <div class="ts-row" style="margin-top:8px">
-        <label class="ts-field-lbl" for="ts-primary-color" style="flex:1">Primary color</label>
+        <label class="ts-field-lbl" for="ts-primary-color" style="flex:1">Starting color</label>
         <div class="ts-color-chip">
-          <input type="color" id="ts-primary-color" value="${esc(pc.primaryColor || t.tokens.accent)}" aria-label="Primary color" />
+          <input type="color" id="ts-primary-color" value="${esc(pc.primaryColor || t.tokens.accent)}" aria-label="Starting color" />
           <span class="ts-mono">${esc(pc.primaryColor || t.tokens.accent)}</span>
         </div>
       </div>
@@ -262,15 +264,7 @@ export function renderColorsPanel(t: ThemeConfig, opts: ColorsPanelOptions): str
       <div class="ts-row" style="margin-top:8px;gap:5px">
         <button type="button" id="ts-btn-gen-harmony" class="ts-btn ts-btn-primary" style="flex:1">Generate</button>
         <button type="button" id="ts-btn-shuffle-pal" class="ts-btn" title="Shuffle palette variation">Shuffle</button>
-        <button type="button" id="ts-btn-browse-pal" class="ts-btn" title="Browse curated styles">Browse</button>
-      </div>
-    </div>
 
-    <div class="ts-sec ts-sec-divider">
-      ${opts.mode === 'simple' ? simpleControlsHtml : advancedGroupsHtml}
-      <div class="ts-row" style="margin-top:8px;gap:5px;flex-wrap:wrap">
-        <button type="button" id="ts-btn-reset-colors" class="ts-btn ts-btn-sm">Reset colors</button>
-        ${protectedList.length ? `<button type="button" id="ts-btn-unlock-all" class="ts-btn ts-btn-sm" title="Clears locks/overrides on: ${esc(protectedList.join(', '))}">Restore automatic (${protectedList.length})</button>` : ''}
       </div>
     </div>
 
@@ -281,11 +275,26 @@ export function renderColorsPanel(t: ThemeConfig, opts: ColorsPanelOptions): str
           ${report.uncertain.length ? ` · ${report.uncertain.length} review` : ''}
         </span>
         <div class="ts-row" style="gap:4px">
-          ${report.failingCount > 0 && fixPreview?.changedKeys.length ? `<button type="button" id="ts-btn-fix-contrast" class="ts-btn ts-btn-sm ts-btn-primary">Fix automatically</button>` : ''}
+
           <button type="button" id="ts-btn-review-contrast" class="ts-btn ts-btn-sm">${opts.showReview ? 'Hide' : 'Review'}</button>
         </div>
       </div>
+      ${fixPreview?.changedKeys.length ? `<details class="ts-fix-summary">
+        <summary>Preview contrast fixes (${fixPreview.changedKeys.length})</summary>
+        ${fixPreview.changedKeys.map(key => `<div class="ts-fix-pair"><span>${esc(key)}</span>
+          <span><i style="background:${esc(t.tokens[key])}"></i>${esc(t.tokens[key])}</span> →
+          <span><i style="background:${esc(fixPreview.tokens[key])}"></i>${esc(fixPreview.tokens[key])}</span></div>`).join('')}
+        <button type="button" id="ts-btn-fix-contrast" class="ts-btn ts-btn-sm ts-btn-primary">Apply suggested colors</button>
+      </details>` : ''}
       ${reviewHtml}
+    </div>
+
+    <div class="ts-sec ts-sec-divider">
+      ${opts.mode === 'simple' ? simpleControlsHtml : advancedGroupsHtml}
+      <div class="ts-row" style="margin-top:8px;gap:5px;flex-wrap:wrap">
+        <button type="button" id="ts-btn-reset-colors" class="ts-btn ts-btn-sm">Reset colors</button>
+        ${protectedList.length ? `<button type="button" id="ts-btn-unlock-all" class="ts-btn ts-btn-sm" title="Clears locks/overrides on: ${esc(protectedList.join(', '))}">Restore automatic (${protectedList.length})</button>` : ''}
+      </div>
     </div>
 
     <details class="ts-details ts-sec-divider">

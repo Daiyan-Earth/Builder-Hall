@@ -455,6 +455,7 @@ test.describe('Release 2 standalone component export suite', () => {
     const exportBtn = page.locator('#sel-pill button[data-act=more]');
     await openExportModal(page);
     await waitForMeasuredSize(page);
+    await page.locator('#component-export-body summary').filter({hasText:'File size'}).click();
     const bd = await page.locator('#kds-export-breakdown').innerText();
     expect(bd).toContain('Engine');
     expect(bd).toContain('Fonts');
@@ -990,6 +991,7 @@ async function exportWithTarget(
   await modal.locator(`.kds-exp-target-btn[data-target="${target}"]`).click();
   await expect(modal.locator(`.kds-exp-target-btn[data-target="${target}"]`)).toHaveClass(/is-active/);
 
+  if (typeof opts.includeReset === 'boolean' || opts.outerBackground) await modal.locator('#kds-file-options summary').click();
   if (typeof opts.includeReset === 'boolean') {
     const resetCb = modal.locator('#kds-exp-include-reset');
     if ((await resetCb.isChecked()) !== opts.includeReset) await resetCb.click();
@@ -1140,6 +1142,7 @@ test.describe('Release 3 portability & live preview suite', () => {
     expect(sandbox).toContain('allow-scripts');
     expect(sandbox).not.toContain('allow-same-origin');
 
+    await modal.locator('#kds-preview-options summary').click();
     // Preset switching updates manual W/H inputs and preview box.
     await modal.locator('[data-preset="compact"]').click();
     const compactW = Number(await modal.locator('#kds-exp-prev-w').inputValue());
@@ -1169,6 +1172,7 @@ test.describe('Release 3 portability & live preview suite', () => {
     await expect(modal.locator('#kds-exp-prev-warnings')).toHaveClass(/is-warn/);
 
     // Optimization savings displayed in breakdown.
+    await modal.locator('summary').filter({hasText:'File size'}).click();
     const bd = await modal.locator('#kds-export-breakdown').innerText();
     expect(bd).toContain('Saved');
   });

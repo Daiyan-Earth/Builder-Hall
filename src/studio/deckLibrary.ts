@@ -20,6 +20,7 @@ export class DeckLibrary<T extends Model> {
   entries: Entry[] = [];
   activeId = '';
   backend = 'Local';
+  restoredStarter = false;
   private indexSnapshot: string | null = null;
   private clock = 0;
   private tail = Promise.resolve();
@@ -61,6 +62,7 @@ export class DeckLibrary<T extends Model> {
   }
 
   async restore(initial: T, seed?: string): Promise<RecordData<T>> {
+    this.restoredStarter = false;
     const rawIndex = await this.storage.read(this.indexKey);
     this.indexSnapshot = rawIndex;
     const index = rawIndex ? JSON.parse(rawIndex) : { decks: [] };
@@ -95,6 +97,9 @@ export class DeckLibrary<T extends Model> {
       return this.decode(item, id);
     }
     this.activeId = this.newId();
+    // Only the initial, empty library takes this path. Never infer first use from
+    // the absence of a preference or from the deck name.
+    this.restoredStarter = rawIndex === null && raw === null && !seed;
     return raw || seed ? this.decode(raw || seed || null, this.activeId)
       : { id: this.activeId, model: initial, backup: noBackup() };
   }

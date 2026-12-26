@@ -1,4 +1,4 @@
-import { mountNavigation, mountSelection, mountWorkspace } from './ui/desktopEditor.js';
+import { mountNavigation, mountSelection, mountWorkspace, mountWelcome } from './ui/desktopEditor.js';
 import { overflowIndex, panelTransition, saveLabel } from './ui/editorLayout.ts';
 import { observeThumbnails } from './ui/thumbnailLayout.ts';
 import { openDialog, closeDialog, activeDialog, disposeDialogs } from './ui/modalManager.ts';
@@ -8278,6 +8278,7 @@ export function mountStudioRuntime(deps) {
             restoreBackupStatus(restored.backup);
             libraryReady = true;
             if (!library.entries.length) await saveCurrentDeck();
+            if (library.restoredStarter && !seedEl && !saveFailed && !__disposed) mountWelcome(library.restoredStarter);
           } catch (error) {
             // Do not persist a starter deck over an unreadable library.
             console.warn('Could not load saved deck', error);
@@ -8748,7 +8749,12 @@ export function mountStudioRuntime(deps) {
       /* ===== v20: transitions, PNG export, presenter window ===== */
       {
         const anchor = document.getElementById('file-print');
-        const item = (text, fn) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: text, className: anchor.className, onclick: fn }); anchor.before(b); return b; };
+        const item = (id, text, fn) => {
+          const button = Object.assign(document.createElement('button'), {
+            id, type: 'button', textContent: text, className: anchor.className, onclick: fn,
+          });
+          anchor.before(button);
+        };
 
         const pick = document.createElement('select');
         pick.className = 'bg-cream text-obsidian border border-obsidian rounded px-1 py-0.5 text-xs font-bold'; pick.setAttribute('aria-label', 'Slide transition');
@@ -8779,7 +8785,7 @@ export function mountStudioRuntime(deps) {
         };
         pick.value = getCurrentSlide()?.transition || 'none';
 
-        item('Export slide as PNG', async () => {
+        item('file-export-png', 'Export slide as PNG', async () => {
           const previousSelection = Array.from(selectedIds);
           const previousPrimaryId = selectedId;
           const previousTestingId = testingId;
@@ -8813,7 +8819,7 @@ export function mountStudioRuntime(deps) {
         });
 
         let presenterTimer = null;
-        item('Open presenter window (notes)', () => {
+        item('file-presenter', 'Open presenter window (notes)', () => {
           let w = null;
           try { w = window.open('', 'presenter', 'width=720,height=560'); if (w && w.document) w.document.title = 'Presenter view'; } catch (_) { w = null; }
           if (!w || !w.document) {

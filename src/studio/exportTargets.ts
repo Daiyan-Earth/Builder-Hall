@@ -68,7 +68,7 @@ export const EXPORT_TARGETS: Readonly<Record<ExportTargetId, ExportTargetProfile
     usesViewportShell: true,
     compatibilityStatus: 'verified',
     statusBadge: 'Verified',
-    notice: 'Works completely offline in desktop and mobile browsers with SHA-256 hash-locked CSP.',
+    notice: 'Open this HTML file in a browser to run the component on its own.',
     importSteps: [],
   },
   'portable-component': {
@@ -96,7 +96,7 @@ export const EXPORT_TARGETS: Readonly<Record<ExportTargetId, ExportTargetProfile
     usesViewportShell: false,
     compatibilityStatus: 'experimental',
     statusBadge: 'Full-Page Only',
-    notice: 'Verified in Canva Desktop: JavaScript interactivity works, but Canva wraps uploaded HTML as a full-page "Code content" slide. You cannot resize, align, or drop Canva text/shapes onto it.',
+    notice: 'Experimental. Canva imports this HTML as a full-page "Code content" slide. You cannot resize, align, or drop Canva text/shapes onto it.',
     importSteps: [
       'Download this HTML file (centered layout for Canva’s full-page Code frame, transparent outer body, Reset off by default).',
       'In Canva Desktop, upload via Uploads or File → Upload a file — Canva opens it as a full-page Code content slide (Ask Cora | Edit | Code).',

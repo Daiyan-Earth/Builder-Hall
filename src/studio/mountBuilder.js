@@ -1,3 +1,4 @@
+import { componentDraftKey, needsDraftConfirmation } from './ui/workspaceState.ts';
 import { openDialog, closeDialog, activeDialog } from './ui/modalManager.ts';
 export function mountBuilder({
   __lc, createDeclarativeRuntime, declarativeHelpers, escHtml, openConfirm,
@@ -159,25 +160,17 @@ export function mountBuilder({
       </div>
       <input id="vb-name" aria-label="Component name" value="Custom Block" placeholder="Component name" style="width:162px;flex-shrink:0">
       <input id="vb-type" type="hidden" value="visual-custom-block">
-      <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
-        <input id="vb-width" aria-label="Width" type="number" min="240" max="1280" value="800" style="width:60px" title="Width (px)">
-        <span class="vb-muted">×</span>
-        <input id="vb-height" aria-label="Height" type="number" min="160" max="720" value="450" style="width:60px" title="Height (px)">
-      </div>
       <div style="display:flex;align-items:center;gap:5px;margin-left:auto;flex-shrink:0">
         <button type="button" class="vb-btn" id="vb-templates" title="Start from a ready-made template">Templates</button>
         <button type="button" class="vb-btn" id="vb-undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
         <button type="button" class="vb-btn" id="vb-redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
-        <button type="button" class="vb-btn" id="vb-group" title="Group selected parts (Ctrl+G)" disabled>Group</button>
-        <button type="button" class="vb-btn" id="vb-ungroup" title="Ungroup selected parts (Ctrl+Shift+G)" disabled>Ungroup</button>
-        <button type="button" class="vb-btn active" id="vb-snap" title="Toggle snap-to-guides and dot grid">Snap</button>
         <button type="button" class="vb-btn" id="vb-preview">Preview</button>
         <button type="button" class="vb-btn primary" id="vb-save">Save component</button>
         <button type="button" class="vb-btn" id="vb-close">Close</button>
       </div>
     </header>
     <main class="vb-main">
-      <aside class="vb-panel">
+      <aside id="vb-parts" class="vb-panel">
         <div class="vb-sec-title">Parts</div>
         <div class="vb-palette-grid">
           <button class="vb-palette-item" draggable="true" data-add="text"><span class="ico">T</span>Text</button>
@@ -203,6 +196,12 @@ export function mountBuilder({
       </aside>
       <section class="vb-center">
         <div class="vb-center-bar">
+          <button type="button" class="vb-btn vb-fold" aria-controls="vb-parts" aria-expanded="true">Parts</button>
+      <div class="vb-dims" style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+        <input id="vb-width" aria-label="Width" type="number" min="240" max="1280" value="800" style="width:60px" title="Width (px)">
+        <span class="vb-muted">×</span>
+        <input id="vb-height" aria-label="Height" type="number" min="160" max="720" value="450" style="width:60px" title="Height (px)">
+      </div>
           <span id="vb-canvas-label">800 × 450</span>
           <div class="vb-zoom-bar" aria-label="Canvas zoom">
             <button type="button" class="vb-btn" id="vb-zoom-out" title="Zoom out (Ctrl+-)">−</button>
@@ -210,7 +209,11 @@ export function mountBuilder({
             <button type="button" class="vb-btn" id="vb-zoom-in" title="Zoom in (Ctrl++)">+</button>
             <button type="button" class="vb-btn" id="vb-zoom-fit" title="Fit canvas to window">Fit</button>
           </div>
+        <button type="button" class="vb-btn" id="vb-group" title="Group selected parts (Ctrl+G)" disabled>Group</button>
+        <button type="button" class="vb-btn" id="vb-ungroup" title="Ungroup selected parts (Ctrl+Shift+G)" disabled>Ungroup</button>
+        <button type="button" class="vb-btn active" id="vb-snap" title="Toggle snap-to-guides and dot grid">Snap</button>
           <span id="vb-mode-label">Edit mode · Drag to select or move</span>
+          <button type="button" class="vb-btn vb-fold" aria-controls="vb-properties" aria-expanded="true">Properties</button>
         </div>
         <div class="vb-canvas-wrap" id="vb-canvas-wrap">
           <div class="vb-canvas-stage" id="vb-canvas-stage">
@@ -219,13 +222,24 @@ export function mountBuilder({
         </div>
         <div class="vb-muted" style="text-align:center;flex-shrink:0">Ctrl+Z/Y undo/redo · Ctrl+C/X/V/D copy/cut/paste/dup · Ctrl+G/Shift+G group/ungroup · Ctrl+A all · Double-click group member · Ctrl+Wheel zoom</div>
       </section>
-      <aside class="vb-panel">
+      <aside id="vb-properties" class="vb-panel">
         <div class="vb-sec-title">Properties</div>
         <div id="vb-inspector" class="vb-muted">Select a part on the canvas or in Layers to customize it.</div>
         <div class="vb-sec-title" style="margin-top:16px">Layers</div>
         <div id="vb-layers" class="grid gap-1"></div>
       </aside>
     </main>
+    <div id="vb-unsaved" hidden role="alertdialog" aria-modal="true" aria-labelledby="vb-question">
+      <div>
+        <h3 id="vb-question">Save your component before closing?</h3>
+        <p>Discarding removes the changes you made in this session.</p>
+        <div class="vb-choices">
+          <button class="vb-btn" id="vb-keep">Keep editing</button>
+          <button class="vb-btn" id="vb-discard">Discard changes</button>
+          <button class="vb-btn primary" id="vb-confirm-save">Save component</button>
+        </div>
+      </div>
+    </div>
     <footer class="vb-footer">
       <span id="vb-status" role="status">Ready.</span>
       <span id="vb-count-info" style="font-variant-numeric:tabular-nums">0 parts</span>
@@ -311,6 +325,7 @@ export function mountBuilder({
     return overlayLayerEl;
   };
   const applyZoom = (nextZoom) => {
+    fitActive = false;
     canvasZoom = Math.round(clampLocal(nextZoom, 0.25, 2.5) * 100) / 100;
     const w = Math.round(canvasBaseWidth * canvasZoom);
     canvas.style.width = `${w}px`;
@@ -324,7 +339,20 @@ export function mountBuilder({
     const ratio = model.height / Math.max(1, model.width);
     const fitW = Math.min(availW, availH / Math.max(0.05, ratio));
     applyZoom(clampLocal(fitW / canvasBaseWidth, 0.25, 2.0));
+    fitActive = true;
   };
+  let fitActive = true;
+  const sizing = new ResizeObserver(() => {
+    if (fitActive && modal.classList.contains('open') && canvasWrap.clientWidth) fitZoom();
+  });
+  sizing.observe(canvasWrap);
+  __lc.add(() => sizing.disconnect());
+  for (const btn of win.querySelectorAll('.vb-fold')) {
+    btn.onclick = () => {
+      const collapsed = win.classList.toggle(btn.getAttribute('aria-controls') + '-closed');
+      btn.setAttribute('aria-expanded', String(!collapsed));
+    };
+  }
   const syncGuideElements = (guides) => {
     if (!guideLayerEl) return;
     const list = Array.isArray(guides) ? guides : [];
@@ -504,7 +532,33 @@ export function mountBuilder({
       primarySelectedId = selectedIds.size ? selectedIds.values().next().value : null;
     }
   };
+  let openingDraft = '';
+  const question = $('#vb-unsaved');
+  function needsConfirmation(replacing) {
+    // A dimension input may still have focus when Escape is pressed.
+    const current = componentDraftKey({
+      ...model, name: $('#vb-name').value,
+      width: Number($('#vb-width').value), height: Number($('#vb-height').value),
+    });
+    return needsDraftConfirmation(current !== openingDraft, replacing,
+      model.elements.length > 0 || model.variables.length > 0);
+  }
+  function keepEditing() {
+    closeDialog(question);
+    question.hidden = true;
+  }
+  function requestClose() {
+    if (!question.hidden) return;
+    if (!needsConfirmation(false)) return closeBuilder();
+    question.hidden = false;
+    $('#vb-confirm-save').textContent = $('#vb-save').textContent;
+    openDialog(question, { initial: $('#vb-keep'), escape: keepEditing });
+  }
+  $('#vb-keep').onclick = keepEditing;
+  $('#vb-discard').onclick = () => { keepEditing(); closeBuilder(); };
+  $('#vb-confirm-save').onclick = () => { keepEditing(); saveComponent(); };
   const closeBuilder = () => {
+    if (!question.hidden) keepEditing();
     closeTemplateModal();
     unbindActiveDragListeners();
     if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = 0; }
@@ -526,8 +580,8 @@ export function mountBuilder({
     editingType = null;
   };
   const syncHistoryBtns = () => {
-    $('#vb-undo').disabled = !undoStack.length;
-    $('#vb-redo').disabled = !redoStack.length;
+    $('#vb-undo').disabled = preview || !undoStack.length;
+    $('#vb-redo').disabled = preview || !redoStack.length;
   };
   const pushUndo = () => {
     const snap = snapshotModel();
@@ -782,8 +836,8 @@ export function mountBuilder({
       status(`Loaded “${tpl.name}” template${firstGroup ? ' (grouped — drag or resize together, or Ungroup)' : ''}.`);
     };
     closeTemplateModal();
-    if (model.elements.length && tpl.id !== 'blank') {
-      openConfirm('Replace Canvas With Template?', `This replaces the ${model.elements.length} part(s) currently on the canvas. You can undo with Ctrl+Z.`, doApply);
+    if (needsConfirmation(true)) {
+      openConfirm('Replace the current component?', `This replaces the current parts and variables with “${tpl.name}”. You can undo this change.`, doApply);
     } else {
       doApply();
     }
@@ -1082,6 +1136,7 @@ export function mountBuilder({
       if (type === 'textarea') input.rows = 2; else input.type = type;
       input.value = p[key] ?? '';
       input.setAttribute('data-vb-prop', key);
+      input.setAttribute('aria-label', label);
       if (attrs) attrs.split('|').forEach(pair => { const [k, v] = pair.split('='); if (k) input.setAttribute(k, v ?? ''); });
       let pushedForBurst = false;
       input.addEventListener('focus', () => { pushedForBurst = false; });
@@ -1100,7 +1155,7 @@ export function mountBuilder({
     };
 
     const kicker = document.createElement('div'); kicker.className = 'vb-inspector-kicker mb-2';
-    kicker.textContent = `${p.type.toUpperCase()} PART`;
+    kicker.textContent = `Content · ${p.type}`;
     inspector.appendChild(kicker);
 
     if (p.groupId) {
@@ -1168,6 +1223,13 @@ export function mountBuilder({
       makeField(inspector, 'Alt text', 'alt');
     }
 
+    const heading = text => {
+      const label = document.createElement('h4');
+      label.className = 'vb-sec-title';
+      label.textContent = text;
+      inspector.append(label);
+    };
+    heading('Appearance');
     // Colors using semantic Theme Roles by default
     renderColorRoleControl(inspector, p.type === 'progress' || p.type === 'slider' || p.type === 'toggle' ? 'Accent / fill color' : 'Text color', 'colorRole', 'color', p);
     renderColorRoleControl(inspector, 'Background / track', 'bgRole', 'bg', p);
@@ -1330,6 +1392,17 @@ export function mountBuilder({
           }
           card.appendChild(cvRow);
         }
+        const summarize = () => {
+          const trigger = p.type === 'toggle' ? 'When toggled' : 'When clicked';
+          const description = act.type === 'increment' ? `add ${act.amount ?? 1} to ${act.variable || 'a variable'}`
+            : act.type === 'decrement' ? `subtract ${act.amount ?? 1} from ${act.variable || 'a variable'}`
+            : [actionLabels[act.type] || act.type, act.variable || act.target || act.value].filter(Boolean).join(' ');
+          title.textContent = `${trigger}, ${description}${act.condition && act.condition !== 'always' ? ' (conditional)' : ''}`;
+          title.style.fontSize = '12px';
+        };
+        card.addEventListener('input', summarize);
+        card.addEventListener('change', summarize);
+        summarize();
         inspector.appendChild(card);
       });
     }
@@ -1503,13 +1576,28 @@ export function mountBuilder({
       const empty = document.createElement('div'); empty.className = 'vb-empty-overlay';
       empty.innerHTML = '<div style="font-size:16px;font-weight:800">Start with a template or add parts</div><div class="vb-muted" style="max-width:420px">Templates inherit your active deck theme and come wired with live variables and multi-action buttons.</div>';
       const grid = document.createElement('div'); grid.className = 'vb-tpl-grid';
-      (VBH.STARTER_TEMPLATES || []).filter(t => t.id !== 'blank').forEach(tpl => {
+      (VBH.STARTER_TEMPLATES || []).filter(t => t.id !== 'blank').slice(0, 3).forEach(tpl => {
         const c = document.createElement('button'); c.type = 'button'; c.className = 'vb-tpl-card';
         c.innerHTML = `<div style="font-size:11px;font-weight:800">${escHtml(tpl.name)}</div><div class="vb-muted">${escHtml(tpl.desc)}</div>`;
         c.addEventListener('click', () => applyTemplate(tpl));
         grid.appendChild(c);
       });
       empty.appendChild(grid);
+      const choices = document.createElement('div');
+      choices.className = 'vb-choices';
+      for (const [label, action] of [['Browse all templates', openTemplateModal], ['Start blank', () => {
+        win.classList.remove('vb-parts-closed');
+        win.querySelector('[aria-controls=vb-parts]').setAttribute('aria-expanded', 'true');
+        win.querySelector('[data-add=text]').focus();
+        status('Choose a part to add it to your blank canvas.');
+      }]]) {
+        const button = document.createElement('button');
+        button.className = 'vb-btn';
+        button.textContent = label;
+        button.onclick = action;
+        choices.append(button);
+      }
+      empty.appendChild(choices);
       frag.appendChild(empty);
     } else {
       model.elements.forEach(p => {
@@ -1533,7 +1621,7 @@ export function mountBuilder({
 
   function renderPreview() {
     $('#vb-mode-label').textContent = 'Preview mode · Test interactions live';
-    const fake = { id: 'vb-preview', type: 'visual-preview', data: { ...model, width: model.width, height: model.height, elements: model.elements, variables: model.variables } };
+    const fake = { id: 'vb-preview', type: 'visual-preview', data: snapshotModel() };
     canvas.classList.remove('show-grid');
     renderDeclarativeVisualBlock(fake, canvas, { runtime: previewRuntime, refresh: () => renderPreview() });
   }
@@ -1552,14 +1640,17 @@ export function mountBuilder({
     $('#vb-type').value = model.type;
     $('#vb-width').value = model.width;
     $('#vb-height').value = model.height;
-    $('#vb-preview').textContent = 'Preview';
+    syncPreviewControls();
     $('#vb-save').textContent = editingType ? 'Save changes' : 'Save component';
+    openingDraft = componentDraftKey(model);
+    $('#vb-save').title = editingType ? 'Update the library definition and linked instances' : 'Create a reusable component in My components';
+    $('#vb-mode-label').textContent = 'Edit mode';
     syncVariables(); draw(); modal.classList.add('open');
     openDialog(modal, {
       initial: $('#vb-close'),
       escape() {
         if (selectedIds.size) { setSelection([]); status('Deselected.'); return; }
-        closeBuilder();
+        requestClose();
       },
     });
     requestAnimationFrame(() => fitZoom());
@@ -1658,19 +1749,39 @@ export function mountBuilder({
     syncVariables(); renderInspector(); drawLayers(); status(`Added variable “${name}”.`);
   }
 
+  function syncPreviewControls() {
+    $('#vb-parts').inert = preview;
+    $('#vb-properties').inert = preview;
+    for (const id of ['vb-name', 'vb-templates', 'vb-width', 'vb-height', 'vb-snap']) {
+      $('#' + id).disabled = preview;
+    }
+    syncHistoryBtns();
+    $('#vb-preview').textContent = preview ? 'Return to editing' : 'Preview';
+    $('#vb-preview').setAttribute('aria-pressed', String(preview));
+    $('#vb-preview').classList.toggle('active', preview);
+  }
+
+  let editView;
   function setPreview(on) {
     preview = !!on;
-    $('#vb-preview').textContent = preview ? 'Edit' : 'Preview';
-    $('#vb-preview').classList.toggle('active', preview);
+    syncPreviewControls();
+    if (preview) status('Testing only. Return to editing to change the component.');
+    else status('Editing your component. Preview values have been reset.');
     $('#vb-mode-label').textContent = preview ? 'Preview mode · Test interactions live' : 'Edit mode · Drag to select or move';
     syncToolbarSelectionState();
     if (preview) {
       if (selectionBoxEl) selectionBoxEl.style.display = 'none';
       if (marqueeBoxEl) marqueeBoxEl.style.display = 'none';
-      previewRuntime = createDeclarativeRuntime({ data: { variables: model.variables, elements: model.elements } });
+      editView = { zoom:canvasZoom, fit:fitActive, left:canvasWrap.scrollLeft, top:canvasWrap.scrollTop,
+        inspector:$('#vb-properties').scrollTop };
+      previewRuntime = createDeclarativeRuntime({ data: snapshotModel() });
       renderPreview();
     } else {
+      previewRuntime = null;
       draw();
+      if (editView.fit) fitZoom(); else applyZoom(editView.zoom);
+      canvasWrap.scrollTo(editView.left, editView.top);
+      $('#vb-properties').scrollTop = editView.inspector;
     }
   }
 
@@ -1914,10 +2025,12 @@ export function mountBuilder({
   }
 
   function normalizeModel() {
+    // Validation and clamping must leave the live draft intact on failure.
+    const model = snapshotModel();
     const name = String($('#vb-name').value || '').trim();
     if (!name) throw new Error('Enter a component name.');
     model.name = name;
-    if (!editingType) syncUniqueSlug();
+    if (!editingType) model.type = VBH.slugifyComponentType(name, existingTypes(), null);
     if (!model.elements.length) throw new Error('Add at least one part or pick a starter template.');
     const w = clampLocal($('#vb-width').value, 240, 1280), h = clampLocal($('#vb-height').value, 160, 720);
     model.width = w; model.height = h;
@@ -1967,7 +2080,18 @@ export function mountBuilder({
         ? window.KineticComponentManager.updateVisualModel(editingType, check.value)
         : window.KineticComponentManager.installVisualModel(check.value);
       status(`${editingType ? 'Updated' : 'Saved'} “${m.name}” (${type}).`);
-      closeBuilder(); window.KineticComponentManager.refresh();
+      closeBuilder();
+      // A previous library search can hide a new or renamed component.
+      const search = document.getElementById('kds-components-search');
+      if (search?.value && !document.querySelector(`[data-export-component="${CSS.escape(type)}"]`)) {
+        search.value = '';
+        window.KineticComponentManager.refresh();
+      }
+      const saved = document.querySelector(`[data-export-component="${CSS.escape(type)}"]`);
+      if (saved?.offsetWidth) {
+        saved.closest('div')?.scrollIntoView({block:'nearest'});
+        saved.focus({ preventScroll:true });
+      }
     } catch (error) { status(error.message || String(error), true); }
   }
 
@@ -1999,11 +2123,16 @@ export function mountBuilder({
   $('#vb-snap').addEventListener('click', () => { snapEnabled = !snapEnabled; $('#vb-snap').classList.toggle('active', snapEnabled); canvas.classList.toggle('show-grid', snapEnabled && !preview); });
   $('#vb-preview').addEventListener('click', () => setPreview(!preview));
   $('#vb-save').addEventListener('click', saveComponent);
-  $('#vb-close').addEventListener('click', closeBuilder);
+  $('#vb-close').addEventListener('click', requestClose);
   $('#vb-width').addEventListener('change', () => { pushUndo(); model.width = clampLocal($('#vb-width').value, 240, 1280); $('#vb-width').value = model.width; draw(); fitZoom(); });
   $('#vb-height').addEventListener('change', () => { pushUndo(); model.height = clampLocal($('#vb-height').value, 160, 720); $('#vb-height').value = model.height; draw(); fitZoom(); });
-  $('#vb-name').addEventListener('input', () => { model.name = $('#vb-name').value; if (!editingType) syncUniqueSlug(); });
-  modal.addEventListener('click', event => { if (event.target === modal) closeBuilder(); });
+  let renaming = false;
+  $('#vb-name').addEventListener('blur', () => { renaming = false; });
+  $('#vb-name').addEventListener('input', () => {
+    if (!renaming) pushUndo();
+    renaming = true;
+    model.name = $('#vb-name').value; if (!editingType) syncUniqueSlug(); });
+  modal.addEventListener('click', event => { if (event.target === modal) requestClose(); });
   __lc.on(document, 'keydown', event => {
     if (activeDialog() !== modal) return;
     const k = event.key.toLowerCase();
@@ -2013,7 +2142,7 @@ export function mountBuilder({
     if (mod && (k === '=' || k === '+')) { event.preventDefault(); event.stopPropagation(); applyZoom(canvasZoom * 1.15); return; }
     if (mod && k === '-') { event.preventDefault(); event.stopPropagation(); applyZoom(canvasZoom / 1.15); return; }
     if (mod && k === '0') { event.preventDefault(); event.stopPropagation(); applyZoom(1); return; }
-    if (inInput) return;
+    if (inInput || preview) return;
     if (mod && k === 'z' && !event.shiftKey) { event.preventDefault(); event.stopPropagation(); undo(); return; }
     if (mod && (k === 'y' || (k === 'z' && event.shiftKey))) { event.preventDefault(); event.stopPropagation(); redo(); return; }
     if (mod && k === 'a') { event.preventDefault(); event.stopPropagation(); selectAllParts(); return; }

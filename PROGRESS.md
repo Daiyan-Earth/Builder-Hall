@@ -106,3 +106,13 @@ Detailed report: `docs/release-5.1.1.md`
 - [x] Recorded Fit geometry, editor contrast samples, browser zoom emulation, switch timings and a 120-slide import in [the iteration report](docs/iteration-2.md).
 - [x] Passed `npm run verify` with 165 unit tests and 99 Chromium tests, including six new unit tests and eleven new editor scenarios.
 - [ ] Profile panel switching and bundle size on larger decks with media. Complete physical zoom, assistive technology and cross-browser checks.
+
+## Desktop UI iteration 3
+
+- [x] Added first-visit desktop guidance and a Help checklist. Grouped File commands and retained compact navigation and the separate backup action.
+- [x] Clarified Theme Studio color roles, preview controls, readability suggestions and independent library and deck status.
+- [x] Protected edited components on exit and replacement, including variable-only drafts. Isolated test interactions, retained failed saves and made the saved component easier to find.
+- [x] Kept export file metadata synchronized with the active target, fitted the sandboxed preview to the available area and released preview resources on close.
+- [x] Compared screenshots and workspace geometry across five desktop sizes and checked emulated zoom. See the [iteration report](docs/iteration-3.md).
+- [x] Passed `npm run verify` with 171 unit and 115 Chromium tests. Tested the counter offline in all three HTML formats. Actual Canva import remains unverified.
+- [ ] Continue with real browser zoom, assistive technology, cross-browser checks, bundle reduction and large-deck profiling. Mobile and tablet redesign remain deferred.

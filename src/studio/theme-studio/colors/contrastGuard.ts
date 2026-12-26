@@ -123,7 +123,7 @@ export function evaluateThemeReadability(theme: ThemeConfig): ReadabilityReport 
         ? `Meets ${d.kind}.`
         : lockedConflict
           ? `Below ${d.target}:1. Both ${d.fg} and ${d.bg} are protected — unlock one to auto-fix.`
-          : `Below ${d.target}:1 (${d.kind}). Click Fix automatically to adjust.`,
+          : `Below ${d.target}:1 (${d.kind}). Review the suggested colors to adjust.`,
     };
   });
 

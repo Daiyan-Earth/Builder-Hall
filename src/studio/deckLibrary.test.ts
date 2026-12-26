@@ -187,3 +187,18 @@ describe('saved deck library', () => {
     }
   });
 });
+
+it('distinguishes a genuine first visit from seeded, legacy and restored presentations before autosave', async () => {
+  const storage = new MemoryStorage();
+  const lib = library(storage);
+  await lib.restore(model('Example'));
+  assert.equal(lib.restoredStarter,true);
+  await lib.restore(model('Example'), JSON.stringify(model('Editable HTML')));
+  assert.equal(lib.restoredStarter,false);
+  storage.records.set('studio', JSON.stringify(model('Legacy')));
+  await lib.restore(model('Example'));
+  assert.equal(lib.restoredStarter,false);
+  storage.records.set('studio:library-index','bad');
+  await assert.rejects(lib.restore(model('Example')));
+  assert.equal(lib.restoredStarter,false);
+});
